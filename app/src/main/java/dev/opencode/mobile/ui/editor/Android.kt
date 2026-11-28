@@ -50,6 +50,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -105,6 +107,22 @@ data class EmuOptions(val headless: Boolean = true, val cold: Boolean = false, v
 
 enum class LogcatMode(val wire: String, val label: String) { APP("app", "App JS"), ERRORS("errors", "Errors"), ALL("all", "All") }
 
+/**
+ * A QR wireless-debugging pairing in progress (helper `adb.qrStart`): the target phone scans [payload]
+ * in Developer options → Wireless debugging → Pair device with QR code.
+ * [state]: waiting · pairing · connecting · connected · failed · cancelled (helper's words).
+ */
+data class QrPairUi(
+    val id: String,
+    val payload: String,
+    val state: String = "waiting",
+    val address: String? = null,
+    val serial: String? = null,
+    val message: String? = null,
+) {
+    val active: Boolean get() = state == "waiting" || state == "pairing" || state == "connecting"
+}
+
 data class AndroidUi(
     val devices: List<AdbDevice> = emptyList(),
     val selected: String? = null,
@@ -135,6 +153,9 @@ data class AndroidUi(
     val simStates: Map<String, String> = emptyMap(),
     val runDetectedIos: String? = null,
     val runDetectIosError: String? = null,
+    /** The Connect dialog's QR pairing, while it's open. */
+    val qr: QrPairUi? = null,
+    val qrStarting: Boolean = false,
 ) {
     val device: AdbDevice? get() = devices.firstOrNull { it.serial == selected }
     val iosSelected: Boolean get() = device?.transport == "ios"
@@ -160,6 +181,8 @@ class AndroidController(
     /** Lines that arrived before `logcat.start` replied with their id (the backlog races the reply). */
     private val early = java.util.concurrent.ConcurrentHashMap<String, MutableList<MetroLine>>()
     private var logcatSeq = 0L
+    /** `adb.qr` progress that arrived before `adb.qrStart` replied with its id. */
+    private val earlyQr = java.util.concurrent.ConcurrentHashMap<String, JsonObject>()
     var panelVisible = false
         set(value) {
             field = value
@@ -223,6 +246,11 @@ class AndroidController(
                         ) }
                         if (state == "booted") { pendingSelect = udid; refresh() }
                     }
+                    "adb.qr" -> {
+                        val id = params.str("id") ?: return@collect
+                        if (_ui.value.qr?.id == id) applyQr(params)
+                        else if (earlyQr.size < 4) earlyQr[id] = params
+                    }
                     "logcat.exit" -> if (params.str("id") == logcatId) {
                         logcatId = null
                         _ui.update { it.copy(info = "Logcat stopped (device gone?)") }
@@ -256,7 +284,10 @@ class AndroidController(
                 } ?: emptyList()
                 // Running simulators are devices too: Run and Logs work on them like on an emulator.
                 val devices = adbDevices + sims.filter { it.booted }.map { AdbDevice(it.udid, "device", it.name, "ios") }
-                val booted = pendingSelect?.let { p -> avds.firstOrNull { it.name == p }?.serial ?: sims.firstOrNull { it.udid == p && it.booted }?.udid }
+                val booted = pendingSelect?.let { p ->
+                    avds.firstOrNull { it.name == p }?.serial ?: sims.firstOrNull { it.udid == p && it.booted }?.udid
+                        ?: adbDevices.firstOrNull { it.serial == p && it.ready }?.serial
+                }
                 if (booted != null) pendingSelect = null
                 _ui.update { ui ->
                     val keep = booted ?: ui.selected?.takeIf { s -> devices.any { it.serial == s } }
@@ -357,6 +388,48 @@ class AndroidController(
             } finally {
                 _ui.update { it.copy(busy = false) }
             }
+        }
+    }
+
+    /** Whether this helper can pair with a QR code (older helpers only take a pairing code). */
+    fun qrSupported() = "adbqr" in HelperManager.features(helper.state.value)
+
+    /** Asks the helper for a QR pairing: it waits for the target phone to scan, then pairs and connects. */
+    fun startQr() {
+        cancelQr()
+        scope.launch {
+            _ui.update { it.copy(qrStarting = true, qr = null) }
+            try {
+                val res = helper.request("adb.qrStart").jsonObject
+                val id = res.str("id") ?: throw IllegalStateException("The Mac helper didn't start a QR pairing")
+                _ui.update { it.copy(qr = QrPairUi(id, res.str("payload").orEmpty())) }
+                earlyQr.remove(id)?.let(::applyQr)
+                earlyQr.clear()
+            } catch (e: Exception) {
+                _ui.update { it.copy(qr = QrPairUi("", "", state = "failed", message = e.message ?: "Couldn't start QR pairing")) }
+            } finally {
+                _ui.update { it.copy(qrStarting = false) }
+            }
+        }
+    }
+
+    /** Stops a QR pairing that's still waiting (dialog closed or tab switched) and forgets it. */
+    fun cancelQr() {
+        val qr = _ui.value.qr ?: return
+        _ui.update { it.copy(qr = null) }
+        if (qr.active && qr.id.isNotEmpty()) scope.launch { runCatching { helper.request("adb.qrCancel", buildJsonObject { put("id", qr.id) }) } }
+    }
+
+    private fun applyQr(params: JsonObject) {
+        val state = params.str("state") ?: return
+        _ui.update { ui ->
+            val qr = ui.qr ?: return@update ui
+            ui.copy(qr = qr.copy(state = state, address = params.str("address") ?: qr.address, serial = params.str("serial"), message = params.str("message")))
+        }
+        if (state == "connected") {
+            params.str("serial")?.let { pendingSelect = it }
+            _ui.update { it.copy(info = "Paired and connected ${params.str("serial") ?: "the device"}") }
+            refresh()
         }
     }
 
@@ -500,10 +573,18 @@ fun AndroidPanel(
     startAvd?.let { avd ->
         StartEmulatorDialog(avd, ui.avdslim, android.emuOptions, onDismiss = { startAvd = null }, onStart = { opts -> startAvd = null; android.startEmulator(avd, opts) })
     }
-    if (connectOpen) ConnectDialog(onDismiss = { connectOpen = false }, onConnect = { host, port, pairPort, code ->
-        connectOpen = false
-        android.connect(host, port, pairPort, code)
-    })
+    if (connectOpen) ConnectDialog(
+        qr = ui.qr,
+        qrStarting = ui.qrStarting,
+        qrSupported = android.qrSupported(),
+        onStartQr = android::startQr,
+        onCancelQr = android::cancelQr,
+        onDismiss = { android.cancelQr(); connectOpen = false },
+        onConnect = { host, port, pairPort, code ->
+            connectOpen = false
+            android.connect(host, port, pairPort, code)
+        },
+    )
 }
 
 @Composable
@@ -688,41 +769,113 @@ private fun LogList(lines: List<MetroLine>, empty: String) {
 @Composable
 private fun Empty(text: String) = Text(text, fontSize = 13.sp, lineHeight = 19.sp, color = OcTheme.colors.textSecondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
 
-/** adb connect (and optionally Android 11+ "pair with code" first). Host defaults to this phone. */
+/**
+ * adb connect (and optionally Android 11+ "pair with code" first; host defaults to this phone), or, on
+ * the QR code tab, pairing by scanning a code the Mac helper generated.
+ */
 @Composable
-private fun ConnectDialog(onDismiss: () -> Unit, onConnect: (String, Int, Int?, String?) -> Unit) {
+private fun ConnectDialog(
+    qr: QrPairUi?,
+    qrStarting: Boolean,
+    qrSupported: Boolean,
+    onStartQr: () -> Unit,
+    onCancelQr: () -> Unit,
+    onDismiss: () -> Unit,
+    onConnect: (String, Int, Int?, String?) -> Unit,
+) {
     val mine = remember { AndroidController.tailscaleIp() }
     var host by rememberSaveable { mutableStateOf(mine.orEmpty()) }
     var port by rememberSaveable { mutableStateOf("5555") }
     var pairPort by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
+    var qrTab by rememberSaveable { mutableStateOf(false) }
+    val showQr = qrTab && qrSupported
+    // The QR pairing runs while its tab is open; switching back to the code form cancels it.
+    LaunchedEffect(showQr) {
+        if (showQr) { if (qr == null && !qrStarting) onStartQr() } else if (qr != null) onCancelQr()
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Connect a device") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    if (mine != null) "Host is this phone's Tailscale address. On the phone: Developer options → Wireless debugging (needs Wi-Fi). " +
-                        "First time: tap \"Pair device with pairing code\" and enter its port and code below; then use the IP & port shown on the Wireless debugging screen."
-                    else "Enter the device's IP. For Android 11+ wireless debugging, pair first with the code from Developer options → Wireless debugging.",
-                    fontSize = 12.sp, color = OcTheme.colors.textSecondary,
+                if (qrSupported) dev.opencode.mobile.ui.common.Segmented(
+                    labels = listOf("Pairing code", "QR code"),
+                    selected = if (showQr) 1 else 0,
+                    onSelect = { qrTab = it == 1 },
                 )
-                OutlinedTextField(host, { host = it.trim() }, label = { Text("Host") }, singleLine = true)
-                OutlinedTextField(port, { port = it.filter(Char::isDigit) }, label = { Text("Port") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(pairPort, { pairPort = it.filter(Char::isDigit) }, label = { Text("Pairing port") }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, label = { Text("Code") }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                if (showQr) QrPairing(qr, qrStarting, onRetry = onStartQr)
+                else {
+                    Text(
+                        if (mine != null) "Host is this phone's Tailscale address. On the phone: Developer options → Wireless debugging (needs Wi-Fi). " +
+                            "First time: tap \"Pair device with pairing code\" and enter its port and code below; then use the IP & port shown on the Wireless debugging screen."
+                        else "Enter the device's IP. For Android 11+ wireless debugging, pair first with the code from Developer options → Wireless debugging.",
+                        fontSize = 12.sp, color = OcTheme.colors.textSecondary,
+                    )
+                    OutlinedTextField(host, { host = it.trim() }, label = { Text("Host") }, singleLine = true)
+                    OutlinedTextField(port, { port = it.filter(Char::isDigit) }, label = { Text("Port") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(pairPort, { pairPort = it.filter(Char::isDigit) }, label = { Text("Pairing port") }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, label = { Text("Code") }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    }
                 }
             }
         },
         confirmButton = {
-            TextButton(
+            if (showQr) TextButton(onClick = onDismiss) { Text(if (qr?.state == "connected") "Done" else "Close") }
+            else TextButton(
                 onClick = { onConnect(host, port.toIntOrNull() ?: 5555, pairPort.toIntOrNull(), code.takeIf { it.length == 6 }) },
                 enabled = host.isNotBlank() && port.isNotBlank(),
             ) { Text(if (code.length == 6 && pairPort.isNotBlank()) "Pair & connect" else "Connect") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { if (!showQr) TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** The QR code to scan on the target phone, and how far the helper got. */
+@Composable
+private fun QrPairing(qr: QrPairUi?, starting: Boolean, onRetry: () -> Unit) {
+    val c = OcTheme.colors
+    Text(
+        "On the phone to connect: Developer options → Wireless debugging → Pair device with QR code, then scan this. " +
+            "That phone and the Mac must be on the same Wi-Fi.",
+        fontSize = 12.sp, color = c.textSecondary,
+    )
+    val payload = qr?.payload?.takeIf { it.isNotEmpty() }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        if (payload != null && qr.state != "failed") QrImage(payload, Modifier.size(220.dp))
+        else if (starting) Text("Starting…", fontSize = 13.sp, color = c.textSecondary, modifier = Modifier.padding(24.dp))
+    }
+    val status = when (qr?.state) {
+        null -> null
+        "waiting" -> "Waiting for the phone to scan…"
+        "pairing" -> "Pairing with ${qr.address ?: "the phone"}…"
+        "connecting" -> "Paired. Connecting…"
+        "connected" -> "Connected: ${qr.serial ?: "the phone"}"
+        "cancelled" -> "Cancelled"
+        else -> qr.message ?: "Pairing failed"
+    }
+    status?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = if (qr?.state == "failed") c.errorText else c.textPrimary) }
+    if (qr?.state == "failed" || qr?.state == "cancelled") TextButton(onClick = onRetry) { Text("Try again") }
+}
+
+/** Black-on-white modules (scanners want a light background, even in dark theme), with a quiet zone. */
+@Composable
+private fun QrImage(text: String, modifier: Modifier = Modifier) {
+    val matrix = remember(text) {
+        runCatching {
+            com.google.zxing.qrcode.QRCodeWriter().encode(
+                text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0,
+                mapOf(com.google.zxing.EncodeHintType.MARGIN to 2, com.google.zxing.EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M),
+            )
+        }.getOrNull()
+    } ?: return
+    androidx.compose.foundation.Canvas(modifier.background(androidx.compose.ui.graphics.Color.White).semantics { contentDescription = "Pairing QR code" }) {
+        val cell = size.minDimension / matrix.width
+        for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
+            if (matrix[x, y]) drawRect(androidx.compose.ui.graphics.Color.Black, topLeft = androidx.compose.ui.geometry.Offset(x * cell, y * cell), size = androidx.compose.ui.geometry.Size(cell + 0.5f, cell + 0.5f))
+        }
+    }
 }
 
 /** Phone sheet (app-bar button). */

@@ -25,8 +25,20 @@ if (cmd === "devices") {
   console.log("10DE5B08CN0006A        device usb:34603008X product:I2219T model:I2219 device:I2219 transport_id:2")
   console.log("100.64.1.2:5555        offline transport_id:3")
   if (require("fs").existsSync(process.env.OC_TEST_HOME + "/pixel9-started")) console.log("emulator-5556          device product:sdk model:Pixel_9 transport_id:4")
-} else if (cmd === "connect") console.log(a[1] === "100.64.1.9:5555" ? "failed to connect to '100.64.1.9:5555': Connection refused" : "connected to " + a[1])
-else if (cmd === "pair") console.log("Successfully paired to " + a[1] + " [guid=adb-XYZ]")
+  if (require("fs").existsSync(process.env.OC_TEST_HOME + "/qr-connected")) console.log("192.168.0.42:41234     device product:PD2250 model:I2219 transport_id:5")
+} else if (cmd === "connect") {
+  // The QR test's connect service: adb didn't auto-connect, so the helper must.
+  if (a[1] === "192.168.0.42:41234") require("fs").writeFileSync(process.env.OC_TEST_HOME + "/qr-connected", "")
+  console.log(a[1] === "100.64.1.9:5555" ? "failed to connect to '100.64.1.9:5555': Connection refused" : "connected to " + a[1])
+} else if (cmd === "mdns" && a[1] === "services") {
+  const f = process.env.OC_TEST_HOME + "/mdns"
+  console.log("List of discovered mdns services")
+  if (require("fs").existsSync(f)) process.stdout.write(require("fs").readFileSync(f, "utf8"))
+} else if (cmd === "pair") {
+  // QR pairing (a 12-character password): the phone now also advertises its connect service.
+  if (a[2] && a[2].length === 12) require("fs").appendFileSync(process.env.OC_TEST_HOME + "/mdns", "adb-XYZ\\t_adb-tls-connect._tcp\\t192.168.0.42:41234\\n")
+  console.log("Successfully paired to " + a[1] + " [guid=adb-XYZ]")
+}
 else if (cmd === "reverse") console.log("8081")
 else if (cmd === "emu" && a[1] === "avd") console.log(s === "emulator-5554" ? "Medium_Phone\\nOK" : s === "emulator-5556" ? "Pixel_9\\nOK" : "")
 else if (cmd === "shell" && a[1] === "getprop") console.log("1")
@@ -99,7 +111,7 @@ before(async () => {
   writeFileSync(join(project, "src", "a.ts"), "export const greeting = 'hi'\nexport function shout(s: string) { return s.toUpperCase() }\n")
   writeFileSync(join(project, "src", "b.ts"), "import { shout } from './a'\nconst n: number = 'oops'\nshout('x').toLower\n")
   helper = spawn(process.execPath, ["dist/helper.mjs", "--port", String(port), "--host", "127.0.0.1"], {
-    env: { ...process.env, HOME: home, OC_HELPER_AUTO_APPROVE: "1", OC_HELPER_ADB: fakeAdb, OC_HELPER_EMULATOR: fakeEmulator, OC_HELPER_AVDSLIM: fakeAvdslim, OC_HELPER_XCRUN: fakeXcrun, OC_HELPER_SIMSLIM: fakeSimslim, OC_HELPER_IDB_COMPANION: fakeCompanion, OC_TEST_HOME: home },
+    env: { ...process.env, HOME: home, OC_HELPER_AUTO_APPROVE: "1", OC_HELPER_ADB: fakeAdb, OC_HELPER_EMULATOR: fakeEmulator, OC_HELPER_AVDSLIM: fakeAvdslim, OC_HELPER_XCRUN: fakeXcrun, OC_HELPER_SIMSLIM: fakeSimslim, OC_HELPER_IDB_COMPANION: fakeCompanion, OC_HELPER_DNSSD: join(home, "no-dns-sd"), OC_TEST_HOME: home },
     stdio: ["ignore", "pipe", "pipe"],
   })
   await new Promise((resolve, reject) => {
@@ -412,5 +424,42 @@ test("ios simulators: list, start slim / stock through simslim, stop, log, build
   const bare = mkdtempSync(join(tmpdir(), "oc-helper-gradle-"))
   writeFileSync(join(bare, "gradlew"), "#!/bin/sh\n")
   assert.match((await rpc("run.status", { root: bare })).result.detectIosError, /Expo or React Native/)
+  ws.close()
+})
+
+test("adb: QR pairing finds the scanned phone, pairs, connects; cancel", async () => {
+  const ws = await connect(token)
+  let nextId = 1
+  const waiting = new Map()
+  const qr = []
+  ws.on("message", (raw) => {
+    const m = JSON.parse(String(raw))
+    if (m.id != null && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id) }
+    else if (m.method === "adb.qr") qr.push(m.params)
+  })
+  const rpc = (method, params) => new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); ws.send(JSON.stringify({ id, method, params })) })
+  const until = async (pred, what) => { for (let i = 0; i < 150 && !pred(); i++) await new Promise((r) => setTimeout(r, 100)); assert.ok(pred(), what) }
+
+  const info = await (await fetch(base + "/helper/info")).json()
+  assert.ok(info.features.includes("adbqr"))
+  const start = (await rpc("adb.qrStart", {})).result
+  assert.match(start.name, /^opencode-[a-z2-9]{8}$/)
+  assert.match(start.password, /^[a-z2-9]{12}$/)
+  assert.equal(start.payload, `WIFI:T:ADB;S:${start.name};P:${start.password};;`)
+  assert.equal(start.state, "waiting")
+  await new Promise((r) => setTimeout(r, 300))
+  // The target phone scanned the code: it advertises the pairing service under our name.
+  writeFileSync(join(home, "mdns"), `${start.name}\t_adb-tls-pairing._tcp\t192.168.0.42:37099\n`)
+  await until(() => qr.some((p) => p.id === start.id && ["connected", "failed"].includes(p.state)), `QR pairing ends: ${JSON.stringify(qr)}`)
+  const mine = qr.filter((p) => p.id === start.id)
+  assert.deepEqual(mine.map((p) => p.state), ["pairing", "connecting", "connected"], JSON.stringify(mine))
+  assert.equal(mine[0].address, "192.168.0.42:37099")
+  assert.equal(mine.at(-1).serial, "192.168.0.42:41234")
+
+  const second = (await rpc("adb.qrStart", {})).result
+  assert.notEqual(second.name, start.name)
+  assert.ok((await rpc("adb.qrCancel", { id: second.id })).result.ok)
+  await until(() => qr.some((p) => p.id === second.id), "cancel is reported")
+  assert.equal(qr.find((p) => p.id === second.id).state, "cancelled")
   ws.close()
 })

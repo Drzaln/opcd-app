@@ -114,6 +114,9 @@ lsp.stop  {session}
 format    {root, path, text} → {text, changed, steps[], warnings[]}
 adb.devices                → {adb, devices: [{serial, state, model, transport}]}
 adb.pair    {host, port, code} / adb.connect {host, port} / adb.disconnect {serial} / adb.reverse {serial, port?}
+adb.qrStart → {id, name, password, payload, state: "waiting"}   (feature "adbqr"; payload = WIFI:T:ADB;S:<name>;P:<password>;;)
+  ← adb.qr {id, state: pairing|connecting|connected|failed|cancelled, address?, serial?, message?}
+adb.qrCancel {id}          (also cancelled when the connection closes; one QR pairing per connection)
 run.status  {root, tail?}  → {state, command, serial, errors, detected, detectError, detectedIos, detectIosError, lines[]}
 run.start   {root, serial} → status   (expo run:android | react-native run-android | ./gradlew installDebug;
                                        a simulator UDID as serial → expo run:ios | react-native run-ios)
@@ -180,7 +183,16 @@ run belongs to the helper (a 4G drop doesn't cancel a Gradle build) and runs `ad
 first so the app reaches Metro. Logcat streams belong to the phone connection, start with the filtered
 backlog (`logcat -d`), then stream live in 250 ms batches (max 300 lines; the rest are reported as
 skipped). Wireless debugging is Android 11+ and Wi-Fi only on the phone: pair once with the 6-digit
-code, then connect to the IP:port the phone shows.
+code, then connect to the IP:port the phone shows. Or with a QR code (`adb.qrStart`): the helper makes
+a service name (`opencode-` + 8 characters) and a 12-character password from an alphabet without
+`;:,"\`, the app shows them as a QR code, and the helper polls for up to 120 s for the scanning phone's
+`_adb-tls-pairing._tcp` service under that name. It asks both `adb mdns services` and macOS Bonjour
+(`/usr/bin/dns-sd -B`/`-L`/`-G v4`, killed after a second or two since dns-sd never exits): adb's own
+mDNS client often sees nothing on a Mac with Tailscale's utun interfaces up. Then `adb pair` (success
+is "Successfully paired" in the output; it can exit 0 on failure), then it waits for the device in
+`adb devices -l` (by the `guid=` adb printed, or the host) and, since adb's auto-connect relies on the
+same broken mDNS, runs `adb connect` to the phone's `_adb-tls-connect._tcp` service itself. mDNS means
+the target phone and the Mac must share a Wi-Fi network; Tailscale alone isn't enough.
 
 **Metro** runs per project root and belongs to the helper, not to a phone connection: a 4G drop
 doesn't stop the bundler, and a phone that reconnects calls `metro.status` to get the state and the
@@ -203,7 +215,7 @@ The project's own TypeScript is used when it has one; otherwise the bundled Type
 ```bash
 npm test   # pairing, auth refusal, LSP completions/diagnostics/definition through the relay, format,
            # Metro detect/start/logs/reload/stop against a stand-in `react-native start`,
-           # adb devices/connect/pair, build & run and logcat against a fake adb + gradlew,
+           # adb devices/connect/pair, QR pairing, build & run and logcat against a fake adb + gradlew,
            # emulators (fake emulator + avdslim), iOS simulators (fake xcrun + simslim + idb_companion),
            # scrcpy control messages / packet parser, idb access-unit packing
 ```

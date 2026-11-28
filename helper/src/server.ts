@@ -22,6 +22,7 @@ import { EmulatorManager, listAvds, findEmulator } from "./emu.ts"
 import { SimScreenSession, findIdbCompanion } from "./simscreen.ts"
 import { SimulatorManager, SimLogStream, listSims, findXcrun, isSimulator, type SimLogMode } from "./sim.ts"
 import { RunManager, LogcatStream, listDevices, pair, connect, disconnect, reverse, checkSerial, findAdb, type LogcatMode } from "./adb.ts"
+import { qrCredentials, qrPayload, qrPair } from "./adbqr.ts"
 
 export const VERSION = "0.1.0"
 export const PROTOCOL = 1
@@ -32,7 +33,8 @@ export function features(): string[] {
   // "simscreen": the live screen of a simulator (idb's companion); the Screen tab needs "screen" or this.
   const ios = findXcrun() ? ["ios", ...(findIdbCompanion() ? ["simscreen"] : [])] : []
   if (!findAdb()) return [...FEATURES, ...ios]
-  return [...FEATURES, "adb", ...(findScrcpyServer() ? ["screen"] : []), ...(findEmulator() ? ["emulator"] : []), ...ios]
+  // "adbqr": wireless debugging pairing with a QR code (adb.qrStart).
+  return [...FEATURES, "adb", "adbqr", ...(findScrcpyServer() ? ["screen"] : []), ...(findEmulator() ? ["emulator"] : []), ...ios]
 }
 
 /** One Metro registry for the whole helper (shared by every interface it listens on). */
@@ -147,6 +149,8 @@ function onConnection(ws: WebSocket, deviceName: string) {
   const logcats = new Map<string, LogcatStream | SimLogStream>()
   // One live screen per connection (binary frames on this socket).
   let screen: ScreenSession | SimScreenSession | null = null
+  // QR pairings this phone started: they end with this connection (or adb.qrCancel).
+  const qrPairs = new Map<string, AbortController>()
 
   ws.on("message", async (raw) => {
     let msg: any
@@ -198,6 +202,25 @@ function onConnection(ws: WebSocket, deviceName: string) {
           return reply(await connect(msg.params?.host, msg.params?.port))
         case "adb.disconnect":
           return reply(await disconnect(msg.params?.serial))
+        case "adb.qrStart": {
+          if (!findAdb()) return fail("adb not found — install Android platform-tools on the Mac")
+          for (const c of qrPairs.values()) c.abort() // one at a time per phone
+          const id = randomBytes(6).toString("hex")
+          const creds = qrCredentials()
+          const abort = new AbortController()
+          qrPairs.set(id, abort)
+          reply({ id, name: creds.name, password: creds.password, payload: qrPayload(creds), state: "waiting" })
+          const send = (p: object) => notifyClient("adb.qr", { id, ...p })
+          qrPair(creds, (p) => send(p), abort.signal)
+            .then((serial) => send({ state: "connected", serial }))
+            .catch((e: any) => send(abort.signal.aborted ? { state: "cancelled" } : { state: "failed", message: String(e?.message ?? e) }))
+            .finally(() => { if (qrPairs.get(id) === abort) qrPairs.delete(id) })
+          return
+        }
+        case "adb.qrCancel":
+          qrPairs.get(String(msg.params?.id))?.abort()
+          qrPairs.delete(String(msg.params?.id))
+          return reply({ ok: true })
         case "adb.reverse":
           return reply(await reverse(msg.params?.serial, checkPort(msg.params?.port)))
         case "run.status":
@@ -298,6 +321,8 @@ function onConnection(ws: WebSocket, deviceName: string) {
     screen = null
     for (const l of logcats.values()) l.stop()
     logcats.clear()
+    for (const c of qrPairs.values()) c.abort()
+    qrPairs.clear()
     for (const s of sessions.values()) s.dispose()
     sessions.clear()
     console.log(`  ${deviceName} disconnected`)

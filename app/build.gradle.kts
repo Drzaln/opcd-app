@@ -103,6 +103,8 @@ dependencies {
     }
     kapt(libs.prism4j.bundler)
     implementation(libs.java.diff.utils)
+    // QR code for wireless-debugging pairing (encoder only; no camera).
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
 }

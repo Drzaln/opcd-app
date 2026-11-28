@@ -280,6 +280,14 @@ debugging** → **Pair device with pairing code**. In the app: **Connect…** �
 code shown there, plus the IP:port from the Wireless debugging screen (the host is prefilled with this
 phone's Tailscale address) → **Pair & connect**. Next time just **Connect**.
 
+Or pair with a **QR code** (needs a current Mac helper): **Connect…** → **QR code** tab. On the phone
+to connect, open Developer options → **Wireless debugging** → **Pair device with QR code** and scan the
+code shown in the app. The dialog follows along (waiting for the scan → pairing → connecting →
+connected) and the device is selected once adb sees it; closing the dialog or switching tabs cancels
+it. The Mac finds the scanning phone over mDNS (adb's own discovery and macOS Bonjour), so **that
+phone and the Mac must be on the same Wi-Fi**: Tailscale alone isn't enough. If nothing answers within
+two minutes, use the **Pairing code** tab instead.
+
 ### Device screen
 
 In the Android panel open **Screen** (on a tablet it's the right-hand column). The selected device's

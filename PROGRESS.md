@@ -399,7 +399,11 @@ separate round trips).
 - **Helper** (`helper/src/adb.ts`): adb found via `OC_HELPER_ADB` (tests), `ANDROID_HOME` /
   `ANDROID_SDK_ROOT`, `~/Library/Android/sdk`, Homebrew, PATH; `/helper/info` adds the `adb` feature
   only when it exists. `adb.devices` (parsed `devices -l`: serial, state, model, usb/wifi/emulator),
-  `adb.pair` (6-digit code, Android 11+ wireless debugging), `adb.connect`, `adb.disconnect`,
+  `adb.pair` (6-digit code, Android 11+ wireless debugging), QR pairing (`adb.qrStart` /
+  `adb.qrCancel` + `adb.qr` progress, feature `adbqr`, `helper/src/adbqr.ts`: looks the scanning phone up
+  with BOTH `adb mdns services` and macOS `dns-sd`, since adb's mDNS often sees nothing with Tailscale's
+  utun interfaces up, and runs `adb connect` itself after pairing; app: Connect… → QR code tab, ZXing
+  core renders the code), `adb.connect`, `adb.disconnect`,
   `adb.reverse`; hosts/ports/serials validated (no shell, `execFile`). **Build & run** (`run.*`,
   helper-owned per project root like Metro, `run.log` / `run.status` to every phone): Expo →
   `expo run:android --device <serial> --no-bundler`, React Native → `react-native run-android
