@@ -139,6 +139,32 @@ class TerminalViewModel(
         }
     }
 
+    /** Starts a saved profile; cwd defaults to the project, env and args are sent verbatim. */
+    fun create(profile: dev.opencode.mobile.data.model.TerminalProfile) {
+        viewModelScope.launch {
+            val clean = dev.opencode.mobile.data.model.TerminalProfiles.sanitize(profile)
+            _ui.value = _ui.value.copy(status = "creating ${clean.name}…")
+            val created = runCatching {
+                api.ptyCreate(
+                    PtyCreateBody(
+                        command = clean.command,
+                        args = dev.opencode.mobile.data.model.TerminalProfiles.argsFor(clean).ifEmpty { null },
+                        cwd = clean.cwd ?: projectDir(),
+                        title = clean.name,
+                        env = clean.env.ifEmpty { null },
+                    ),
+                    projectDir(),
+                )
+            }.getOrNull()
+            if (created == null) {
+                _ui.value = _ui.value.copy(status = "create failed")
+                return@launch
+            }
+            refresh()
+            attach(created)
+        }
+    }
+
     fun attach(pty: PtyInfo) {
         val previous = connectJob
         previous?.cancel()

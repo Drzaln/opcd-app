@@ -238,6 +238,9 @@ Single `:app` module. No DI framework.
   applied live. `Modifier.pinchToZoom` watches the Initial pointer pass and consumes only two-finger
   gestures, so it is safe over WebViews and the native terminal; persist after the gesture, not per
   frame. xterm needs `__ocSetFontSize` + `fit()` so rows/cols follow.
+- Terminal profiles live in `ServerStore` (JSON) and are local-only (env may hold secrets — never log
+  the map or put it in notifications). Args are one-per-line (no shell parsing); `TerminalProfiles`
+  owns validation and `-l` handling. `+` starts the default profile on tap, long-press opens the menu.
 - **Compose `onPreviewKeyEvent` doesn't see keys while an AndroidView (editor/xterm WebView) has
   focus.** The Code layout's Ctrl+B/J/` shortcuts are therefore dispatched from `MainActivity`
   (`codeShortcut` set by `CodeScreen`, honoured by `dispatchKeyEvent`); the editor's CodeMirror keymap

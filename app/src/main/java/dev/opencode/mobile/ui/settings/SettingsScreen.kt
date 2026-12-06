@@ -15,13 +15,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Notifications
@@ -42,6 +47,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -66,6 +72,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -96,6 +103,13 @@ fun SettingsScreen(
         .collectAsState(initial = dev.opencode.mobile.ui.common.FontScale.DEFAULT_EDITOR)
     val terminalFont by (context.applicationContext as dev.opencode.mobile.OpenCodeApp).serverStore.terminalFontSize
         .collectAsState(initial = dev.opencode.mobile.ui.common.FontScale.DEFAULT_TERMINAL)
+    val terminalProfiles by (context.applicationContext as dev.opencode.mobile.OpenCodeApp).serverStore.terminalProfiles
+        .collectAsState(initial = emptyList())
+    val defaultTerminalProfile by (context.applicationContext as dev.opencode.mobile.OpenCodeApp).serverStore.defaultTerminalProfile
+        .collectAsState(initial = null)
+    var editingProfile by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<dev.opencode.mobile.data.model.TerminalProfile?>(null) }
+    var addingProfile by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var deletingProfile by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<dev.opencode.mobile.data.model.TerminalProfile?>(null) }
     val settingsScope = androidx.compose.runtime.rememberCoroutineScope()
     val updateMessage by appVm.updateMessage.collectAsState()
     val checkingUpdate by appVm.checkingUpdate.collectAsState()
@@ -188,6 +202,53 @@ fun SettingsScreen(
                         reset = dev.opencode.mobile.ui.common.FontScale.DEFAULT_TERMINAL,
                         onChange = { v -> settingsScope.launch { (context.applicationContext as dev.opencode.mobile.OpenCodeApp).serverStore.setTerminalFontSize(v) } },
                     )
+                }
+            }
+
+            item { SectionLabel("Terminal profiles") }
+            item {
+                SettingsCard {
+                    if (terminalProfiles.isEmpty()) {
+                        Text(
+                            "Save a command, working directory and environment for one-tap shells.",
+                            color = OcTheme.colors.textSecondary,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    }
+                    for (profile in terminalProfiles) {
+                        ListItem(
+                            headlineContent = { Text(profile.name) },
+                            supportingContent = { Text(profile.summary, maxLines = 2) },
+                            leadingContent = {
+                                RadioButton(
+                                    selected = profile.id == defaultTerminalProfile,
+                                    onClick = {
+                                        settingsScope.launch {
+                                            (context.applicationContext as dev.opencode.mobile.OpenCodeApp).serverStore
+                                                .setDefaultTerminalProfile(profile.id)
+                                        }
+                                    },
+                                )
+                            },
+                            trailingContent = {
+                                Row {
+                                    IconButton(onClick = { editingProfile = profile }) {
+                                        Icon(Icons.Filled.Edit, contentDescription = "Edit ${profile.name}")
+                                    }
+                                    IconButton(onClick = { deletingProfile = profile }) {
+                                        Icon(Icons.Filled.Delete, contentDescription = "Delete ${profile.name}")
+                                    }
+                                }
+                            },
+                            colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                        )
+                        HorizontalDivider()
+                    }
+                    TextButton(
+                        onClick = { addingProfile = true },
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) { Text("Add profile") }
                 }
             }
 
@@ -344,6 +405,157 @@ fun SettingsScreen(
             }
         }
     }
+
+    val profileStore = (context.applicationContext as dev.opencode.mobile.OpenCodeApp).serverStore
+    val editing = editingProfile
+    if (addingProfile || editing != null) {
+        TerminalProfileDialog(
+            initial = editing ?: dev.opencode.mobile.data.model.TerminalProfile(
+                id = java.util.UUID.randomUUID().toString(),
+                name = "",
+            ),
+            onDismiss = { addingProfile = false; editingProfile = null },
+            onSave = { profile ->
+                addingProfile = false
+                editingProfile = null
+                settingsScope.launch { profileStore.saveTerminalProfile(profile) }
+            },
+        )
+    }
+    deletingProfile?.let { profile ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deletingProfile = null },
+            title = { Text("Delete ${profile.name}?") },
+            text = { Text("The saved profile is removed. Running terminals are not affected.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deletingProfile = null
+                    settingsScope.launch { profileStore.deleteTerminalProfile(profile.id) }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deletingProfile = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun TerminalProfileDialog(
+    initial: dev.opencode.mobile.data.model.TerminalProfile,
+    onDismiss: () -> Unit,
+    onSave: (dev.opencode.mobile.data.model.TerminalProfile) -> Unit,
+) {
+    var name by androidx.compose.runtime.remember(initial.id) { androidx.compose.runtime.mutableStateOf(initial.name) }
+    var command by androidx.compose.runtime.remember(initial.id) { androidx.compose.runtime.mutableStateOf(initial.command.orEmpty()) }
+    var args by androidx.compose.runtime.remember(initial.id) {
+        androidx.compose.runtime.mutableStateOf(dev.opencode.mobile.data.model.TerminalProfiles.formatArgs(initial.args))
+    }
+    var env by androidx.compose.runtime.remember(initial.id) {
+        androidx.compose.runtime.mutableStateOf(dev.opencode.mobile.data.model.TerminalProfiles.formatEnv(initial.env))
+    }
+    var customCwd by androidx.compose.runtime.remember(initial.id) { androidx.compose.runtime.mutableStateOf(initial.cwd != null) }
+    var cwd by androidx.compose.runtime.remember(initial.id) { androidx.compose.runtime.mutableStateOf(initial.cwd.orEmpty()) }
+    var loginShell by androidx.compose.runtime.remember(initial.id) { androidx.compose.runtime.mutableStateOf(initial.loginShell) }
+    var error by androidx.compose.runtime.remember(initial.id) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial.name.isBlank()) "New terminal profile" else "Edit profile") },
+        text = {
+            androidx.compose.foundation.layout.Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.heightIn(max = 520.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = {
+                        name = "tmux"
+                        command = "tmux"
+                        args = "new\n-A\n-s\nopencode"
+                        customCwd = false
+                    }) { Text("tmux") }
+                    TextButton(onClick = {
+                        name = "Git status"
+                        command = "git"
+                        args = "status"
+                        customCwd = false
+                    }) { Text("Git status") }
+                    TextButton(onClick = {
+                        name = "Project shell"
+                        command = ""
+                        args = ""
+                        customCwd = false
+                    }) { Text("Shell") }
+                }
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    command,
+                    { command = it },
+                    label = { Text("Command (empty = default shell)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    args,
+                    { args = it },
+                    label = { Text("Arguments — one per line") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ListItem(
+                    headlineContent = { Text("Login shell (-l)") },
+                    supportingContent = { Text("Only for shell commands") },
+                    trailingContent = { Switch(checked = loginShell, onCheckedChange = { loginShell = it }) },
+                    colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                )
+                ListItem(
+                    headlineContent = { Text("Custom working directory") },
+                    supportingContent = { Text(if (customCwd) cwd.ifBlank { "/absolute/path" } else "Project folder") },
+                    trailingContent = { Switch(checked = customCwd, onCheckedChange = { customCwd = it }) },
+                    colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                )
+                if (customCwd) {
+                    OutlinedTextField(
+                        cwd,
+                        { cwd = it },
+                        label = { Text("Absolute path on the Mac") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                OutlinedTextField(
+                    env,
+                    { env = it },
+                    label = { Text("Environment — KEY=VALUE per line") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let { Text(it, color = OcTheme.colors.red, fontSize = 12.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (name.isBlank()) { error = "Name is required"; return@TextButton }
+                val parsedEnv = dev.opencode.mobile.data.model.TerminalProfiles.parseEnv(env)
+                    .getOrElse { error = it.message; return@TextButton }
+                if (customCwd && !dev.opencode.mobile.data.model.TerminalProfiles.isAcceptableCwd(cwd.ifBlank { null })) {
+                    error = "Use an absolute path without .."
+                    return@TextButton
+                }
+                onSave(
+                    dev.opencode.mobile.data.model.TerminalProfiles.sanitize(
+                        initial.copy(
+                            name = name,
+                            command = command.ifBlank { null },
+                            args = dev.opencode.mobile.data.model.TerminalProfiles.parseArgs(args),
+                            cwd = if (customCwd) cwd.ifBlank { null } else null,
+                            env = parsedEnv,
+                            loginShell = loginShell,
+                        ),
+                    ),
+                )
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

@@ -39,6 +39,8 @@ class ServerStore(private val context: Context) {
     private val busySessionsKey = androidx.datastore.preferences.core.stringSetPreferencesKey("busy_sessions")
     private val goApiKey = stringPreferencesKey("opencode_go_api_key")
     private val terminalRendererKey = stringPreferencesKey("terminal_renderer")
+    private val terminalProfilesKey = stringPreferencesKey("terminal_profiles")
+    private val terminalDefaultProfileKey = stringPreferencesKey("terminal_default_profile")
     private val recentFilesKey = stringPreferencesKey("recent_files")
     private val helperPairingsKey = stringPreferencesKey("helper_pairings")
     private val helperPortsKey = stringPreferencesKey("helper_ports")
@@ -96,6 +98,40 @@ class ServerStore(private val context: Context) {
 
     suspend fun setTerminalRenderer(value: String) {
         context.dataStore.edit { it[terminalRendererKey] = value }
+    }
+
+    val terminalProfiles: Flow<List<dev.opencode.mobile.data.model.TerminalProfile>> = context.dataStore.data.map { prefs ->
+        runCatching {
+            json.decodeFromString<List<dev.opencode.mobile.data.model.TerminalProfile>>(prefs[terminalProfilesKey] ?: "[]")
+        }.getOrDefault(emptyList())
+    }
+
+    val defaultTerminalProfile: Flow<String?> = context.dataStore.data.map { it[terminalDefaultProfileKey] }
+
+    suspend fun saveTerminalProfile(profile: dev.opencode.mobile.data.model.TerminalProfile) {
+        context.dataStore.edit { prefs ->
+            val list = runCatching {
+                json.decodeFromString<List<dev.opencode.mobile.data.model.TerminalProfile>>(prefs[terminalProfilesKey] ?: "[]")
+            }.getOrDefault(emptyList())
+            val updated = list.filterNot { it.id == profile.id } + profile
+            prefs[terminalProfilesKey] = json.encodeToString(updated)
+        }
+    }
+
+    suspend fun deleteTerminalProfile(id: String) {
+        context.dataStore.edit { prefs ->
+            val list = runCatching {
+                json.decodeFromString<List<dev.opencode.mobile.data.model.TerminalProfile>>(prefs[terminalProfilesKey] ?: "[]")
+            }.getOrDefault(emptyList())
+            prefs[terminalProfilesKey] = json.encodeToString(list.filterNot { it.id == id })
+            if (prefs[terminalDefaultProfileKey] == id) prefs.remove(terminalDefaultProfileKey)
+        }
+    }
+
+    suspend fun setDefaultTerminalProfile(id: String?) {
+        context.dataStore.edit { prefs ->
+            if (id == null) prefs.remove(terminalDefaultProfileKey) else prefs[terminalDefaultProfileKey] = id
+        }
     }
 
     suspend fun setOpenCodeGoApiKey(value: String?) {

@@ -106,6 +106,7 @@ import dev.opencode.mobile.R
 import dev.opencode.mobile.OpenCodeApp
 import dev.opencode.mobile.data.model.PtyInfo
 import dev.opencode.mobile.data.model.PtyShell
+import dev.opencode.mobile.data.model.TerminalProfile
 import dev.opencode.mobile.terminal.Attr
 import dev.opencode.mobile.terminal.COLOR_DEFAULT
 import dev.opencode.mobile.terminal.Cell
@@ -184,6 +185,8 @@ fun TerminalScreen(
     val ui by vm.ui.collectAsState()
     val scope = rememberCoroutineScope()
     val storedTerminalFont by app.serverStore.terminalFontSize.collectAsState(initial = FontScale.DEFAULT_TERMINAL)
+    val profiles by app.serverStore.terminalProfiles.collectAsState(initial = emptyList())
+    val defaultProfile by app.serverStore.defaultTerminalProfile.collectAsState(initial = null)
     var terminalFont by remember { mutableFloatStateOf(storedTerminalFont) }
     LaunchedEffect(storedTerminalFont) { if (terminalFont != storedTerminalFont) terminalFont = storedTerminalFont }
     LaunchedEffect(Unit) {
@@ -249,14 +252,31 @@ fun TerminalScreen(
                         }
                     }
                     Box {
-                        IconButton(onClick = { shellsMenu = true }) {
-                            Icon(Icons.Filled.Add, contentDescription = "New terminal")
+                        val default = profiles.firstOrNull { it.id == defaultProfile }
+                        Box(
+                            Modifier.size(48.dp).combinedClickable(
+                                onClick = { if (default != null) vm.create(default) else shellsMenu = true },
+                                onLongClick = { shellsMenu = true },
+                            ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = if (default != null) "New ${default.name} terminal (hold for more)" else "New terminal",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
                         }
                         DropdownMenu(expanded = shellsMenu, onDismissRequest = { shellsMenu = false }) {
                             DropdownMenuItem(
                                 text = { Text("Default shell") },
                                 onClick = { shellsMenu = false; vm.create() },
                             )
+                            for (profile in profiles) {
+                                DropdownMenuItem(
+                                    text = { Text(if (profile.id == defaultProfile) "${profile.name} · default" else profile.name) },
+                                    onClick = { shellsMenu = false; vm.create(profile) },
+                                )
+                            }
                             for (shell in ui.shells) {
                                 DropdownMenuItem(
                                     text = { Text(shell.name) },
@@ -281,9 +301,12 @@ fun TerminalScreen(
                     sessions = ui.sessions,
                     active = ui.active,
                     shells = ui.shells,
+                    profiles = profiles,
+                    defaultProfile = defaultProfile,
                     onAttach = { vm.attach(it) },
                     onKill = { vm.kill(it) },
                     onCreate = { shell -> vm.create(shell) },
+                    onCreateProfile = { vm.create(it) },
                 )
             }
             Box(Modifier.weight(1f).fillMaxWidth().pinchToZoom(value = { terminalFont }, onChange = { terminalFont = it })) {
@@ -343,9 +366,12 @@ private fun EmbeddedTabs(
     sessions: List<PtyInfo>,
     active: PtyInfo?,
     shells: List<PtyShell>,
+    profiles: List<TerminalProfile>,
+    defaultProfile: String?,
     onAttach: (PtyInfo) -> Unit,
     onKill: (PtyInfo) -> Unit,
     onCreate: (String?) -> Unit,
+    onCreateProfile: (TerminalProfile) -> Unit,
 ) {
     val c = dev.opencode.mobile.ui.theme.OcTheme.colors
     var menu by remember { mutableStateOf(false) }
@@ -385,11 +411,29 @@ private fun EmbeddedTabs(
             if (sessions.isEmpty()) Text("No terminals", fontSize = 12.sp, color = c.textSecondary, modifier = Modifier.padding(horizontal = 6.dp))
         }
         Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Filled.Add, contentDescription = "New terminal", tint = c.textSecondary, modifier = Modifier.size(18.dp))
+            val default = profiles.firstOrNull { it.id == defaultProfile }
+            Box(
+                Modifier.size(36.dp).combinedClickable(
+                    onClick = { if (default != null) onCreateProfile(default) else menu = true },
+                    onLongClick = { menu = true },
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.Add,
+                    contentDescription = if (default != null) "New ${default.name} terminal (hold for more)" else "New terminal",
+                    tint = c.textSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Default shell") }, onClick = { menu = false; onCreate(null) })
+                for (profile in profiles) {
+                    DropdownMenuItem(
+                        text = { Text(if (profile.id == defaultProfile) "${profile.name} · default" else profile.name) },
+                        onClick = { menu = false; onCreateProfile(profile) },
+                    )
+                }
                 for (shell in shells) {
                     DropdownMenuItem(text = { Text(shell.name) }, onClick = { menu = false; onCreate(shell.path) })
                 }

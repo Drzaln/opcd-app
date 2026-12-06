@@ -1110,6 +1110,23 @@ emulator (`wm size`/`wm density`, reset afterwards).
 - Verified on the Pad: Settings steps and persists across a process restart; editor font 14 applied
   live; terminal setting stored. Pinch itself is not scriptable with adb `input` (single pointer).
 
+### Terminal profiles (`opencode-android-app-jqy.8`)
+
+- `data/model/TerminalProfile.kt` (id, name, command, one-argument-per-line args, project-or-absolute
+  cwd, env map, login-shell flag) persisted in `ServerStore.terminalProfiles` (JSON) plus
+  `defaultTerminalProfile`. Env values are app-private DataStore only and never logged.
+- `TerminalProfiles` holds the pure validation/formatting: one arg per line (no shell parsing),
+  `KEY=VALUE` env parsing with variable-name checks, `-l` only for shell commands, absolute cwd
+  without `..`, sanitising blanks. Unit-tested (`TerminalProfilesTest`).
+- `TerminalViewModel.create(profile)` sends command/args/cwd/env/title to `POST /api/pty` (project
+  cwd unless overridden). Tab title is the profile name.
+- Settings → Terminal profiles: list with default radio, Edit/Delete, Add dialog with tmux / Git
+  status / Shell presets, login-shell and custom-cwd switches, inline validation.
+- The Terminal `+` starts the **default profile** on tap; long-press opens the menu (default shell,
+  profiles, detected shells). Embedded tabs and the top-level tab share the menu.
+- Verified on the Pad: create/edit/default/delete profiles, one-tap default creates a PTY with the
+  profile title + project cwd, long-press menu; test profiles cleaned afterwards.
+
 ## Verification
 
 Code editor (Nov 2026, opencode **2.2.6** via `make serve`, emulator Pixel API 36 / WebView 149):
