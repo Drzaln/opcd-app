@@ -170,6 +170,7 @@ fun ChatScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { foreground = false }
     var showSummarize by remember { mutableStateOf(false) }
     var chatMenu by remember { mutableStateOf(false) }
+    var showSketch by remember { mutableStateOf(false) }
     var scrollToBottomSignal by remember { mutableStateOf(0) }
 
     val vm: ChatViewModel = viewModel(
@@ -190,6 +191,15 @@ fun ChatScreen(
     LaunchedEffect(foreground) { vm.setForeground(foreground) }
     val input by vm.input.collectAsState()
     val attachments by vm.attachments.collectAsState()
+    // Sketch copies live in cache; delete them once they leave the composer (removed or sent).
+    var sketchUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(attachments) {
+        val next = attachments.map { it.uri }.filter {
+            SketchFiles.nameFromPath(runCatching { android.net.Uri.parse(it).path }.getOrNull()) != null
+        }.toSet()
+        (sketchUris - next).forEach { SketchFiles.delete(context, it) }
+        sketchUris = next
+    }
     val queuedPrompts by vm.outbox.collectAsState()
     val connection by appVm.connection.collectAsState()
     val draft by appVm.draft.collectAsState()
@@ -327,6 +337,7 @@ fun ChatScreen(
                 onRemoveAttachment = { vm.removeAttachment(it) },
                 onPickPhoto = { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 onPickFile = { filePicker.launch(arrayOf("*/*")) },
+                onSketch = { showSketch = true },
             )
         },
     ) { padding ->
@@ -380,6 +391,15 @@ fun ChatScreen(
             QueuedPrompts(queuedPrompts, onRemove = vm::removeQueued, onRetry = vm::retryQueued)
         }
     }
+    if (showSketch) {
+        SketchDialog(
+            onDismiss = { showSketch = false },
+            onAttach = { uri ->
+                vm.addAttachment(uri.toString())
+                showSketch = false
+            },
+        )
+    }
     if (showSummarize) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showSummarize = false },
@@ -417,6 +437,7 @@ private fun InputBar(
     onRemoveAttachment: (String) -> Unit,
     onPickPhoto: () -> Unit,
     onPickFile: () -> Unit,
+    onSketch: () -> Unit,
 ) {
     val c = OcTheme.colors
     Surface(color = c.bg, modifier = Modifier.navigationBarsPadding()) {
@@ -475,7 +496,7 @@ private fun InputBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (commands.isNotEmpty()) CommandMenu(commands = commands, onPick = { cmd -> onValueChange("/${cmd} ") })
-                    AttachMenu(enabled = enabled, onPickPhoto = onPickPhoto, onPickFile = onPickFile)
+                    AttachMenu(enabled = enabled, onPickPhoto = onPickPhoto, onPickFile = onPickFile, onSketch = onSketch)
                     Row(
                         Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -528,6 +549,7 @@ private fun AttachMenu(
     enabled: Boolean,
     onPickPhoto: () -> Unit,
     onPickFile: () -> Unit,
+    onSketch: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -537,6 +559,7 @@ private fun AttachMenu(
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(text = { Text("Photo") }, onClick = { expanded = false; onPickPhoto() })
             DropdownMenuItem(text = { Text("File") }, onClick = { expanded = false; onPickFile() })
+            DropdownMenuItem(text = { Text("Sketch") }, onClick = { expanded = false; onSketch() })
         }
     }
 }

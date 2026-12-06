@@ -1139,6 +1139,19 @@ emulator (`wm size`/`wm density`, reset afterwards).
 - Content descriptions use the filename. Markdown has no image syntax today, so only file parts are
   affected. Unit tests cover schemes, caps and sampling.
 
+### Pen sketch attachments (`opencode-android-app-jqy.6`)
+
+- Chat attach menu → **Sketch**: a fullscreen Compose canvas (no extra dependency) with 5 colors,
+  pen-width driven by `PointerInputChange.pressure` (finger = fixed), eraser, undo/redo/clear.
+- Export rasterises the strokes into a bitmap at screen size (capped at 2400 px) and writes
+  `cacheDir/sketch/sketch-<ts>.png`; `FileProvider` (`cache-path sketch/`) gives the normal
+  `ChatViewModel.addAttachment` URI. Sending uses the existing preview/send path.
+- Cleanup: the cache copy is deleted as soon as the attachment leaves the composer (removed or sent),
+  and `SketchFiles.cleanup` removes leftovers older than 24 h when the pad opens. No storage permission.
+- Rotation resets the canvas (documented); strokes are in-memory only. Unit tests cover naming,
+  staleness and FileProvider-path recognition. Verified draw → attach → thumbnail → remove → cache
+  file gone on the Pad.
+
 ## Verification
 
 Code editor (Nov 2026, opencode **2.2.6** via `make serve`, emulator Pixel API 36 / WebView 149):

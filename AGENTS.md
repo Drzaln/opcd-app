@@ -244,6 +244,9 @@ Single `:app` module. No DI framework.
 - Remote chat images go through `RemoteImages` (http/https only, no server auth, 10 MB / 24 MP caps,
   16 MB memory LRU + 32 MB disk cache under `cacheDir`). Never reuse the server's authenticated client
   for arbitrary image URLs.
+- Sketch attachments are PNGs in `cacheDir/sketch` exposed by the existing `FileProvider` (add paths to
+  `file_paths.xml`). Delete the cache copy when the attachment leaves the composer; sweep >24 h files
+  on open. Canvas state is not saveable across rotation (documented).
 - **Compose `onPreviewKeyEvent` doesn't see keys while an AndroidView (editor/xterm WebView) has
   focus.** The Code layout's Ctrl+B/J/` shortcuts are therefore dispatched from `MainActivity`
   (`codeShortcut` set by `CodeScreen`, honoured by `dispatchKeyEvent`); the editor's CodeMirror keymap
