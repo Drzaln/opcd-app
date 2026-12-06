@@ -994,7 +994,7 @@ private fun PartView(
         "file" -> {
             val sourcePath = part.source?.get("path")?.let { it.toString().trim('"') }
             val display = part.filename ?: sourcePath ?: part.url
-            if (part.mime.startsWith("image/") && part.url.startsWith("data:")) {
+            if (part.mime.startsWith("image/") && (part.url.startsWith("data:") || RemoteImagePolicy.isAllowed(part.url))) {
                 ImagePart(url = part.url, filename = display)
             } else {
                 Row(
@@ -1024,26 +1024,41 @@ private fun ImagePart(
     url: String,
     filename: String,
 ) {
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, url) {
-        value = withContext(Dispatchers.IO) { decodeDataUrl(url) }
+    val context = LocalContext.current.applicationContext
+    val loaded by produceState<LoadedImage?>(initialValue = null, url) {
+        val bitmap = withContext(Dispatchers.IO) {
+            if (url.startsWith("data:")) decodeDataUrl(url) else RemoteImages.load(context, url)
+        }
+        value = LoadedImage(bitmap)
     }
-    val image = bitmap
-    if (image == null) {
-        MutedLabel(filename, modifier = Modifier.padding(vertical = 2.dp))
-        return
+    val image = loaded?.bitmap
+    when {
+        loaded == null -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(vertical = 4.dp),
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+            MutedLabel(filename)
+        }
+        image == null -> MutedLabel("Couldn't load image · $filename", modifier = Modifier.padding(vertical = 2.dp))
+        else -> {
+            var viewer by rememberSaveable(url) { mutableStateOf(false) }
+            Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = filename,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .clickable { viewer = true },
+            )
+            if (viewer) ImageViewerDialog(bitmap = image, filename = filename, onDismiss = { viewer = false })
+        }
     }
-    var viewer by rememberSaveable(url) { mutableStateOf(false) }
-    Image(
-        bitmap = image.asImageBitmap(),
-        contentDescription = filename,
-        contentScale = ContentScale.Fit,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clickable { viewer = true },
-    )
-    if (viewer) ImageViewerDialog(bitmap = image, filename = filename, onDismiss = { viewer = false })
 }
+
+private data class LoadedImage(val bitmap: android.graphics.Bitmap?)
 
 @Composable
 private fun ImageViewerDialog(

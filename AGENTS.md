@@ -241,6 +241,9 @@ Single `:app` module. No DI framework.
 - Terminal profiles live in `ServerStore` (JSON) and are local-only (env may hold secrets — never log
   the map or put it in notifications). Args are one-per-line (no shell parsing); `TerminalProfiles`
   owns validation and `-l` handling. `+` starts the default profile on tap, long-press opens the menu.
+- Remote chat images go through `RemoteImages` (http/https only, no server auth, 10 MB / 24 MP caps,
+  16 MB memory LRU + 32 MB disk cache under `cacheDir`). Never reuse the server's authenticated client
+  for arbitrary image URLs.
 - **Compose `onPreviewKeyEvent` doesn't see keys while an AndroidView (editor/xterm WebView) has
   focus.** The Code layout's Ctrl+B/J/` shortcuts are therefore dispatched from `MainActivity`
   (`codeShortcut` set by `CodeScreen`, honoured by `dispatchKeyEvent`); the editor's CodeMirror keymap

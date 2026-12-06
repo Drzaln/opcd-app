@@ -1127,6 +1127,18 @@ emulator (`wm size`/`wm density`, reset afterwards).
 - Verified on the Pad: create/edit/default/delete profiles, one-tap default creates a PTY with the
   profile title + project cwd, long-press menu; test profiles cleaned afterwards.
 
+### Remote chat images (`opencode-android-app-jqy.7`)
+
+- File parts with `image/*` now render both `data:` and `http(s)` URLs. `RemoteImagePolicy` allows only
+  http/https with a host, caps downloads at 10 MB, pixels at 24 MP, and downsamples the longest side
+  to 1600 px. Redirects re-check the final URL; no `Authorization` header is ever attached (arbitrary
+  hosts must not see the server password).
+- `RemoteImages` loads on `Dispatchers.IO` with an in-memory LRU (16 MB) and a disk cache under
+  `cacheDir/remote-images` capped at 32 MB, oldest-first, atomic temp-file writes. Loading shows a
+  spinner; failure shows "Couldn't load image · name". Tapping still opens the fullscreen pinch viewer.
+- Content descriptions use the filename. Markdown has no image syntax today, so only file parts are
+  affected. Unit tests cover schemes, caps and sampling.
+
 ## Verification
 
 Code editor (Nov 2026, opencode **2.2.6** via `make serve`, emulator Pixel API 36 / WebView 149):
