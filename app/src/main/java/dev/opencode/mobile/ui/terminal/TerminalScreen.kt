@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -102,6 +104,7 @@ import dev.opencode.mobile.AppViewModel
 import dev.opencode.mobile.R
 import dev.opencode.mobile.OpenCodeApp
 import dev.opencode.mobile.data.model.PtyInfo
+import dev.opencode.mobile.data.model.PtyShell
 import dev.opencode.mobile.terminal.Attr
 import dev.opencode.mobile.terminal.COLOR_DEFAULT
 import dev.opencode.mobile.terminal.Cell
@@ -151,6 +154,10 @@ fun TerminalScreen(
      * screen and its back arrow returns to the list instead of leaving the tab.
      */
     onTab: ((dev.opencode.mobile.ui.common.AppTab) -> Unit)? = null,
+    /** "Ask agent" from the terminal: the text becomes a prefilled chat prompt. */
+    onAskAgent: ((String) -> Unit)? = null,
+    /** Ctrl+` pressed inside the xterm WebView: toggle the Code bottom panel. */
+    onToggleTerminal: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpenCodeApp
@@ -253,41 +260,140 @@ fun TerminalScreen(
     ) { padding ->
         // A live terminal in the tab: the system back gesture returns to the list, like the arrow.
         if (onTab != null && ui.active != null) androidx.activity.compose.BackHandler { vm.detach() }
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            val active = ui.active
-            if (active == null) {
-                SessionList(
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (embedded) {
+                EmbeddedTabs(
                     sessions = ui.sessions,
-                    loading = ui.loading,
-                    status = ui.status,
-                    onOpen = { vm.attach(it) },
+                    active = ui.active,
+                    shells = ui.shells,
+                    onAttach = { vm.attach(it) },
                     onKill = { vm.kill(it) },
-                    onCreate = { vm.create() },
+                    onCreate = { shell -> vm.create(shell) },
                 )
-            } else if (useXterm) {
-                XtermTerminalView(
-                    vm = vm,
-                    onUseNative = { scope.launch { app.serverStore.setTerminalRenderer("native") } },
-                )
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    if (renderer != "native" && !xtermSupported) {
-                        Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                                Text(
-                                    "xterm.js needs WebView Chromium $MIN_WEBVIEW_CHROME+ (this device: ${webViewVersionLabel(app)}). Using the native renderer.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                )
-                                TextButton(onClick = { scope.launch { app.serverStore.setTerminalRenderer("native") } }) {
-                                    Text("Always use native")
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val active = ui.active
+                if (active == null) {
+                    if (embedded) {
+                        EmbeddedEmpty(hasSessions = ui.sessions.isNotEmpty()) { vm.create() }
+                    } else {
+                        SessionList(
+                            sessions = ui.sessions,
+                            loading = ui.loading,
+                            status = ui.status,
+                            onOpen = { vm.attach(it) },
+                            onKill = { vm.kill(it) },
+                            onCreate = { vm.create() },
+                        )
+                    }
+                } else if (useXterm) {
+                    XtermTerminalView(
+                        vm = vm,
+                        onUseNative = { scope.launch { app.serverStore.setTerminalRenderer("native") } },
+                        onAskAgent = onAskAgent,
+                        onToggleTerminal = onToggleTerminal,
+                    )
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        if (renderer != "native" && !xtermSupported) {
+                            Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                                    Text(
+                                        "xterm.js needs WebView Chromium $MIN_WEBVIEW_CHROME+ (this device: ${webViewVersionLabel(app)}). Using the native renderer.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                    )
+                                    TextButton(onClick = { scope.launch { app.serverStore.setTerminalRenderer("native") } }) {
+                                        Text("Always use native")
+                                    }
                                 }
                             }
                         }
+                        TerminalView(vm = vm, onAskAgent = onAskAgent)
                     }
-                    TerminalView(vm = vm)
                 }
             }
+        }
+    }
+}
+
+/**
+ * PTY tabs for the Code bottom panel: switch without leaving the editor, kill from the tab, and
+ * "+" starts another shell. Process state lives on the Mac; switching reattaches and the server
+ * replays the scrollback.
+ */
+@Composable
+private fun EmbeddedTabs(
+    sessions: List<PtyInfo>,
+    active: PtyInfo?,
+    shells: List<PtyShell>,
+    onAttach: (PtyInfo) -> Unit,
+    onKill: (PtyInfo) -> Unit,
+    onCreate: (String?) -> Unit,
+) {
+    val c = dev.opencode.mobile.ui.theme.OcTheme.colors
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (pty in sessions) {
+                val selected = active?.id == pty.id
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (selected) c.bg else Color.Transparent)
+                        .clickable { if (!selected) onAttach(pty) }
+                        .padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        pty.title.ifBlank { pty.command.substringAfterLast('/') }.ifBlank { "shell" },
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) c.textPrimary else c.textSecondary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 160.dp),
+                    )
+                    IconButton(onClick = { onKill(pty) }, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Filled.Close, contentDescription = "Kill ${pty.title.ifBlank { pty.command }}", tint = c.textSecondary, modifier = Modifier.size(12.dp))
+                    }
+                }
+            }
+            if (sessions.isEmpty()) Text("No terminals", fontSize = 12.sp, color = c.textSecondary, modifier = Modifier.padding(horizontal = 6.dp))
+        }
+        Box {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Filled.Add, contentDescription = "New terminal", tint = c.textSecondary, modifier = Modifier.size(18.dp))
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Default shell") }, onClick = { menu = false; onCreate(null) })
+                for (shell in shells) {
+                    DropdownMenuItem(text = { Text(shell.name) }, onClick = { menu = false; onCreate(shell.path) })
+                }
+            }
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
+}
+
+@Composable
+private fun EmbeddedEmpty(hasSessions: Boolean, onCreate: () -> Unit) {
+    val c = dev.opencode.mobile.ui.theme.OcTheme.colors
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                if (hasSessions) "Pick a tab to attach" else "No terminals running",
+                fontSize = 12.sp,
+                color = c.textSecondary,
+            )
+            TextButton(onClick = onCreate) { Text("New terminal") }
         }
     }
 }
@@ -362,7 +468,7 @@ private fun SessionList(
 }
 
 @Composable
-private fun TerminalView(vm: TerminalViewModel) {
+private fun TerminalView(vm: TerminalViewModel, onAskAgent: ((String) -> Unit)? = null) {
     val frameState = vm.frame.collectAsState()
     val ui by vm.ui.collectAsState()
     val emulator = vm.emulator
@@ -501,6 +607,23 @@ private fun TerminalView(vm: TerminalViewModel) {
                             copyToClipboard(context, clipboard, emulator.readLocked { emulator.snapshotText() })
                         },
                     )
+                    if (onAskAgent != null) {
+                        DropdownMenuItem(
+                            text = { Text("Ask agent about visible screen") },
+                            onClick = {
+                                showMenu = false
+                                val first = (scrollState.value / lineH).toInt().coerceAtLeast(0)
+                                onAskAgent(dev.opencode.mobile.ui.common.AgentPrompt.terminal(emulator.readLocked { emulator.linesText(first, rows) }))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Ask agent about all output") },
+                            onClick = {
+                                showMenu = false
+                                onAskAgent(dev.opencode.mobile.ui.common.AgentPrompt.terminal(emulator.readLocked { emulator.snapshotText() }))
+                            },
+                        )
+                    }
                 }
             }
 

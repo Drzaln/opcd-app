@@ -1,6 +1,7 @@
 package dev.opencode.mobile.ui.diff
 
 import androidx.compose.ui.text.withStyle
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -55,11 +56,12 @@ import dev.opencode.mobile.ui.common.DiffLines
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.contentOrNull
 
 private const val MAX_SAVED = 1_500_000
 
 class DiffViewModel(
-    app: OpenCodeApp,
+    private val app: OpenCodeApp,
     private val server: ServerConfig,
     private val sessionId: String,
     private val messageId: String?,
@@ -82,8 +84,25 @@ class DiffViewModel(
     private val cacheKey = "diff:${server.id}:$sessionId:${messageId.orEmpty()}"
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
+    private var refreshJob: kotlinx.coroutines.Job? = null
+
     init {
         refresh()
+        // A review pane left open beside the chat follows the session: every new file change event
+        // refetches (debounced), so the diff is never a stale snapshot.
+        viewModelScope.launch {
+            app.repository.events(server, projectDir()).collect { event ->
+                if (event.type != "session.diff") return@collect
+                val id = ((event.data as? kotlinx.serialization.json.JsonObject)
+                    ?.get("sessionID") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+                if (!id.isNullOrEmpty() && id != sessionId) return@collect
+                refreshJob?.cancel()
+                refreshJob = viewModelScope.launch {
+                    kotlinx.coroutines.delay(500)
+                    refresh()
+                }
+            }
+        }
     }
 
     fun refresh() {
@@ -114,6 +133,10 @@ fun DiffScreen(
     messageId: String?,
     onBack: () -> Unit,
     onOpenFile: ((path: String, line: Int?) -> Unit)? = null,
+    /** Rendered inside the wide review pane: no app bar or scaffolding of its own. */
+    embedded: Boolean = false,
+    /** "Ask agent" for one file's changes (a prefilled prompt with the file's patch). */
+    onAskAgent: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpenCodeApp
@@ -135,6 +158,11 @@ fun DiffScreen(
     )
     val ui by vm.ui.collectAsState()
 
+    if (embedded) {
+        DiffBody(vm = vm, ui = ui, embedded = true, onOpenFile = onOpenFile, onAskAgent = onAskAgent, modifier = Modifier.fillMaxSize(), messageId = messageId)
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -151,44 +179,89 @@ fun DiffScreen(
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            ui.savedAt?.let { dev.opencode.mobile.ui.common.SavedCopyNote(it, onRetry = vm::refresh) }
-            if (ui.error != null) {
-                dev.opencode.mobile.ui.common.Banner(ui.error!!, error = true, onDismiss = {})
+        DiffBody(vm = vm, ui = ui, embedded = false, onOpenFile = onOpenFile, onAskAgent = onAskAgent, modifier = Modifier.fillMaxSize().padding(padding), messageId = messageId)
+    }
+}
+
+@Composable
+private fun DiffBody(
+    vm: DiffViewModel,
+    ui: DiffViewModel.UiState,
+    embedded: Boolean,
+    onOpenFile: ((path: String, line: Int?) -> Unit)?,
+    onAskAgent: ((String) -> Unit)?,
+    modifier: Modifier = Modifier,
+    messageId: String? = null,
+) {
+    Column(modifier) {
+        if (embedded) {
+            Row(
+                Modifier.fillMaxWidth().background(OcTheme.colors.surface).padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (ui.diffs.isEmpty()) "No changes" else "${ui.diffs.size} changed file${if (ui.diffs.size == 1) "" else "s"}",
+                    fontSize = 12.sp,
+                    color = OcTheme.colors.textSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { vm.refresh() }) {
+                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh changes", tint = OcTheme.colors.textSecondary, modifier = Modifier.size(18.dp))
+                }
             }
-            if (ui.loading && ui.diffs.isEmpty()) {
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+            androidx.compose.material3.HorizontalDivider(color = OcTheme.colors.border)
+        }
+        ui.savedAt?.let { dev.opencode.mobile.ui.common.SavedCopyNote(it, onRetry = vm::refresh) }
+        if (ui.error != null) {
+            dev.opencode.mobile.ui.common.Banner(ui.error!!, error = true, onDismiss = {})
+        }
+        if (ui.loading && ui.diffs.isEmpty()) {
+            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+        }
+        if (!ui.loading && ui.diffs.isEmpty() && ui.error == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                dev.opencode.mobile.ui.common.EmptyState(
+                    icon = androidx.compose.material.icons.Icons.Filled.Check,
+                    title = if (messageId != null) "No changes from this message" else "No changes in this session",
+                    body = "Files opencode edits show up here, line by line.",
+                    tint = OcTheme.colors.green,
+                )
             }
-            if (!ui.loading && ui.diffs.isEmpty() && ui.error == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    dev.opencode.mobile.ui.common.EmptyState(
-                        icon = androidx.compose.material.icons.Icons.Filled.Check,
-                        title = if (messageId != null) "No changes from this message" else "No changes in this session",
-                        body = "Files opencode edits show up here, line by line.",
-                        tint = OcTheme.colors.green,
+        }
+        val computed = remember(ui.diffs) {
+            ui.diffs.map { diff ->
+                diff to if (diff.patch.isNotBlank()) DiffLines.parsePatch(diff.patch) else DiffLines.compute(diff.before, diff.after)
+            }
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+        ) {
+            for ((diff, lines) in computed) {
+                stickyHeader(key = "header_${diff.file}") {
+                    val firstChange = lines.firstOrNull { it.kind != DiffKind.CONTEXT }?.let { it.newNo ?: it.oldNo }
+                    DiffHeader(
+                        diff,
+                        onOpen = onOpenFile?.let { open -> { open(diff.file, firstChange) } },
+                        onAsk = onAskAgent?.let { ask ->
+                            {
+                                val body = if (diff.patch.isNotBlank()) diff.patch else lines.joinToString("\n") { line ->
+                                    when (line.kind) {
+                                        DiffKind.ADD -> "+${line.text}"
+                                        DiffKind.DEL -> "-${line.text}"
+                                        DiffKind.CONTEXT -> " ${line.text}"
+                                    }
+                                }
+                                ask(dev.opencode.mobile.ui.common.AgentPrompt.diff(diff.file, body))
+                            }
+                        },
                     )
                 }
-            }
-            val computed = remember(ui.diffs) {
-                ui.diffs.map { diff ->
-                    diff to if (diff.patch.isNotBlank()) DiffLines.parsePatch(diff.patch) else DiffLines.compute(diff.before, diff.after)
-                }
-            }
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp),
-            ) {
-                for ((diff, lines) in computed) {
-                    stickyHeader(key = "header_${diff.file}") {
-                        val firstChange = lines.firstOrNull { it.kind != DiffKind.CONTEXT }?.let { it.newNo ?: it.oldNo }
-                        DiffHeader(diff, onOpen = onOpenFile?.let { open -> { open(diff.file, firstChange) } })
-                    }
-                    items(lines, key = { "${diff.file}_${it.hashCode()}" }) { line ->
-                        Box(
-                            if (onOpenFile != null && line.kind != DiffKind.DEL) Modifier.clickable { onOpenFile(diff.file, line.newNo) } else Modifier,
-                        ) { DiffRow(line.kind, line.oldNo, line.newNo, line.text) }
-                    }
+                items(lines, key = { "${diff.file}_${it.hashCode()}" }) { line ->
+                    Box(
+                        if (onOpenFile != null && line.kind != DiffKind.DEL) Modifier.clickable { onOpenFile(diff.file, line.newNo) } else Modifier,
+                    ) { DiffRow(line.kind, line.oldNo, line.newNo, line.text) }
                 }
             }
         }
@@ -196,7 +269,7 @@ fun DiffScreen(
 }
 
 @Composable
-private fun DiffHeader(diff: FileDiff, onOpen: (() -> Unit)? = null) {
+private fun DiffHeader(diff: FileDiff, onOpen: (() -> Unit)? = null, onAsk: (() -> Unit)? = null) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -222,6 +295,14 @@ private fun DiffHeader(diff: FileDiff, onOpen: (() -> Unit)? = null) {
         Text("+${diff.additions}", color = OcTheme.colors.green, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
         Spacer(Modifier.width(6.dp))
         Text("−${diff.deletions}", color = OcTheme.colors.red, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        if (onAsk != null) IconButton(onClick = onAsk, modifier = Modifier.size(36.dp)) {
+            Icon(
+                androidx.compose.material.icons.Icons.AutoMirrored.Outlined.Chat,
+                contentDescription = "Ask agent about this file's changes",
+                tint = OcTheme.colors.textSecondary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
         if (onOpen != null) Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Open in editor", tint = OcTheme.colors.textSecondary, modifier = Modifier.padding(start = 4.dp).size(18.dp))
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(OcTheme.colors.border))

@@ -226,6 +226,12 @@ class ChatViewModel(
         _input.value = value
     }
 
+    /** "Ask agent" prefill: append below anything already typed (never auto-send). */
+    fun prefill(text: String) {
+        if (text.isBlank()) return
+        _input.value = _input.value.let { if (it.isBlank()) text else "$it\n\n$text" }
+    }
+
     fun addAttachment(uri: String) {
         if (_attachments.value.any { it.uri == uri }) return
         viewModelScope.launch {

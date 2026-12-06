@@ -113,6 +113,8 @@ fun FileViewerScreen(
     path: String,
     line: Int?,
     onBack: () -> Unit,
+    /** Inside the wide review pane: no app bar, the pane supplies its own header. */
+    embedded: Boolean = false,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpenCodeApp
@@ -135,8 +137,9 @@ fun FileViewerScreen(
     val ui by vm.ui.collectAsState()
 
     Scaffold(
+        contentWindowInsets = if (embedded) androidx.compose.foundation.layout.WindowInsets(0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
         topBar = {
-            TopAppBar(
+            if (!embedded) TopAppBar(
                 title = {
                     Column {
                         Text(

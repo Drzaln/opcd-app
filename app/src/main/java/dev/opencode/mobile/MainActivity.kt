@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -41,13 +42,17 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import dev.opencode.mobile.ui.chat.ChatScreen
+import dev.opencode.mobile.ui.chat.ReviewPane
+import dev.opencode.mobile.ui.common.HorizontalSplit
 import dev.opencode.mobile.ui.common.PermissionSheet
 import dev.opencode.mobile.ui.common.QuestionSheet
+import dev.opencode.mobile.ui.common.rememberPaneState
 import dev.opencode.mobile.ui.diff.DiffScreen
 import dev.opencode.mobile.ui.file.FileViewerScreen
 import dev.opencode.mobile.ui.files.FilesScreen
 import dev.opencode.mobile.ui.servers.ServersScreen
 import dev.opencode.mobile.ui.sessions.SessionsScreen
+import kotlinx.coroutines.launch
 import dev.opencode.mobile.ui.theme.OpenCodeTheme
 import dev.opencode.mobile.ui.theme.Motion
 import dev.opencode.mobile.update.UpdateState
@@ -83,6 +88,25 @@ object Routes {
 }
 
 class MainActivity : ComponentActivity() {
+    /**
+     * Ctrl+B / Ctrl+J / Ctrl+` while the Code screen is shown. Compose only previews key events while
+     * one of its nodes has focus, so the terminal/editor WebViews (which own focus while typing)
+     * would never reach the Code layout's handler. Dispatch at the activity instead.
+     */
+    private var codeShortcut: ((android.view.KeyEvent) -> Boolean)? = null
+
+    fun setCodeShortcut(handler: ((android.view.KeyEvent) -> Boolean)?) {
+        codeShortcut = handler
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.isCtrlPressed) {
+            val handler = codeShortcut
+            if (handler != null && handler(event)) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -145,9 +169,39 @@ class MainActivity : ComponentActivity() {
                 var selectedSession by remember { mutableStateOf<String?>(null) }
                 var selectedFile by remember { mutableStateOf<String?>(null) }
                 var selectedLine by remember { mutableStateOf<Int?>(null) }
+                var reviewOpen by remember { mutableStateOf(false) }
+                var reviewMessageId by remember { mutableStateOf<String?>(null) }
                 LaunchedEffect(active?.id) {
                     selectedSession = null
                     selectedFile = null
+                    reviewOpen = false
+                    reviewMessageId = null
+                }
+
+                // "Ask agent" from the editor / terminal / diff / logcat: put the prompt in the chat
+                // composer (never send it), reusing the last chat for this project or creating one.
+                val scope = rememberCoroutineScope()
+                val askAgent: (String, String) -> Unit = { serverId, text ->
+                    val dir = appVm.currentDirectory.value
+                    appVm.setDraft(serverId, text)
+                    fun open(sessionId: String) {
+                        if (wide) {
+                            selectedSession = sessionId
+                            if (navController.currentDestination?.route?.startsWith("sessions/") != true) {
+                                navigateTab(navController, serverId, dev.opencode.mobile.ui.common.AppTab.SESSIONS)
+                            }
+                        } else {
+                            navController.navigate(Routes.chat(serverId, sessionId)) { launchSingleTop = true }
+                        }
+                    }
+                    val lastChat = appVm.lastChat.value?.takeIf { it.serverId == serverId && it.directory == dir }
+                    if (lastChat != null) open(lastChat.sessionId)
+                    else scope.launch {
+                        val created = appVm.createSession(serverId, dir)
+                        if (created != null) open(created)
+                        else if (wide) navigateTab(navController, serverId, dev.opencode.mobile.ui.common.AppTab.SESSIONS)
+                        else navController.navigate(Routes.sessions(serverId))
+                    }
                 }
 
                 // Wide screens (tablets, landscape): the four tabs move from a bottom bar to one side rail
@@ -230,6 +284,7 @@ class MainActivity : ComponentActivity() {
                             serverId = serverId,
                             onBack = { navController.popBackStack() },
                             onTab = { tab -> navigateTab(navController, serverId, tab) },
+                            onAskAgent = { text -> askAgent(serverId, text) },
                         )
                     }
                     composable(
@@ -254,28 +309,81 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         if (wide) {
-                            WideTwoPane(
+                            // Session list │ chat, and while reviewing: chat │ diff/file. Opening the
+                            // review pane hides the list (its prior visibility is restored on close),
+                            // so chat and review each keep ≥ 360 dp.
+                            val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+                            val listPane = rememberPaneState(
                                 key = "sessions.list",
-                                listLabel = "session list",
-                                list = sessionsPane,
-                                detail = {
-                                    val sessionId = selectedSession
-                                    if (sessionId == null) {
-                                        EmptyPane("Pick a session to open it here")
-                                    } else {
+                                default = ((screenWidth - 80.dp) * 0.4f).coerceIn(300.dp, 420.dp),
+                                min = 260.dp,
+                                max = 640.dp,
+                            )
+                            val reviewPane = rememberPaneState("chat.review", default = 440.dp, min = 360.dp, max = 760.dp)
+                            var listWasVisible by remember { mutableStateOf(true) }
+                            fun openReview(messageId: String?) {
+                                reviewMessageId = messageId
+                                if (!reviewOpen) {
+                                    listWasVisible = listPane.visible
+                                    listPane.show(false)
+                                }
+                                reviewPane.show(true)
+                                reviewOpen = true
+                            }
+                            fun closeReview() {
+                                reviewOpen = false
+                                listPane.show(listWasVisible)
+                            }
+                            HorizontalSplit(
+                                state = listPane,
+                                modifier = Modifier.fillMaxSize().background(dev.opencode.mobile.ui.theme.OcTheme.colors.bg),
+                                restMin = 360.dp,
+                                paneLabel = "session list",
+                                sized = sessionsPane,
+                            ) {
+                                val sessionId = selectedSession
+                                if (sessionId == null) {
+                                    EmptyPane("Pick a session to open it here")
+                                } else {
+                                    val chat: @Composable () -> Unit = {
                                         ChatScreen(
                                             appVm = appVm,
                                             serverId = serverId,
                                             sessionId = sessionId,
-                                            onBack = { selectedSession = null },
-                                            onDiff = { navController.navigate(Routes.diff(serverId, sessionId)) },
-                                            onMessageDiff = { messageId -> navController.navigate(Routes.diff(serverId, sessionId, messageId)) },
+                                            onBack = { selectedSession = null; if (reviewOpen) closeReview() },
+                                            onDiff = { openReview(null) },
+                                            onMessageDiff = { messageId -> openReview(messageId) },
                                             onOpenFile = { path -> navController.navigate(Routes.editor(serverId, path)) },
                                             onOpenSession = { selectedSession = it },
+                                            onToggleReview = { if (reviewOpen) closeReview() else openReview(null) },
+                                            reviewOpen = reviewOpen,
                                         )
                                     }
-                                },
-                            )
+                                    if (reviewOpen) {
+                                        HorizontalSplit(
+                                            state = reviewPane,
+                                            modifier = Modifier.fillMaxSize(),
+                                            sizedAtEnd = true,
+                                            restMin = 360.dp,
+                                            paneLabel = "review pane",
+                                            sized = {
+                                                ReviewPane(
+                                                    appVm = appVm,
+                                                    serverId = serverId,
+                                                    sessionId = sessionId,
+                                                    messageId = reviewMessageId,
+                                                    onClose = { closeReview() },
+                                                    onEditFile = { path -> navController.navigate(Routes.editor(serverId, path)) },
+                                                    onAskAgent = { text -> askAgent(serverId, text) },
+                                                )
+                                            },
+                                            rest = chat,
+                                        )
+                                    } else {
+                                        chat()
+                                    }
+                                }
+                            }
                         } else {
                             sessionsPane()
                         }
@@ -393,6 +501,7 @@ class MainActivity : ComponentActivity() {
                             onOpenFile = { path, line -> navController.navigate(Routes.editor(serverId, path, line)) },
                             onViewReadOnly = { path -> navController.navigate(Routes.file(serverId, path)) },
                             onTab = { tab -> navigateTab(navController, serverId, tab) },
+                            onAskAgent = { text -> askAgent(serverId, text) },
                         )
                     }
                     composable(
@@ -422,6 +531,7 @@ class MainActivity : ComponentActivity() {
                                 onTab = { tab -> navigateTab(navController, serverId, tab) },
                                 openPath = path,
                                 openLine = line,
+                                onAskAgent = { text -> askAgent(serverId, text) },
                             )
                         } else {
                             dev.opencode.mobile.ui.editor.EditorScreen(
@@ -431,6 +541,7 @@ class MainActivity : ComponentActivity() {
                                 line = line,
                                 onBack = { navController.popBackStack() },
                                 onViewReadOnly = { p -> navController.navigate(Routes.file(serverId, p)) },
+                                onAskAgent = { text -> askAgent(serverId, text) },
                             )
                         }
                     }
@@ -455,6 +566,7 @@ class MainActivity : ComponentActivity() {
                             messageId = messageID,
                             onBack = { navController.popBackStack() },
                             onOpenFile = { path, line -> navController.navigate(Routes.editor(serverId, path, line)) },
+                            onAskAgent = { text -> askAgent(serverId, text) },
                         )
                     }
                 }

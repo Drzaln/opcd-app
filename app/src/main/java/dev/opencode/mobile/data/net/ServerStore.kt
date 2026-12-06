@@ -44,6 +44,7 @@ class ServerStore(private val context: Context) {
     private val helperPortsKey = stringPreferencesKey("helper_ports")
     private val formatOnSaveKey = androidx.datastore.preferences.core.booleanPreferencesKey("editor_format_on_save")
     private val editorWrapKey = androidx.datastore.preferences.core.booleanPreferencesKey("editor_soft_wrap")
+    private val paneShortcutsKey = androidx.datastore.preferences.core.booleanPreferencesKey("editor_pane_shortcuts")
 
     val servers: Flow<List<ServerConfig>> = context.dataStore.data.map { prefs ->
         val raw = prefs[serversKey] ?: "[]"
@@ -179,6 +180,13 @@ class ServerStore(private val context: Context) {
 
     suspend fun setEditorSoftWrap(value: Boolean) {
         context.dataStore.edit { it[editorWrapKey] = value }
+    }
+
+    /** Ctrl+B / Ctrl+J / Ctrl+` pane shortcuts in the Code layout (off while using tmux). */
+    val paneShortcuts: Flow<Boolean> = context.dataStore.data.map { it[paneShortcutsKey] ?: true }
+
+    suspend fun setPaneShortcuts(value: Boolean) {
+        context.dataStore.edit { it[paneShortcutsKey] = value }
     }
 
     /** Mac-helper pairing for a server (host, port, bearer token), or null when not paired. */

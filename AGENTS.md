@@ -139,7 +139,14 @@ Single `:app` module. No DI framework.
   )
   ```
 - `ui/common`: `CodeHighlighter` (Prism4j), `Markdown` (lightweight block/inline renderer), `DiffLines`, `CodeBlock`,
+  `AgentPrompt` (the 12k-capped "Ask agent" draft: editor/terminal/diff/logcat headers + fences),
   `AppBottomBar`/`AppNavRail` (top-level nav: **Code · Sessions · Terminal · Settings**).
+- `ui/chat/ReviewPane.kt`: the wide chat's right-hand pane (Changes = embedded `DiffScreen`, File =
+  embedded `FileViewerScreen` + Edit). MainActivity owns the layout: opening review hides the session
+  list (`sessions.list` `PaneState`), then chat │ review (`chat.review`, sizedAtEnd) each keep ≥360 dp;
+  a message diff opens this pane instead of pushing `Routes.DIFF`. ReviewPane needs `statusBarsPadding`.
+  "Ask agent" drafts live in `AppViewModel.draft` (+ `lastChat`/`createSession`), are consumed by
+  `ChatScreen` into `ChatViewModel.prefill()` and never auto-send.
 - `ui/editor`: the code editor — CodeMirror 6 in a WebView (`EditorWebView`, same inline/size/version
   recipe as the xterm terminal; bundle built from `tools/editor-bundle/` with esbuild and committed to
   `assets/editor/`, never part of Gradle), `EditorViewModel` (activity-scoped tabs, saves, conflicts,
@@ -202,10 +209,28 @@ Single `:app` module. No DI framework.
   apply the same way. Fallback: debounced 400ms full refetch (`scheduleFullRefresh`), plus adaptive
   polling (3s while busy / 15s foreground / 60s background). A `send()` also re-fetches ~400ms later
   to pick up the persisted user message.
+- **Ask agent** entry points all funnel into `MainActivity`'s `askAgent(serverId, text)`: editor
+  selection (CodeMirror `askAgent` → `EditorBridge.onAskAgent`; the accessory-row **Ask** key and ⋮
+  item), terminal (native long-press menu / xterm **Ask agent**), a diff file header's chat icon, and
+  the logcat toolbar **Ask**. If a target session is open it reuses `AppViewModel.lastChat`; otherwise
+  it creates one for the current folder (tablet: select it in Sessions; phone: push CHAT).
+- **Embedded terminal tabs:** `TerminalScreen(embedded = true)` draws a PTY tab strip (attach, kill,
+  `+` shells) above the renderer. The top-level Terminal tab keeps its session list. `TerminalViewModel`
+  is per Code nav entry, so tabs survive panel hide/show and rotation; switching reattaches and the
+  server replays scrollback. `XtermTerminalView` reattaches when its page becomes ready (a rebuilt
+  WebView starts empty — otherwise the panel looked blank until the shell printed).
 - `formatTime`, diff line keys, and DTO defaults follow existing patterns — mirror, don't invent.
 
 ## Gotchas
 
+- **Compose `onPreviewKeyEvent` doesn't see keys while an AndroidView (editor/xterm WebView) has
+  focus.** The Code layout's Ctrl+B/J/` shortcuts are therefore dispatched from `MainActivity`
+  (`codeShortcut` set by `CodeScreen`, honoured by `dispatchKeyEvent`); the editor's CodeMirror keymap
+  and terminal.html's keydown handler remain as fallbacks. `ServerStore.paneShortcuts` (Settings →
+  Appearance) disables them for tmux. Components that consume hardware keys need this pattern; a
+  Compose-only handler silently works only while a Compose node owns focus.
+- `XtermTerminalView` must `vm.reattach()` on page ready: hiding the bottom panel destroys the WebView
+  and the new page starts empty, so the PTY would look blank until new output arrived.
 - **WebViews (editor, xterm) can paint their first frame outside their bounds.** Keep their pages'
   `html, body` background transparent (the WebView's own background is set from the app theme) and
   keep them `INVISIBLE` until the page reports ready — otherwise light mode flashes dark when Code opens.

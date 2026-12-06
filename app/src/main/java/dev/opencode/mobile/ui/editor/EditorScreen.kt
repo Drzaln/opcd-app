@@ -128,6 +128,7 @@ fun EditorScreen(
     line: Int?,
     onBack: () -> Unit,
     onViewReadOnly: (String) -> Unit,
+    onAskAgent: (String) -> Unit = {},
 ) {
     val servers by appVm.servers.collectAsState()
     val server = remember(servers, serverId) { servers.firstOrNull { it.id == serverId } }
@@ -142,6 +143,7 @@ fun EditorScreen(
         ui.offlineCopy?.let { vm.offlineCopyShown(); onViewReadOnly(it) }
     }
     LaunchedEffect(path, line) { if (!path.isNullOrBlank()) vm.open(path, line) }
+    LaunchedEffect(vm) { vm.askAgent.collect { onAskAgent(it) } }
 
     var leaveGuard by remember { mutableStateOf(false) }
     BackHandler(enabled = ui.dirtyTabs.isNotEmpty()) { leaveGuard = true }
@@ -235,6 +237,7 @@ fun EditorOverflowMenu(vm: EditorViewModel, onViewReadOnly: (String) -> Unit) {
             }
             DropdownMenuItem(text = { Text("Redo") }, onClick = { open = false; vm.command("redo") })
             ui.active?.let { path ->
+                DropdownMenuItem(text = { Text("Ask agent about selection") }, onClick = { open = false; vm.command("askAgent") })
                 DropdownMenuItem(text = { Text("View read-only") }, onClick = { open = false; onViewReadOnly(path) })
                 DropdownMenuItem(text = { Text("Close tab") }, onClick = { open = false; vm.requestClose(path) })
             }
@@ -518,6 +521,7 @@ private fun statusText(tab: EditorTab, cursor: Pair<Int, Int>?, lsp: LspStatus =
 private fun AccessoryKeyRow(vm: EditorViewModel) {
     val c = OcTheme.colors
     val keys: List<Pair<String, () -> Unit>> = listOf(
+        "Ask" to { vm.command("askAgent") },
         "Tab" to { vm.command("insertTab") },
         "{ }" to { vm.insert("{}") },
         "( )" to { vm.insert("()") },
@@ -539,7 +543,10 @@ private fun AccessoryKeyRow(vm: EditorViewModel) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for ((label, action) in keys) {
-            KeyCap(onClick = action, description = when (label) { "←" -> "Cursor left"; "→" -> "Cursor right"; else -> label }) {
+            KeyCap(
+                onClick = action,
+                description = when (label) { "←" -> "Cursor left"; "→" -> "Cursor right"; "Ask" -> "Ask agent about selection"; else -> label },
+            ) {
                 Text(label, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = c.textPrimary)
             }
         }

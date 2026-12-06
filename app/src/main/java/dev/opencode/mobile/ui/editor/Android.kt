@@ -517,6 +517,8 @@ fun AndroidPanel(
     modifier: Modifier = Modifier,
     /** The live screen, when the helper offers it and no other pane is already showing it. */
     screen: ScreenController? = null,
+    /** "Ask agent" from the logcat: the lines become a prefilled chat prompt. */
+    onAskAgent: ((String) -> Unit)? = null,
 ) {
     val ui by android.ui.collectAsState()
     val c = OcTheme.colors
@@ -563,7 +565,7 @@ fun AndroidPanel(
                     isThisPhone = ui.device?.let { isThisPhone(it) } == true,
                     modifier = Modifier.fillMaxSize(),
                 )
-                else -> LogcatView(android, ui, filter) { filter = it }
+                else -> LogcatView(android, ui, filter, onFilter = { filter = it }, onAskAgent = onAskAgent)
             }
         }
     }
@@ -722,8 +724,15 @@ private fun RunView(android: AndroidController, ui: AndroidUi) {
 }
 
 @Composable
-private fun LogcatView(android: AndroidController, ui: AndroidUi, filter: String, onFilter: (String) -> Unit) {
+private fun LogcatView(
+    android: AndroidController,
+    ui: AndroidUi,
+    filter: String,
+    onFilter: (String) -> Unit,
+    onAskAgent: ((String) -> Unit)? = null,
+) {
     val c = OcTheme.colors
+    val shown = remember(ui.logcatLines, filter) { if (filter.isBlank()) ui.logcatLines else ui.logcatLines.filter { it.text.contains(filter, ignoreCase = true) } }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         dev.opencode.mobile.ui.common.Segmented(
             labels = LogcatMode.values().map { it.label },
@@ -739,9 +748,19 @@ private fun LogcatView(android: AndroidController, ui: AndroidUi, filter: String
             modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(c.surface).padding(horizontal = 10.dp, vertical = 10.dp),
             decorationBox = { inner -> Box { if (filter.isEmpty()) Text("Filter", fontSize = 12.sp, color = c.textSecondary); inner() } },
         )
+        if (onAskAgent != null) {
+            Text(
+                "Ask",
+                fontSize = 12.sp,
+                color = c.link,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                    val text = shown.joinToString("\n") { it.text }
+                    if (text.isNotBlank()) onAskAgent(dev.opencode.mobile.ui.common.AgentPrompt.logcat(text))
+                }.padding(horizontal = 8.dp, vertical = 10.dp),
+            )
+        }
         Text("Clear", fontSize = 12.sp, color = c.textSecondary, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { android.clearLogcat() }.padding(horizontal = 8.dp, vertical = 10.dp))
     }
-    val shown = remember(ui.logcatLines, filter) { if (filter.isBlank()) ui.logcatLines else ui.logcatLines.filter { it.text.contains(filter, ignoreCase = true) } }
     if (ui.logcatSkipped > 0) Text("${ui.logcatSkipped} lines skipped (too fast) — try App JS or Errors", fontSize = 11.sp, color = c.warning, modifier = Modifier.padding(horizontal = 12.dp))
     LogList(lines = shown, empty = if (ui.device?.ready != true) "Pick a connected device to see its log." else "Waiting for log lines…")
 }

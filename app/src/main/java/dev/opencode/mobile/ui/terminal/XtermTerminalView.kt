@@ -80,7 +80,12 @@ internal fun webViewVersionLabel(context: Context): String =
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun XtermTerminalView(vm: TerminalViewModel, onUseNative: () -> Unit) {
+internal fun XtermTerminalView(
+    vm: TerminalViewModel,
+    onUseNative: () -> Unit,
+    onAskAgent: ((String) -> Unit)? = null,
+    onToggleTerminal: (() -> Unit)? = null,
+) {
     val ui by vm.ui.collectAsState()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -113,6 +118,8 @@ internal fun XtermTerminalView(vm: TerminalViewModel, onUseNative: () -> Unit) {
                         backgroundArgb = defaultBg.toArgb(),
                         onReady = { ready++ },
                         onResized = { colsF, rowsF -> holder.web?.post { termSize = colsF to rowsF } },
+                        onAskTo = onAskAgent,
+                        onCommandTo = { name -> if (name == "toggleTerminal") onToggleTerminal?.invoke() },
                         onFail = { message ->
                             android.util.Log.e("XtermTerminal", message)
                             jsError = message
@@ -196,6 +203,9 @@ internal fun XtermTerminalView(vm: TerminalViewModel, onUseNative: () -> Unit) {
                     Spacer(Modifier.width(4.dp))
                     Text("Copy")
                 }
+                if (onAskAgent != null) {
+                    TextButton(onClick = { holder.js("window.__ocAskAgent && window.__ocAskAgent(true)") }) { Text("Ask agent") }
+                }
                 TextButton(onClick = {
                     val text = clipboard.getText()?.text
                     if (!text.isNullOrEmpty()) {
@@ -230,6 +240,10 @@ internal fun XtermTerminalView(vm: TerminalViewModel, onUseNative: () -> Unit) {
         if (ready == 0) return@LaunchedEffect
         // Overflowed while loading? Ask for a clean full replay rather than a torn escape sequence.
         if (vm.consumeRawDropped()) vm.reattach()
+        // A new WebView always starts empty. Hide/show of the Code panel (and a tab switch) tears it
+        // down, so ask for a full replay instead of waiting for the shell's next line of output —
+        // otherwise a restored terminal looks blank ("no output received").
+        vm.reattach()
         val pending = StringBuilder()
         var lastGeneration = vm.attachGeneration.value
         fun flush() {
@@ -284,6 +298,8 @@ private fun createTerminalWebView(
     backgroundArgb: Int,
     onReady: () -> Unit,
     onResized: (Int, Int) -> Unit,
+    onAskTo: ((String) -> Unit)?,
+    onCommandTo: (String) -> Unit,
     onFail: (String) -> Unit,
 ): WebView = WebView(context).apply {
     settings.javaScriptEnabled = true
@@ -315,6 +331,8 @@ private fun createTerminalWebView(
             },
             failTo = { message -> post { onFail(message) } },
             resizedTo = { cols, rows -> onResized(cols, rows) },
+            askTo = onAskTo?.let { callback -> { text -> post { callback(text) } } },
+            commandTo = { name -> post { onCommandTo(name) } },
             ready = { post { visibility = View.VISIBLE; onReady() } },
         ),
         "AndroidTerminal",
@@ -446,6 +464,8 @@ private class TerminalAssetClient(
     private val copyTo: (String) -> Unit,
     private val failTo: (String) -> Unit,
     private val resizedTo: (Int, Int) -> Unit,
+    private val askTo: ((String) -> Unit)?,
+    private val commandTo: (String) -> Unit,
     private val ready: () -> Unit,
 ) {
     @JavascriptInterface
@@ -464,6 +484,16 @@ private class TerminalAssetClient(
     @JavascriptInterface
     fun onCopy(text: String) {
         copyTo(text)
+    }
+
+    @JavascriptInterface
+    fun onAskAgent(text: String) {
+        askTo?.invoke(text)
+    }
+
+    @JavascriptInterface
+    fun onCommand(name: String) {
+        commandTo(name)
     }
 
     @JavascriptInterface

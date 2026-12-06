@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
@@ -90,6 +91,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val themeMode by appVm.themeMode.collectAsState()
     val notificationsEnabled by appVm.notificationsEnabled.collectAsState()
+    val paneShortcuts by (context.applicationContext as dev.opencode.mobile.OpenCodeApp).serverStore.paneShortcuts.collectAsState(initial = true)
+    val settingsScope = androidx.compose.runtime.rememberCoroutineScope()
     val updateMessage by appVm.updateMessage.collectAsState()
     val checkingUpdate by appVm.checkingUpdate.collectAsState()
     val version = remember {
@@ -152,6 +155,21 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    HorizontalDivider()
+                    ListItem(
+                        headlineContent = { Text("Editor pane shortcuts") },
+                        supportingContent = {
+                            Text("Ctrl+B file tree · Ctrl+J panel · Ctrl+` terminal. Turn off when a shell (tmux) uses Ctrl+B.")
+                        },
+                        leadingContent = { Icon(Icons.Filled.Keyboard, contentDescription = null) },
+                        trailingContent = {
+                            Switch(
+                                checked = paneShortcuts,
+                                onCheckedChange = { on -> settingsScope.launch { (context.applicationContext as dev.opencode.mobile.OpenCodeApp).serverStore.setPaneShortcuts(on) } },
+                            )
+                        },
+                        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                    )
                 }
             }
 

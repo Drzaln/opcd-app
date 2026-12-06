@@ -47,6 +47,7 @@ interface Bridge {
   onOpenFile(path: string): void
   onRenameRequest(word: string): void
   onInfo(message: string): void
+  onAskAgent(path: string, startLine: number, endLine: number, text: string): void
 }
 
 declare global {
@@ -59,6 +60,7 @@ declare global {
 const bridge: Bridge = window.AndroidEditor ?? {
   onReady() {}, onChange() {}, onSaveRequested() {}, onCursor() {}, onCommand() {},
   onText() {}, onSnapshot() {}, onError(m: string) { console.error(m) }, onFocus() {}, onLsp() {}, onOpenFile() {}, onRenameRequest() {}, onInfo() {},
+  onAskAgent() {},
 }
 
 function languageFor(name: string): Extension {
@@ -146,6 +148,8 @@ const language = new Compartment()
 const indent = new Compartment()
 const tabSize = new Compartment()
 let wrapOn = false
+// Ctrl+B / Ctrl+J / Ctrl+` pane shortcuts: off while tmux (or another shell) owns Ctrl+B.
+let paneShortcuts = true
 
 interface Tab {
   path: string
@@ -296,10 +300,11 @@ function extensions(lang: string, text: string, path = ""): Extension[] {
       { key: "Mod-p", preventDefault: true, run: () => { bridge.onCommand("palette"); return true } },
       { key: "Mod-g", preventDefault: true, run: gotoLine },
       { key: "Mod-w", preventDefault: true, run: () => { bridge.onCommand("closeTab"); return true } },
-      // IDE layout toggles (tablet Code tab): file tree, bottom panel, device-screen column.
-      { key: "Mod-b", preventDefault: true, run: () => { bridge.onCommand("toggleTree"); return true } },
-      { key: "Mod-j", preventDefault: true, run: () => { bridge.onCommand("togglePanel"); return true } },
-      { key: "Mod-Alt-b", preventDefault: true, run: () => { bridge.onCommand("toggleSide"); return true } },
+      // IDE layout toggles (tablet Code tab): file tree, bottom panel, terminal panel, device column.
+      { key: "Mod-b", preventDefault: true, run: () => { if (!paneShortcuts) return false; bridge.onCommand("toggleTree"); return true } },
+      { key: "Mod-j", preventDefault: true, run: () => { if (!paneShortcuts) return false; bridge.onCommand("togglePanel"); return true } },
+      { key: "Mod-`", preventDefault: true, run: () => { if (!paneShortcuts) return false; bridge.onCommand("toggleTerminal"); return true } },
+      { key: "Mod-Alt-b", preventDefault: true, run: () => { if (!paneShortcuts) return false; bridge.onCommand("toggleSide"); return true } },
       { key: "F2", preventDefault: true, run: requestRename },
     ])),
     keymap.of([
@@ -455,6 +460,9 @@ const api: Record<string, (...args: any[]) => unknown> = {
       if (tab.path !== current) tab.state = tab.state.update({ effects: wrap.reconfigure(wrapOn ? EditorView.lineWrapping : []) }).state
     }
   },
+  __ocSetPaneShortcuts(on: boolean) {
+    paneShortcuts = !!on
+  },
   // Accessory key row input. Brackets/quotes go through closeBrackets so they pair like typed keys.
   __ocInsert(b64: string) {
     const text = decode(b64)
@@ -478,6 +486,14 @@ const api: Record<string, (...args: any[]) => unknown> = {
       definition: jumpToDefinition, references: findReferences,
       rename: requestRename,
       format: formatDocument, problems: openLintPanel,
+      // Selection → prefilled chat prompt (Kotlin builds the header/fence and opens the chat).
+      askAgent: (v) => {
+        const sel = v.state.selection.main
+        if (sel.empty || !current) { bridge.onInfo("Select some code first"); return false }
+        const doc = v.state.doc
+        bridge.onAskAgent(current, doc.lineAt(sel.from).number, doc.lineAt(sel.to).number, v.state.sliceDoc(sel.from, sel.to))
+        return true
+      },
     }
     const run = commands[name]
     if (run) run(view)

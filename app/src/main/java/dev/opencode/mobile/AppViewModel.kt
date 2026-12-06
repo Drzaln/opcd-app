@@ -315,6 +315,40 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
 
     fun events(server: ServerConfig) = repository.events(server)
 
+    // ---- "Ask agent": a prefilled draft waiting for the chat composer ----
+
+    data class Draft(val serverId: String, val text: String)
+
+    private val _draft = MutableStateFlow<Draft?>(null)
+    /** A prompt produced by a selection somewhere (editor, terminal, diff, logcat), to be prefilled. */
+    val draft: StateFlow<Draft?> = _draft
+
+    fun setDraft(serverId: String, text: String) {
+        _draft.value = Draft(serverId, text)
+    }
+
+    fun consumeDraft(draft: Draft) {
+        if (_draft.value == draft) _draft.value = null
+    }
+
+    /** The chat that was last on screen, so "Ask agent" from another tab can reuse it. */
+    data class ChatRef(val serverId: String, val sessionId: String, val directory: String?)
+
+    private val _lastChat = MutableStateFlow<ChatRef?>(null)
+    val lastChat: StateFlow<ChatRef?> = _lastChat
+
+    fun noteChat(serverId: String, sessionId: String, directory: String?) {
+        _lastChat.value = ChatRef(serverId, sessionId, directory)
+    }
+
+    /** Creates an empty session for a project (used when "Ask agent" has no chat to land in). */
+    suspend fun createSession(serverId: String, directory: String?): String? {
+        val server = servers.value.firstOrNull { it.id == serverId } ?: return null
+        return runCatching {
+            repository.apiFor(server).createSession(dev.opencode.mobile.data.model.CreateSessionBody(), directory).id
+        }.getOrNull()
+    }
+
     private fun startConnectionWatch() {
         viewModelScope.launch {
             activeServer.collectLatest { server ->

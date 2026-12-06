@@ -11,6 +11,9 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import dev.opencode.mobile.OpenCodeApp
+import dev.opencode.mobile.MainActivity
 import dev.opencode.mobile.ui.common.DragGrip
 import dev.opencode.mobile.ui.common.HorizontalSplit
 import dev.opencode.mobile.ui.common.rememberPaneState
@@ -47,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -87,6 +91,8 @@ fun CodeScreen(
     onOpenFile: (path: String, line: Int?) -> Unit,
     onViewReadOnly: (String) -> Unit,
     onTab: (AppTab) -> Unit,
+    /** A selection was sent to the agent: MainActivity opens/prefills the chat. */
+    onAskAgent: (String) -> Unit = {},
     /** Opened in the wide layout's editor on entry (file links from chat / diffs on a tablet). */
     openPath: String? = null,
     openLine: Int? = null,
@@ -103,6 +109,7 @@ fun CodeScreen(
     val projectName = dir?.trimEnd('/')?.substringAfterLast('/') ?: "Project"
     var treeDir by rememberSaveable(dir) { mutableStateOf("") }
     LaunchedEffect(openPath, openLine) { if (!openPath.isNullOrBlank()) vm.open(openPath, openLine) }
+    LaunchedEffect(vm) { vm.askAgent.collect { onAskAgent(it) } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(OcTheme.colors.bg)) {
         if (maxWidth.value < CODE_WIDE_DP) {
@@ -135,6 +142,7 @@ fun CodeScreen(
                 tall = maxHeight.value >= 600,
                 roomy = maxHeight.value >= 720,
                 onTab = onTab,
+                onAskAgent = onAskAgent,
             )
         }
     }
@@ -160,6 +168,7 @@ private fun WideCode(
      *  editor keeps it while typing. On a 7" tablet in landscape (600 dp) the editor needs that room. */
     roomy: Boolean = tall,
     onTab: (AppTab) -> Unit,
+    onAskAgent: (String) -> Unit,
 ) {
     val c = OcTheme.colors
     val ui by vm.ui.collectAsState()
@@ -176,12 +185,39 @@ private fun WideCode(
     // Keep the saved visibility in step with the panel however it was opened or closed.
     LaunchedEffect(panel) { panelPane.show(panel != null) }
     fun togglePanel() { panel = if (panel == null) lastPanel else null }
-    // Ctrl+B / Ctrl+J / Ctrl+Alt+B, from the editor (WebView keymap) or anywhere else in the layout.
+    fun toggleTerminal() {
+        if (panel == BottomPanel.TERMINAL) panel = null
+        else { panel = BottomPanel.TERMINAL; lastPanel = BottomPanel.TERMINAL }
+    }
+    // Ctrl+` is tmux's prefix too, so the pane shortcuts can be turned off in Settings.
+    val context = LocalContext.current
+    val activity = context as? MainActivity
+    val paneShortcuts by (context.applicationContext as OpenCodeApp).serverStore.paneShortcuts
+        .collectAsState(initial = true)
+    // Handled at the activity so it also works while the terminal or editor WebView has focus.
+    DisposableEffect(activity, paneShortcuts, threePane) {
+        activity?.setCodeShortcut { event ->
+            if (!paneShortcuts) return@setCodeShortcut false
+            when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_B -> {
+                    if (event.isAltPressed) { if (threePane) sidePane.toggle() } else treePane.toggle()
+                    true
+                }
+                android.view.KeyEvent.KEYCODE_J -> { togglePanel(); true }
+                android.view.KeyEvent.KEYCODE_GRAVE -> { toggleTerminal(); true }
+                else -> false
+            }
+        }
+        onDispose { activity?.setCodeShortcut(null) }
+    }
+    // Ctrl+B / Ctrl+J / Ctrl+`, from the editor's keymap (a no-op now that the activity handles it,
+    // kept for the WebView fallback) or anywhere else in the layout.
     LaunchedEffect(vm) {
         vm.layoutCommands.collect { cmd ->
             when (cmd) {
                 "toggleTree" -> treePane.toggle()
                 "togglePanel" -> togglePanel()
+                "toggleTerminal" -> toggleTerminal()
                 "toggleSide" -> if (threePane) sidePane.toggle()
             }
         }
@@ -217,10 +253,12 @@ private fun WideCode(
     Column(
         Modifier.weight(1f).fillMaxHeight().then(if (railed) Modifier.navigationBarsPadding() else Modifier).imePadding()
             .onPreviewKeyEvent { e ->
+                if (!paneShortcuts) return@onPreviewKeyEvent false
                 if (e.type != KeyEventType.KeyDown || !e.isCtrlPressed) return@onPreviewKeyEvent false
                 when (e.key) {
                     Key.B -> { if (e.isAltPressed) { if (threePane) sidePane.toggle() } else treePane.toggle(); true }
                     Key.J -> { togglePanel(); true }
+                    Key.Grave -> { toggleTerminal(); true }
                     else -> false
                 }
             },
@@ -250,7 +288,7 @@ private fun WideCode(
             Spacer(Modifier.weight(1f))
             Row(
                 Modifier
-                    .width(300.dp)
+                    .width(260.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(c.surface)
                     .clickable { vm.showPalette(true) }
@@ -361,11 +399,18 @@ private fun WideCode(
                             val panelHeight = panelPane.size.coerceAtMost(panelLimit)
                             when (panel) {
                                 BottomPanel.TERMINAL -> Box(Modifier.fillMaxWidth().height(panelHeight)) {
-                                    TerminalScreen(appVm = appVm, serverId = serverId, onBack = {}, embedded = true)
+                                    TerminalScreen(
+                                        appVm = appVm,
+                                        serverId = serverId,
+                                        onBack = {},
+                                        embedded = true,
+                                        onAskAgent = onAskAgent,
+                                        onToggleTerminal = if (paneShortcuts) ({ toggleTerminal() }) else null,
+                                    )
                                 }
                                 BottomPanel.GIT -> ChangesPanel(vm = vm, modifier = Modifier.fillMaxWidth().height(panelHeight))
                                 BottomPanel.METRO -> MetroPanel(metro = vm.metro, modifier = Modifier.fillMaxWidth().height(panelHeight))
-                                BottomPanel.ANDROID -> AndroidPanel(android = vm.android, screen = vm.screen.takeIf { screenAvailable && !threePane }, modifier = Modifier.fillMaxWidth().height(panelHeight))
+                                BottomPanel.ANDROID -> AndroidPanel(android = vm.android, screen = vm.screen.takeIf { screenAvailable && !threePane }, modifier = Modifier.fillMaxWidth().height(panelHeight), onAskAgent = onAskAgent)
                                 null -> Unit
                             }
                         }

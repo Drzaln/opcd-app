@@ -121,6 +121,8 @@ sealed interface EditorCommand {
     data class Insert(val text: String) : EditorCommand
     data class Run(val name: String) : EditorCommand
     data class Wrap(val on: Boolean) : EditorCommand
+    /** Ctrl+B / Ctrl+J / Ctrl+` pane shortcuts on or off (tmux uses Ctrl+B). */
+    data class PaneShortcuts(val on: Boolean) : EditorCommand
     data class LspStart(val rootUri: String) : EditorCommand
     data class LspRecv(val message: String) : EditorCommand
     data object LspStop : EditorCommand
@@ -181,11 +183,22 @@ class EditorViewModel(
     private var webReady = false
     @Volatile private var lspSession: String? = null
     private var lspStarting = false
+    private var paneShortcutsOn = true
+
+    /** A prompt built from the editor selection, for the chat composer. */
+    private val _askAgent = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val askAgent: kotlinx.coroutines.flow.SharedFlow<String> = _askAgent
 
     init {
         viewModelScope.launch {
             val wrap = app.serverStore.editorSoftWrap.first()
             _ui.update { it.copy(softWrap = wrap) }
+        }
+        viewModelScope.launch {
+            app.serverStore.paneShortcuts.collect { on ->
+                paneShortcutsOn = on
+                if (webReady) send(EditorCommand.PaneShortcuts(on))
+            }
         }
         refreshGit()
         viewModelScope.launch {
@@ -281,6 +294,7 @@ class EditorViewModel(
         webReady = true
         val state = _ui.value
         send(EditorCommand.Wrap(state.softWrap))
+        send(EditorCommand.PaneShortcuts(paneShortcutsOn))
         for (tab in state.tabs) {
             val saved = savedText[tab.path] ?: continue
             val snapshot = snapshots[tab.path]
@@ -418,6 +432,13 @@ class EditorViewModel(
     }
 
     fun onFocus(focused: Boolean) = _ui.update { it.copy(editorFocused = focused) }
+
+    /** The JS side reported a selected range ("Ask agent"): build the prompt for the chat composer. */
+    fun onAskAgent(path: String, startLine: Int, endLine: Int, text: String) {
+        if (path.isBlank() || text.isBlank()) return
+        val language = EditorLanguage.forPath(path).id
+        _askAgent.tryEmit(dev.opencode.mobile.ui.common.AgentPrompt.editor(path, startLine, endLine, text, language))
+    }
 
     /** IDE layout shortcuts from the editor's keymap (Ctrl+B / Ctrl+J / Ctrl+Alt+B), for the wide Code layout. */
     private val _layoutCommands = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)

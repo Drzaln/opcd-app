@@ -13,18 +13,18 @@ Kotlin · Jetpack Compose · Material 3 · dark theme · minSdk 26.
 
 | Area | What you get |
 |---|---|
-| Code | **CodeMirror 6 editor that saves to your Mac**: tabs with dirty dots, undo per tab, syntax highlighting (TS/TSX, JS/JSX, JSON, Kotlin + Gradle KTS, Markdown, CSS, YAML, XML), bracket matching + auto-close, auto-indent, soft wrap, find/replace, go to line, coding key row above the keyboard, hardware shortcuts (Ctrl+S/P/F/G, Ctrl+/), "Go to file" palette, recent files. Saves are verified by SHA-256; if the file changed on the Mac you get **Reload / Overwrite / Show diff** instead of a silent overwrite |
-| Tablet / landscape | The four tabs move to a side rail (≥ 720 dp). Sessions │ chat side by side, with the open session highlighted; Files │ preview likewise. Code: file tree │ editor │ Terminal / Git / Metro / Android bottom panel; live device screen in a right-hand column (≥ 1000 dp, with the Mac helper). Settings and the server list stay a readable centered column. **Panes resize and hide like an IDE:** drag any divider (double-tap resets), drag a pane closed to hide it, tap its edge to bring it back; Code has header toggles plus Ctrl+B (tree), Ctrl+J (panel), Ctrl+Alt+B (device column). Sizes are remembered per orientation |
+| Code | **CodeMirror 6 editor that saves to your Mac**: tabs with dirty dots, undo per tab, syntax highlighting (TS/TSX, JS/JSX, JSON, Kotlin + Gradle KTS, Markdown, CSS, YAML, XML), bracket matching + auto-close, auto-indent, soft wrap, find/replace, go to line, coding key row above the keyboard, hardware shortcuts (Ctrl+S/P/F/G, Ctrl+/), "Go to file" palette, recent files. **Ask agent about selection** prefills the chat (with file + line range), never sends by itself. Saves are verified by SHA-256; if the file changed on the Mac you get **Reload / Overwrite / Show diff** instead of a silent overwrite |
+| Tablet / landscape | The four tabs move to a side rail (≥ 720 dp). Sessions │ chat side by side, with the open session highlighted; the chat's **review** button opens **chat │ Changes/File** beside the conversation (resizable, back closes it). Files │ preview likewise. Code: file tree │ editor │ Terminal / Git / Metro / Android bottom panel; the Terminal panel has **PTY tabs** (+ new shell, × kill); live device screen in a right-hand column (≥ 1000 dp, with the Mac helper). Settings and the server list stay a readable centered column. **Panes resize and hide like an IDE:** drag any divider (double-tap resets), drag a pane closed to hide it, tap its edge to bring it back; Code has header toggles plus Ctrl+B (tree), Ctrl+J (panel), Ctrl+` (Terminal panel), Ctrl+Alt+B (device column) — these also work while the editor/terminal has focus, and can be turned off in Settings for tmux. Sizes are remembered per orientation |
 | Git | Branch + "N changed" in the editor, Changes list with per-file diffs, **Commit…** (`git add -A && git commit`, no push) |
 | Mac helper (optional) | A small companion you run on the Mac (`helper/`, see [section 6](#6-mac-helper-optional)): **TypeScript** completions, errors, go to definition, rename, find references; **format on save** (Prettier/ESLint); **Metro** start/stop/reload with live logs; **Android** devices — build & run, wireless connect, logcat; a **live device screen** with touch (a lighter stream on mobile data); **start/stop the Mac's emulators** (uses `avdslim` when installed); **iOS simulators** on the Mac — start/stop (slim with `simslim`), build & run, logs, live screen with touch |
 | Sessions | List/resume, new (opens it immediately), rename (long-press), delete, per-session folder picker, git branch bar (switch/create), status dots, tokens + cost |
-| Chat | Live streaming (SSE, incremental), markdown + code highlighting, reasoning + tool cards, todos panel, copy message (long-press), queued indicator, image/file attachments (inline; tap an image to zoom) |
+| Chat | Live streaming (SSE, incremental), markdown + code highlighting, reasoning + tool cards, todos panel, copy message (long-press), queued indicator, image/file attachments (inline; tap an image to zoom), **Ask agent** prefill from editor/terminal/diff/logcat |
 | Agents/models | Pick agent + model per message, plus the model's reasoning variant (low/high/max, when offered); selection remembered **per session** (last pick becomes the default for new sessions); per-message model name |
 | Commands | `/` picker for opencode slash commands |
 | Context | Header shows `N tokens · N% used · $N spent` (same formula as the TUI) |
 | Files | Folder browser, read-only code viewer (long-press → View read-only), fuzzy file search + content grep |
-| Terminal | Full PTY + two renderers: **xterm.js** (scrollback, mouse, reflow, hardware keys) or the native canvas; paste/copy |
-| Diffs | Session diff, per-message diff (tap `± diff` under a user message) |
+| Terminal | Full PTY + two renderers: **xterm.js** (scrollback, mouse, reflow, hardware keys) or the native canvas; paste/copy. In the Code panel: **PTY tabs**, new shell, kill, and **Ask agent** |
+| Diffs | Session diff, per-message diff (tap `± diff` under a user message), **Ask agent about a file's changes**, and a wide chat review pane |
 | Offline | Room cache: sessions, messages, diffs, folder listings and opened files stay readable when the Mac can't be reached (with "saved N min ago"). Prompts sent while offline wait in an outbox, survive app restarts, and send by themselves when the server answers again |
 | Notifications | Background watch: notifies when a turn finishes or opencode needs input |
 | OpenCode Go | Plan usage in Settings: paste your Go API key → 5-hour / weekly / monthly bars |
@@ -194,21 +194,29 @@ Screens use standard Android navigation animations (slide in/out on push, revers
    (`git add -A && git commit`; pushing is up to you on the Mac).
 
 More: the search icon / Ctrl+P is **Go to file**; ⋮ has find/replace, go to line, soft wrap and toggle
-comment. Several files open as tabs (a dot marks unsaved ones). File links in chat and diffs open the
-editor at that line. Files over 2 MB and binary files open read-only.
+comment. **Ask agent about selection** (accessory row **Ask**, or ⋮) prefills the chat with the
+selected range, the file path and a fenced snippet. Several files open as tabs (a dot marks unsaved
+ones). File links in chat and diffs open the editor at that line. Files over 2 MB and binary files
+open read-only.
 
 **Tablet or landscape phone (≥ 720 dp):** the Code · Sessions · Terminal · Settings tabs sit in a
 side rail instead of the bottom bar (with labels on tablets, icons only on a landscape phone).
-Sessions shows the list and the open chat side by side. Code becomes a small IDE — file tree │ editor │
-a bottom panel with **Terminal** and **Git** (plus **Metro** and **Android** when the Mac helper runs).
-On ≥ 1000 dp a right-hand column shows the live device screen.
+Sessions shows the list and the open chat side by side; the review button in the chat app bar opens
+**chat │ Changes/File** beside the conversation (Changes = session or message diff, File = read-only
+preview with **Edit**). Code becomes a small IDE — file tree │ editor │ a bottom panel with
+**Terminal**, **Git** (plus **Metro** and **Android** when the Mac helper runs). The Terminal panel
+has PTY tabs, **+** for a new shell and **×** to kill; switching replays the shell's scrollback and
+stays intact when the panel is hidden and shown. On ≥ 1000 dp a right-hand column shows the live
+device screen.
 
 Every split on these layouts resizes: drag the divider between the session list and the chat, the
 file tree and the editor, or the editor and the device column (double-tap a divider to reset it). Drag
 the bottom panel's tab strip up or down to change its height. Dragging a pane nearly closed hides it,
 leaving a slim edge you tap or drag to bring it back. In Code, the header's three layout buttons, or
-**Ctrl+B** / **Ctrl+J** / **Ctrl+Alt+B** on a hardware keyboard, show and hide the file tree, bottom
-panel and device column. The app remembers the layout separately for portrait and landscape.
+**Ctrl+B** / **Ctrl+J** / **Ctrl+`** / **Ctrl+Alt+B** on a hardware keyboard, show and hide the file
+tree, bottom panel, Terminal panel and device column — they work while the editor or terminal owns
+the keyboard. Turn them off in **Settings → Appearance → Editor pane shortcuts** if a shell (tmux)
+uses Ctrl+B. The app remembers the layout separately for portrait and landscape.
 
 ---
 

@@ -1019,6 +1019,59 @@ emulator (`wm size`/`wm density`, reset afterwards).
 - **Not checked:** Ctrl+Alt+B and the shortcuts with focus outside the editor (adb key combos only
   reached the WebView), Files │ preview drag (same component as Sessions), a real tablet.
 
+### Tablet workflow: review pane, Ask agent, terminal tabs (`opencode-android-app-a0n`)
+
+- **Review split (wide ≥ 720 dp):** the Sessions layout is now an explicit `HorizontalSplit`
+  (`sessions.list`, 260–640 dp) rather than `WideTwoPane`. The chat app bar gets a review button; it
+  hides the session list, remembers whether it was shown, and draws chat │ `ReviewPane` through
+  `HorizontalSplit(sizedAtEnd = true, "chat.review", 360–760 dp, rest ≥ 360 dp)`. The pane has
+  **Changes** (embedded `DiffScreen`) and **File** (embedded `FileViewerScreen`, read-only, with
+  **Edit** → the Code tab) tabs, plus a close button. A message's `Diff` link and the chat menu's
+  View diff open the pane in place instead of pushing `Routes.DIFF`; system back closes the pane; the
+  phone still pushes `DiffScreen`. The chat must keep ≥ 360 dp, so opening the review hides the list.
+  `DiffViewModel` now also subscribes to `session.diff` (debounced 500 ms, filtered by sessionID),
+  which keeps a pane that stays open beside a live turn current. `ReviewPane` needs
+  `statusBarsPadding()` — without it the segment row sits under the system status bar and taps land
+  on the status bar overlay (found on the Pad).
+- **Ask agent (prefilled, never auto-sent):** `ui/common/AgentPrompt.kt` builds one fenced block with
+  a provenance header, capped at 12k chars (`… (truncated)`):
+  `File: path (lines a-b)` + Kotlin/TS fence · `Terminal output:` + `console` · `Changes in: path` +
+  `diff` · `Android logcat:` + `log`.
+  `AppViewModel` holds the draft (`draft: StateFlow<Draft>`) and the last chat on screen
+  (`lastChat`); `ChatViewModel.prefill()` appends to whatever is typed. The entry points:
+  editor selection (CodeMirror `askAgent` command → bridge `onAskAgent(path, start, end, text)`;
+  exposed as an `Ask` key in the accessory row and in the ⋮ menu), terminal (native long-press →
+  visible/all output; xterm's **Ask agent** button → `__ocAskAgent`), diff file headers (chat icon →
+  that file's patch, or computed lines when the server only sent before/after), and logcat's **Ask**.
+  `MainActivity`'s `askAgent(serverId, text)` reuses `lastChat` when the project folder matches, else
+  creates a session (`AppViewModel.createSession`); on tablets it selects it in Sessions, on phones it
+  pushes `Routes.CHAT`. No chat open and creation fails → Sessions opens with the draft still queued.
+- **Embedded terminal tabs:** `TerminalScreen(embedded = true)` shows a compact scrollable PTY tab
+  strip (title/command, active fill, × → `kill`) and a **+** menu (default shell / `ptyShells`).
+  Switching calls `attach` (the process lives on the Mac; the server replays scrollback), and the
+  strip survives panel hide/show and rotation because `TerminalViewModel` is scoped to the Code
+  nav entry. Empty state: "Pick a tab to attach" / "New terminal". The top-level Terminal tab is
+  unchanged.
+- **Ctrl+` / focus-independent pane shortcuts:** `MainActivity` sets a `codeShortcut` handler while
+  `CodeScreen` is composed and `dispatchKeyEvent` consumes Ctrl+B / Ctrl+J / Ctrl+` **before** the
+  focused WebView. Compose's `onPreviewKeyEvent` only sees keys while a Compose node owns focus, so
+  the terminal/editor WebViews swallowed them. `xterm` also catches Ctrl+` in `terminal.html` and
+  calls back through the bridge (belt and braces). Settings → Appearance → **Editor pane shortcuts**
+  (`ServerStore.paneShortcuts`, default on) disables all three (and the CodeMirror `Mod-b/j/\``
+  keymap via `__ocSetPaneShortcuts`) for tmux users. Ctrl+` opens the Terminal panel even when
+  another panel tab is showing; if the panel is closed it opens it.
+- **WebView replay gotcha:** the xterm WebView is destroyed when the bottom panel hides, so a re-shown
+  panel used to sit blank ("no output received") until the shell printed again. `XtermTerminalView`
+  now calls `vm.reattach()` once the new page is ready and therefore always replays the PTY.
+- **Verified on the real Xiaomi Pad 8 Pro** (25091RP04G, 3200×2136, 1163×776 dp landscape) against
+  the user's opencode 2.4.5 service, and at phone width via `wm size`/`wm density` overrides: review
+  split open/close/back, Changes→File→Edit, diff **Ask agent**, editor selection → **Ask** key,
+  terminal → Ask agent, logcat → Ask, two PTY tabs + switch + kill + panel hide/show replay,
+  Ctrl+` from terminal focus, Ctrl+B from terminal focus, the Settings toggle (Ctrl+` stops
+  toggling), phone chat/back layout. Unit test `AgentPromptTest` (headers, fences, truncation).
+  Not checked: 7" tablet portrait, a hardware keyboard on the Pad (adb `input keycombination` was
+  used), and the helper's logcat **Ask** while no device is connected.
+
 ## Verification
 
 Code editor (Nov 2026, opencode **2.2.6** via `make serve`, emulator Pixel API 36 / WebView 149):

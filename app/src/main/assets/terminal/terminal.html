@@ -149,7 +149,30 @@ window.__ocCopy = function (visibleOnly) {
   }
   if (bridge && text) bridge.onCopy(text);
 };
+window.__ocAskAgent = function (visibleOnly) {
+  var text = term.getSelection();
+  if (!text) {
+    var buf = term.buffer.active;
+    var end = visibleOnly ? buf.viewportY + term.rows : buf.length;
+    var out = [];
+    for (var i = buf.viewportY; i < end; i++) {
+      var line = buf.getLine(i);
+      if (line) out.push(line.translateToString(true));
+    }
+    text = out.join('\n').replace(/\s+$/, '');
+  }
+  if (bridge && bridge.onAskAgent && text) bridge.onAskAgent(text);
+};
 window.__ocBottom = function () { term.scrollToBottom(); };
+// Ctrl+` is the Code panel shortcut. The xterm WebView owns the keyboard when the terminal is
+// focused, so Compose's key handler never sees it — catch it here and hand it to Kotlin.
+window.addEventListener('keydown', function (e) {
+  if (e.ctrlKey && !e.altKey && !e.metaKey && (e.key === '`' || e.code === 'Backquote')) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (bridge && bridge.onCommand) bridge.onCommand('toggleTerminal');
+  }
+}, true);
 
 // Fit only once the Nerd Font is loaded (otherwise the first layout uses fallback cell metrics).
 // A font failure must not block startup, so race it against a timeout.

@@ -123,6 +123,7 @@ import dev.opencode.mobile.data.model.MessageData
 import dev.opencode.mobile.data.model.Part
 import dev.opencode.mobile.data.model.Todo
 import dev.opencode.mobile.ui.common.JsonUtil
+import androidx.compose.material.icons.outlined.ViewSidebar
 import dev.opencode.mobile.ui.common.shareText
 import dev.opencode.mobile.ui.common.MarkdownText
 import dev.opencode.mobile.ui.common.MutedLabel
@@ -145,6 +146,9 @@ fun ChatScreen(
     onMessageDiff: (String) -> Unit,
     onOpenFile: (String) -> Unit,
     onOpenSession: (String) -> Unit,
+    /** Wide screens: show/hide the diff+preview pane beside the chat. */
+    onToggleReview: (() -> Unit)? = null,
+    reviewOpen: Boolean = false,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpenCodeApp
@@ -187,6 +191,19 @@ fun ChatScreen(
     val attachments by vm.attachments.collectAsState()
     val queuedPrompts by vm.outbox.collectAsState()
     val connection by appVm.connection.collectAsState()
+    val draft by appVm.draft.collectAsState()
+
+    // "Ask agent" landed here: prefill the composer (never auto-send) and remember this chat.
+    LaunchedEffect(draft) {
+        val d = draft ?: return@LaunchedEffect
+        if (d.serverId != serverId) return@LaunchedEffect
+        vm.prefill(d.text)
+        appVm.consumeDraft(d)
+    }
+    LaunchedEffect(serverId, sessionId, ui.session?.directory) {
+        appVm.noteChat(serverId, sessionId, ui.session?.directory ?: appVm.currentDirectory.value)
+    }
+    androidx.activity.compose.BackHandler(enabled = reviewOpen) { onToggleReview?.invoke() }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { vm.addAttachment(it.toString()) }
@@ -246,6 +263,15 @@ fun ChatScreen(
                 },
                 actions = {
                     ConnectionIndicator(state = connection, onRecheck = { appVm.refreshConnection() })
+                    if (onToggleReview != null) {
+                        IconButton(onClick = onToggleReview) {
+                            Icon(
+                                androidx.compose.material.icons.Icons.Outlined.ViewSidebar,
+                                contentDescription = if (reviewOpen) "Hide review pane" else "Review changes",
+                                tint = if (reviewOpen) OcTheme.colors.link else OcTheme.colors.textSecondary,
+                            )
+                        }
+                    }
                     if (ui.busy) {
                         IconButton(onClick = { vm.abort() }) {
                             Icon(Icons.Filled.Block, contentDescription = "Abort", tint = MaterialTheme.colorScheme.error)

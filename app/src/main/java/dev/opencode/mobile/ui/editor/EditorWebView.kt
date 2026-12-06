@@ -134,6 +134,7 @@ private fun EditorCommand.toJs(): String = when (this) {
     is EditorCommand.Insert -> "window.__ocInsert('${b64(text)}')"
     is EditorCommand.Run -> "window.__ocCommand(${quoteJs(name)})"
     is EditorCommand.Wrap -> "window.__ocSetWrap($on)"
+    is EditorCommand.PaneShortcuts -> "window.__ocSetPaneShortcuts($on)"
     is EditorCommand.LspStart -> "window.__ocLspStart(${quoteJs(rootUri)})"
     is EditorCommand.LspRecv -> "window.__ocLspRecv('${b64(message)}')"
     EditorCommand.LspStop -> "window.__ocLspStop()"
@@ -288,7 +289,7 @@ private class EditorBridge(
         when (name) {
             "palette" -> vm.showPalette(true)
             "closeTab" -> vm.closeActive()
-            "toggleTree", "togglePanel", "toggleSide" -> vm.layoutCommand(name)
+            "toggleTree", "togglePanel", "toggleTerminal", "toggleSide" -> vm.layoutCommand(name)
         }
     }
 
@@ -307,4 +308,7 @@ private class EditorBridge(
     @JavascriptInterface fun onRenameRequest(word: String) = vm.onRenameRequest(word)
 
     @JavascriptInterface fun onInfo(message: String) = vm.onInfo(message)
+
+    @JavascriptInterface fun onAskAgent(path: String, startLine: Int, endLine: Int, text: String) =
+        vm.onAskAgent(path, startLine, endLine, text)
 }
