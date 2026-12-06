@@ -83,6 +83,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -356,6 +357,9 @@ fun ChatScreen(
             }
             TodosPanel(todos = ui.todos)
             Box(Modifier.weight(1f)) {
+            // Fresh list state per session: the wide layout reuses this ChatScreen slot when another
+            // session is picked, so remembered scroll/selection state must not leak across rooms.
+            key(sessionId) {
             MessageList(
                 messages = ui.messages,
                 models = ui.models,
@@ -371,6 +375,7 @@ fun ChatScreen(
                 onRevert = { messageId -> vm.revertTo(messageId) },
                 onDelete = { messageId -> vm.deleteMessage(messageId) },
             )
+            }
             }
             QueuedPrompts(queuedPrompts, onRemove = vm::removeQueued, onRetry = vm::retryQueued)
         }
@@ -773,7 +778,10 @@ private fun MessageList(
                         MessageRow(
                             message = message,
                             models = models,
-                            modifier = Modifier.animateItem(),
+                            // No animateItem(): switching sessions replaces the whole list, and the
+                            // fade/placement animations draw the old session's rows over the new
+                            // ones until a scroll forces a relayout.
+                            modifier = Modifier,
                             onOpenFile = onOpenFile,
                             onMessageDiff = onMessageDiff,
                             onFork = { onFork(message.info.id) },
