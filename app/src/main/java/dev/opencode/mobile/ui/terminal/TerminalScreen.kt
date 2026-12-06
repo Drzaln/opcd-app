@@ -64,6 +64,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -109,7 +110,12 @@ import dev.opencode.mobile.terminal.Attr
 import dev.opencode.mobile.terminal.COLOR_DEFAULT
 import dev.opencode.mobile.terminal.Cell
 import dev.opencode.mobile.terminal.TRUE_RGB_BASE
+import dev.opencode.mobile.ui.common.FontScale
+import dev.opencode.mobile.ui.common.pinchToZoom
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 internal val Ansi16 = arrayOf(
@@ -177,6 +183,15 @@ fun TerminalScreen(
     )
     val ui by vm.ui.collectAsState()
     val scope = rememberCoroutineScope()
+    val storedTerminalFont by app.serverStore.terminalFontSize.collectAsState(initial = FontScale.DEFAULT_TERMINAL)
+    var terminalFont by remember { mutableFloatStateOf(storedTerminalFont) }
+    LaunchedEffect(storedTerminalFont) { if (terminalFont != storedTerminalFont) terminalFont = storedTerminalFont }
+    LaunchedEffect(Unit) {
+        snapshotFlow { terminalFont }.drop(1).collectLatest { value ->
+            delay(350)
+            app.serverStore.setTerminalFontSize(value)
+        }
+    }
     var shellsMenu by remember { mutableStateOf(false) }
     var rendererMenu by remember { mutableStateOf(false) }
 
@@ -271,7 +286,7 @@ fun TerminalScreen(
                     onCreate = { shell -> vm.create(shell) },
                 )
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth().pinchToZoom(value = { terminalFont }, onChange = { terminalFont = it })) {
                 val active = ui.active
                 if (active == null) {
                     if (embedded) {
@@ -292,6 +307,7 @@ fun TerminalScreen(
                         onUseNative = { scope.launch { app.serverStore.setTerminalRenderer("native") } },
                         onAskAgent = onAskAgent,
                         onToggleTerminal = onToggleTerminal,
+                        fontSizeSp = terminalFont,
                     )
                 } else {
                     Column(Modifier.fillMaxSize()) {
@@ -309,7 +325,7 @@ fun TerminalScreen(
                                 }
                             }
                         }
-                        TerminalView(vm = vm, onAskAgent = onAskAgent)
+                        TerminalView(vm = vm, onAskAgent = onAskAgent, fontSizeSp = terminalFont)
                     }
                 }
             }
@@ -468,7 +484,7 @@ private fun SessionList(
 }
 
 @Composable
-private fun TerminalView(vm: TerminalViewModel, onAskAgent: ((String) -> Unit)? = null) {
+private fun TerminalView(vm: TerminalViewModel, onAskAgent: ((String) -> Unit)? = null, fontSizeSp: Float = 12f) {
     val frameState = vm.frame.collectAsState()
     val ui by vm.ui.collectAsState()
     val emulator = vm.emulator
@@ -480,7 +496,7 @@ private fun TerminalView(vm: TerminalViewModel, onAskAgent: ((String) -> Unit)? 
             androidx.compose.ui.text.font.Font(R.font.jetbrains_mono_nerd_bold, androidx.compose.ui.text.font.FontWeight.Bold),
         )
     }
-    val mono = remember(terminalFont) { TextStyle(fontFamily = terminalFont, fontSize = 12.sp, lineHeight = 16.sp) }
+    val mono = remember(terminalFont, fontSizeSp) { TextStyle(fontFamily = terminalFont, fontSize = fontSizeSp.sp, lineHeight = (fontSizeSp * 1.34f).sp) }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val cellWidth = remember(measurer) { measurer.measure(AnnotatedString("M"), mono, softWrap = false).size.width }

@@ -1098,6 +1098,18 @@ emulator (`wm size`/`wm density`, reset afterwards).
   are unchanged (it is called on every chat refresh); `SessionWatchService` fetches the session title
   once per finished turn instead of twice (notification + widget).
 
+### Font size + pinch zoom (`opencode-android-app-jqy.5`)
+
+- Device-wide `editorFontSize` (default 13) and `terminalFontSize` (12) in `ServerStore`; Settings →
+  Appearance has −/+/Reset rows (10–24 sp). Editor applies live through `__ocSetFontSize`; xterm sets
+  `term.options.fontSize` and re-runs `fit()`, which sends the new cols/rows; the native renderer
+  rebuilds its `TextStyle` and the existing cols/rows effect resizes the PTY.
+- `ui/common/PinchZoom.kt` (`Modifier.pinchToZoom`) observes the Initial pointer pass and consumes
+  only while a second finger is down, so taps/drags still reach the WebView or terminal. Values are
+  clamped by `FontScale` and persisted 350 ms after the gesture ends (not per frame).
+- Verified on the Pad: Settings steps and persists across a process restart; editor font 14 applied
+  live; terminal setting stored. Pinch itself is not scriptable with adb `input` (single pointer).
+
 ## Verification
 
 Code editor (Nov 2026, opencode **2.2.6** via `make serve`, emulator Pixel API 36 / WebView 149):

@@ -59,6 +59,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,8 +93,12 @@ import dev.opencode.mobile.ui.file.FileViewerScreen
 import dev.opencode.mobile.ui.terminal.MIN_WEBVIEW_CHROME
 import dev.opencode.mobile.ui.terminal.webViewChromeMajor
 import dev.opencode.mobile.ui.terminal.webViewVersionLabel
+import dev.opencode.mobile.ui.common.pinchToZoom
+import dev.opencode.mobile.ui.common.FontScale
 import dev.opencode.mobile.ui.theme.OcTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -318,6 +325,17 @@ fun EditorPane(
     val c = OcTheme.colors
     val supported = editorSupported()
     var changesOpen by remember { mutableStateOf(false) }
+    val app = LocalContext.current.applicationContext as OpenCodeApp
+    val storedFont by app.serverStore.editorFontSize.collectAsState(initial = FontScale.DEFAULT_EDITOR)
+    var fontSp by remember { mutableFloatStateOf(storedFont) }
+    LaunchedEffect(storedFont) { if (fontSp != storedFont) fontSp = storedFont }
+    // Persist the last pinch/step value, not every animation frame.
+    LaunchedEffect(Unit) {
+        snapshotFlow { fontSp }.drop(1).collectLatest { value ->
+            delay(350)
+            app.serverStore.setEditorFontSize(value)
+        }
+    }
 
     Column(modifier.background(c.bg)) {
         EditorTabs(vm = vm, ui = ui, showGit = showGit, onOpenChanges = { changesOpen = true })
@@ -353,7 +371,11 @@ fun EditorPane(
                         ui.active?.let { FileViewerScreen(appVm = appVm, serverId = serverId, path = it, line = null, onBack = {}) }
                     }
                 }
-                else -> EditorWebView(vm = vm, modifier = Modifier.fillMaxSize())
+                else -> EditorWebView(
+                    vm = vm,
+                    fontSizeSp = fontSp,
+                    modifier = Modifier.fillMaxSize().pinchToZoom(value = { fontSp }, onChange = { fontSp = it }),
+                )
             }
             if (ui.tabs.isEmpty()) {
                 Column(

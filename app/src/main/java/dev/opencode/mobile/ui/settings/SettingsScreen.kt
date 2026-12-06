@@ -92,6 +92,10 @@ fun SettingsScreen(
     val themeMode by appVm.themeMode.collectAsState()
     val notificationsEnabled by appVm.notificationsEnabled.collectAsState()
     val paneShortcuts by (context.applicationContext as dev.opencode.mobile.OpenCodeApp).serverStore.paneShortcuts.collectAsState(initial = true)
+    val editorFont by (context.applicationContext as dev.opencode.mobile.OpenCodeApp).serverStore.editorFontSize
+        .collectAsState(initial = dev.opencode.mobile.ui.common.FontScale.DEFAULT_EDITOR)
+    val terminalFont by (context.applicationContext as dev.opencode.mobile.OpenCodeApp).serverStore.terminalFontSize
+        .collectAsState(initial = dev.opencode.mobile.ui.common.FontScale.DEFAULT_TERMINAL)
     val settingsScope = androidx.compose.runtime.rememberCoroutineScope()
     val updateMessage by appVm.updateMessage.collectAsState()
     val checkingUpdate by appVm.checkingUpdate.collectAsState()
@@ -169,6 +173,20 @@ fun SettingsScreen(
                             )
                         },
                         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                    )
+                    HorizontalDivider()
+                    FontSizeSetting(
+                        label = "Editor font size",
+                        value = editorFont,
+                        reset = dev.opencode.mobile.ui.common.FontScale.DEFAULT_EDITOR,
+                        onChange = { v -> settingsScope.launch { (context.applicationContext as dev.opencode.mobile.OpenCodeApp).serverStore.setEditorFontSize(v) } },
+                    )
+                    HorizontalDivider()
+                    FontSizeSetting(
+                        label = "Terminal font size",
+                        value = terminalFont,
+                        reset = dev.opencode.mobile.ui.common.FontScale.DEFAULT_TERMINAL,
+                        onChange = { v -> settingsScope.launch { (context.applicationContext as dev.opencode.mobile.OpenCodeApp).serverStore.setTerminalFontSize(v) } },
                     )
                 }
             }
@@ -404,6 +422,29 @@ private fun SectionLabel(text: String) = dev.opencode.mobile.ui.common.SectionHe
 
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) = dev.opencode.mobile.ui.common.OcCard(content = content)
+
+/** −/+ stepping for the editor/terminal text size, with pinch as the fast path on the surface. */
+@Composable
+private fun FontSizeSetting(
+    label: String,
+    value: Float,
+    reset: Float,
+    onChange: (Float) -> Unit,
+) {
+    ListItem(
+        headlineContent = { Text(label) },
+        supportingContent = { Text("Pinch to zoom (10–24 sp) or step with − / +") },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onChange(dev.opencode.mobile.ui.common.FontScale.clamp(value - 1f)) }) { Text("−") }
+                Text("${value.toInt()}", style = MaterialTheme.typography.labelLarge)
+                TextButton(onClick = { onChange(dev.opencode.mobile.ui.common.FontScale.clamp(value + 1f)) }) { Text("+") }
+                TextButton(onClick = { onChange(reset) }) { Text("Reset") }
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+    )
+}
 
 
 /**

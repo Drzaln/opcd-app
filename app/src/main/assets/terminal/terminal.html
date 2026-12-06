@@ -135,6 +135,11 @@ window.__ocTheme = function (json) {
   } catch (e) { }
 };
 window.__ocFocus = function () { try { term.focus(); } catch (e) { } };
+window.__ocSetFontSize = function (px) {
+  var size = Math.max(10, Math.min(24, Number(px) || 12));
+  term.options.fontSize = size;
+  doFit();
+};
 window.__ocCopy = function (visibleOnly) {
   var text = term.getSelection();
   if (!text) {

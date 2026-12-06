@@ -85,6 +85,7 @@ internal fun XtermTerminalView(
     onUseNative: () -> Unit,
     onAskAgent: ((String) -> Unit)? = null,
     onToggleTerminal: (() -> Unit)? = null,
+    fontSizeSp: Float = 12f,
 ) {
     val ui by vm.ui.collectAsState()
     val context = LocalContext.current
@@ -231,6 +232,12 @@ internal fun XtermTerminalView(
     LaunchedEffect(ready, defaultBg, defaultFg) {
         if (ready == 0) return@LaunchedEffect
         holder.js("window.__ocTheme && window.__ocTheme('${themeJson(defaultBg, defaultFg)}')")
+    }
+
+    // Live font size (Settings / pinch). fit() runs inside the page and reports new cols/rows.
+    LaunchedEffect(ready, fontSizeSp) {
+        if (ready == 0) return@LaunchedEffect
+        holder.js("window.__ocSetFontSize && window.__ocSetFontSize($fontSizeSp)")
     }
 
     // Start draining once xterm.js reports it is laid out. The VM buffers the PTY stream until then,

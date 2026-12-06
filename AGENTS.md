@@ -234,6 +234,10 @@ Single `:app` module. No DI framework.
   headers by keeping the header + one line-block item per file.
 - `CacheStore` has a 24 MB payload cap (oldest-first) on top of the 30-day prune; the outbox key is
   exempt. `Updater` clears `cacheDir/update` on process start (stale APK downloads).
+- Editor/terminal font size is device-wide (`ServerStore.editorFontSize` / `terminalFontSize`) and
+  applied live. `Modifier.pinchToZoom` watches the Initial pointer pass and consumes only two-finger
+  gestures, so it is safe over WebViews and the native terminal; persist after the gesture, not per
+  frame. xterm needs `__ocSetFontSize` + `fit()` so rows/cols follow.
 - **Compose `onPreviewKeyEvent` doesn't see keys while an AndroidView (editor/xterm WebView) has
   focus.** The Code layout's Ctrl+B/J/` shortcuts are therefore dispatched from `MainActivity`
   (`codeShortcut` set by `CodeScreen`, honoured by `dispatchKeyEvent`); the editor's CodeMirror keymap
