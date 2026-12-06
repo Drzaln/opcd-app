@@ -703,6 +703,7 @@ private fun HelperCard(appVm: AppViewModel) {
             // What this Mac can do, in words (the wire names are for the protocol).
             val names = mapOf(
                 "lsp" to "TypeScript", "format" to "Format on save", "metro" to "Metro", "adb" to "Android devices",
+                "search" to "Content search",
                 "screen" to "Device screen", "emulator" to "Emulators", "ios" to "iOS simulators", "simscreen" to "iOS screen",
             )
             @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)

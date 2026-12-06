@@ -72,11 +72,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.put
 
 enum class SearchMode { FILES, CONTENT }
 
 class FilesViewModel(
-    app: OpenCodeApp,
+    private val app: OpenCodeApp,
     private val server: ServerConfig,
     private val dir: String,
     private val projectDir: () -> String?,
@@ -91,6 +92,12 @@ class FilesViewModel(
         val fileResults: List<String> = emptyList(),
         val contentResults: List<FindMatch> = emptyList(),
         val searching: Boolean = false,
+        val caseSensitive: Boolean = false,
+        val glob: String = "",
+        /** Helper content search was requested but the Mac helper isn't paired/ready. */
+        val helperRequired: Boolean = false,
+        val searchTruncated: Boolean = false,
+        val searchEngine: String? = null,
         /** Set when showing the listing saved on the phone (the server didn't answer). */
         val savedAt: Long? = null,
     ) {
@@ -101,7 +108,9 @@ class FilesViewModel(
     val ui: StateFlow<UiState> = _ui
 
     private val api = app.repository.apiFor(server)
+    private val helper = app.helper
     private var searchJob: kotlinx.coroutines.Job? = null
+    private var searchToken: String? = null
     private val cache = app.cacheStore
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
     private fun cacheKey() = "ls:${server.id}:${projectDir().orEmpty()}:$dir"
@@ -138,27 +147,105 @@ class FilesViewModel(
         runSearch(query)
     }
 
-    private fun runSearch(query: String) {
+    fun setCaseSensitive(value: Boolean) {
+        _ui.value = _ui.value.copy(caseSensitive = value)
+        runSearch(_ui.value.query)
+    }
+
+    fun setGlob(value: String) {
+        _ui.value = _ui.value.copy(glob = value)
+        runSearch(_ui.value.query)
+    }
+
+    private fun cancelSearch() {
         searchJob?.cancel()
+        searchToken?.let { token ->
+            runCatching { helper.send("search.cancel", kotlinx.serialization.json.buildJsonObject { put("token", token) }) }
+        }
+        searchToken = null
+    }
+
+    private fun runSearch(query: String) {
+        cancelSearch()
         if (query.isBlank()) {
-            _ui.value = _ui.value.copy(fileResults = emptyList(), contentResults = emptyList(), searching = false)
+            _ui.value = _ui.value.copy(
+                fileResults = emptyList(),
+                contentResults = emptyList(),
+                searching = false,
+                helperRequired = false,
+                searchTruncated = false,
+                searchEngine = null,
+            )
             return
         }
         searchJob = viewModelScope.launch {
             delay(300)
-            _ui.value = _ui.value.copy(searching = true)
+            _ui.value = _ui.value.copy(searching = true, helperRequired = false)
             try {
                 if (_ui.value.mode == SearchMode.FILES) {
                     val results = api.findFiles(query, limit = 50, directory = projectDir())
                     _ui.value = _ui.value.copy(fileResults = results, contentResults = emptyList(), searching = false)
                 } else {
-                    val results = api.findText(query, projectDir())
-                    _ui.value = _ui.value.copy(contentResults = results, fileResults = emptyList(), searching = false)
+                    val root = projectDir()
+                    if (root.isNullOrBlank()) {
+                        _ui.value = _ui.value.copy(searching = false, error = "Pick a project folder first")
+                        return@launch
+                    }
+                    if (helper.state.value is dev.opencode.mobile.data.net.HelperState.Ready) {
+                        val token = java.util.UUID.randomUUID().toString()
+                        searchToken = token
+                        val result = helper.request(
+                            "search.content",
+                            dev.opencode.mobile.data.net.HelperSearch.params(
+                                root = root,
+                                query = query,
+                                glob = _ui.value.glob,
+                                caseSensitive = _ui.value.caseSensitive,
+                                maxResults = 500,
+                                token = token,
+                            ),
+                            timeoutMs = 30_000,
+                        )
+                        if (searchToken != token) return@launch
+                        searchToken = null
+                        val page = dev.opencode.mobile.data.net.HelperSearch.parse(result)
+                        _ui.value = _ui.value.copy(
+                            contentResults = page.matches,
+                            fileResults = emptyList(),
+                            searching = false,
+                            searchTruncated = page.truncated,
+                            searchEngine = page.engine,
+                            helperRequired = false,
+                        )
+                    } else if (api.protocol() == dev.opencode.mobile.data.net.Protocol.V1) {
+                        val results = api.findText(query, root)
+                        _ui.value = _ui.value.copy(
+                            contentResults = results,
+                            fileResults = emptyList(),
+                            searching = false,
+                            searchTruncated = false,
+                            helperRequired = false,
+                        )
+                    } else {
+                        _ui.value = _ui.value.copy(
+                            contentResults = emptyList(),
+                            fileResults = emptyList(),
+                            searching = false,
+                            helperRequired = true,
+                        )
+                    }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _ui.value = _ui.value.copy(searching = false, error = e.message ?: "Search failed")
             }
         }
+    }
+
+    override fun onCleared() {
+        cancelSearch()
+        super.onCleared()
     }
 }
 
@@ -336,9 +423,13 @@ fun FilesScreen(
             SearchBar(
                 query = ui.query,
                 mode = ui.mode,
+                caseSensitive = ui.caseSensitive,
+                glob = ui.glob,
                 onQueryChange = { vm.onQueryChange(it) },
                 onModeChange = { vm.setMode(it) },
-                showModes = !compact,
+                onCaseSensitiveChange = { vm.setCaseSensitive(it) },
+                onGlobChange = { vm.setGlob(it) },
+                showModes = true,
             )
             ui.savedAt?.let { dev.opencode.mobile.ui.common.SavedCopyNote(it, onRetry = vm::refresh) }
             uploadError?.let { dev.opencode.mobile.ui.common.Banner(it, error = true, onDismiss = { uploadError = null }) }
@@ -365,28 +456,55 @@ fun FilesScreen(
                                 Text(path, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
+                    } else if (ui.helperRequired) {
+                        item {
+                            Column(Modifier.padding(16.dp)) {
+                                Text("Content search needs the Mac helper", color = OcTheme.colors.textBody, style = MaterialTheme.typography.bodyLarge)
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "Start the helper on the Mac and pair this phone (Settings → Mac helper).",
+                                    color = OcTheme.colors.textSecondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
                     } else {
-                        items(ui.contentResults, key = { "${it.path.text}:${it.lineNumber}" }) { match ->
-                            Row(
-                                Modifier.fillMaxWidth().animateItem().fileClicks(match.path.text, match.lineNumber).padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Icon(Icons.Filled.Description, contentDescription = null, tint = OcTheme.colors.textSecondary)
-                                Spacer(Modifier.width(12.dp))
-                                Column {
+                        val grouped = ui.contentResults.groupBy { it.path.text }
+                        for ((path, matches) in grouped) {
+                            item(key = "header:$path") {
+                                dev.opencode.mobile.ui.common.SectionHeader(path, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                            }
+                            items(
+                                matches,
+                                key = { "m:${it.path.text}:${it.lineNumber}:${it.submatches.firstOrNull()?.start ?: 0}" },
+                            ) { match ->
+                                Row(
+                                    Modifier.fillMaxWidth().fileClicks(match.path.text, match.lineNumber).padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
                                     Text(
-                                        "${match.path.text}:${match.lineNumber}",
+                                        "${match.lineNumber}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.width(36.dp),
                                     )
                                     Text(match.lines.text.trim(), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
+                        if (!ui.searching && ui.contentResults.isEmpty()) {
+                            item { Text("No results", color = OcTheme.colors.textSecondary, modifier = Modifier.padding(16.dp)) }
+                        }
+                        if (ui.searchTruncated) item {
+                            Text(
+                                "Showing the first ${ui.contentResults.size} matches" + (ui.searchEngine?.let { " · $it" } ?: ""),
+                                color = OcTheme.colors.textSecondary,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
                     }
-                    if (!ui.searching && ((ui.mode == SearchMode.FILES && ui.fileResults.isEmpty()) || (ui.mode == SearchMode.CONTENT && ui.contentResults.isEmpty()))) {
+                    if (!ui.searching && ui.mode == SearchMode.FILES && ui.fileResults.isEmpty()) {
                         item { Text("No results", color = OcTheme.colors.textSecondary, modifier = Modifier.padding(16.dp)) }
                     }
                 }
@@ -499,8 +617,12 @@ fun FilesScreen(
 private fun SearchBar(
     query: String,
     mode: SearchMode,
+    caseSensitive: Boolean,
+    glob: String,
     onQueryChange: (String) -> Unit,
     onModeChange: (SearchMode) -> Unit,
+    onCaseSensitiveChange: (Boolean) -> Unit,
+    onGlobChange: (String) -> Unit,
     showModes: Boolean = true,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -512,7 +634,7 @@ private fun SearchBar(
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             modifier = Modifier.fillMaxWidth(),
         )
-        if (showModes) Row(Modifier.padding(top = 4.dp)) {
+        if (showModes) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(
                 selected = mode == SearchMode.FILES,
                 onClick = { onModeChange(SearchMode.FILES) },
@@ -523,6 +645,24 @@ private fun SearchBar(
                 selected = mode == SearchMode.CONTENT,
                 onClick = { onModeChange(SearchMode.CONTENT) },
                 label = { Text("Content") },
+            )
+            if (mode == SearchMode.CONTENT) {
+                Spacer(Modifier.width(8.dp))
+                FilterChip(
+                    selected = caseSensitive,
+                    onClick = { onCaseSensitiveChange(!caseSensitive) },
+                    label = { Text("Aa") },
+                )
+            }
+        }
+        if (showModes && mode == SearchMode.CONTENT) {
+            androidx.compose.material3.OutlinedTextField(
+                value = glob,
+                onValueChange = onGlobChange,
+                placeholder = { Text("glob filter (optional, e.g. src/**/*.ts)", style = MaterialTheme.typography.labelSmall) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                textStyle = MaterialTheme.typography.labelSmall,
             )
         }
     }

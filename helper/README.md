@@ -7,6 +7,7 @@ the helper adds what opencode doesn't:
 |---|---|
 | ✅ | **Pairing** — the phone shows a 4-digit code, the Mac asks you to Allow it |
 | ✅ | **TypeScript language server** in the editor — completions, errors, hover, go to definition, project-wide rename, find references |
+| ✅ | **Project content search** — ripgrep (git grep/grep fallback), case and glob filters, capped results, cancellable |
 | ✅ | **Format on save** — Prettier (the project's own version and config), then `eslint --fix` when the project has ESLint |
 | ✅ | **Metro** — start / stop / reload for React Native and Expo projects, live logs with errors highlighted |
 | ✅ | **Android** — the Mac's adb devices, wireless pair/connect, build & run on a device, logcat |
@@ -112,6 +113,8 @@ lsp.start {root} → {session}         spawns typescript-language-server --stdio
 lsp.send  {session, message}         raw JSON-RPC to the server
 lsp.stop  {session}
 format    {root, path, text} → {text, changed, steps[], warnings[]}
+search.content {root, query, glob?, caseSensitive?, maxResults?, token} → {engine, matches:[{file,line,column?,text}], truncated, files}
+search.cancel  {token}             kills the in-flight rg/git-grep/grep child
 adb.devices                → {adb, devices: [{serial, state, model, transport}]}
 adb.pair    {host, port, code} / adb.connect {host, port} / adb.disconnect {serial} / adb.reverse {serial, port?}
 adb.qrStart → {id, name, password, payload, state: "waiting"}   (feature "adbqr"; payload = WIFI:T:ADB;S:<name>;P:<password>;;)

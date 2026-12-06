@@ -1168,6 +1168,24 @@ emulator (`wm size`/`wm density`, reset afterwards).
 - Verified on the Pad: 18 B upload landed verbatim in the project; `AGENTS.md` downloaded with a
   matching SHA-256. Unit tests for target-path sanitising/size labels.
 
+### Project content search (`opencode-android-app-jqy.1`)
+
+- Helper `search.content` (`helper/src/search.ts`): validates the project root, spawns **rg --json**,
+  falls back to **git grep -n -I -F**, then **grep -RIn -I**; always argument arrays, never a shell.
+  Returns up to 500 matches across 200 files, 500 chars per line, 8 MB stdout cap and a 15 s timeout.
+  Binary files skipped; glob and case-sensitivity supported.
+- `search.cancel {token}` kills the running child. The helper stores children by token; the app sends
+  it whenever the query changes/clears or the ViewModel is cleared, so a fast typist doesn't leave a
+  repo scan burning CPU.
+- Files → Content search uses the helper when Ready, groups matches by file, shows line numbers and a
+  "showing first N" note; tapping a match opens the editor at that line. Case (`Aa`) and a glob field
+  are inline. Without the helper, opencode 1.x still uses the server route; 2.x shows "Content search
+  needs the Mac helper".
+- Verified on the Pad against this repo: grouped matches, case toggle (no results for `AnimateItem`
+  with case on), glob `*.md` → none / `*.kt` → matches, tap opens line 804, helper-stopped state shows
+  the requirement. Helper tests (`search.test.mjs`) cover cross-file matches, case, glob, caps and
+  invalid queries; Kotlin `HelperSearchTest` covers parsing/params.
+
 ## Verification
 
 Code editor (Nov 2026, opencode **2.2.6** via `make serve`, emulator Pixel API 36 / WebView 149):

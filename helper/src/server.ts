@@ -16,6 +16,7 @@ import { authenticate, issueToken, loadDevices, pairingCode, saveDevices } from 
 import { confirmPairing, notify, type Approval } from "./confirm.ts"
 import { LspSession } from "./lsp.ts"
 import { formatText, insideRoot } from "./format.ts"
+import { contentSearch, cancelSearch } from "./search.ts"
 import { MetroManager } from "./metro.ts"
 import { ScreenSession, findScrcpyServer } from "./screen.ts"
 import { EmulatorManager, listAvds, findEmulator } from "./emu.ts"
@@ -26,7 +27,7 @@ import { qrCredentials, qrPayload, qrPair } from "./adbqr.ts"
 
 export const VERSION = "0.1.0"
 export const PROTOCOL = 1
-export const FEATURES = ["pair", "lsp", "format", "metro"]
+export const FEATURES = ["pair", "lsp", "format", "metro", "search"]
 
 /** Features this Mac can offer right now ("adb" only when platform-tools are installed, "ios" with Xcode). */
 export function features(): string[] {
@@ -179,6 +180,18 @@ function onConnection(ws: WebSocket, deviceName: string) {
         case "lsp.stop":
           sessions.get(String(msg.params?.session))?.dispose()
           sessions.delete(String(msg.params?.session))
+          return reply({ ok: true })
+        case "search.content": {
+          const root = checkRoot(msg.params?.root)
+          return reply(await contentSearch(root, String(msg.params?.query ?? ""), {
+            glob: msg.params?.glob == null ? undefined : String(msg.params.glob),
+            caseSensitive: msg.params?.caseSensitive === true,
+            maxResults: Number(msg.params?.maxResults ?? 500),
+            token: msg.params?.token == null ? undefined : String(msg.params.token),
+          }))
+        }
+        case "search.cancel":
+          cancelSearch(msg.params?.token == null ? undefined : String(msg.params.token))
           return reply({ ok: true })
         case "format": {
           const root = checkRoot(msg.params?.root)
