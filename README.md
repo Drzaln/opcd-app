@@ -26,7 +26,7 @@ Kotlin · Jetpack Compose · Material 3 · dark theme · minSdk 26.
 | Terminal | Full PTY + two renderers: **xterm.js** (scrollback, mouse, reflow, hardware keys) or the native canvas; paste/copy, **font size + pinch zoom**, **saved profiles** (command, args, cwd, env, default). In the Code panel: **PTY tabs**, new shell, kill, and **Ask agent** |
 | Diffs | Session diff, per-message diff (tap `± diff` under a user message), **Ask agent about a file's changes**, and a wide chat review pane |
 | Offline | Room cache: sessions, messages, diffs, folder listings and opened files stay readable when the Mac can't be reached (with "saved N min ago"). Prompts sent while offline wait in an outbox, survive app restarts, and send by themselves when the server answers again |
-| Notifications | Background watch: notifies when a turn finishes or opencode needs input |
+| Notifications | Background watch: notifies when a turn finishes, opencode needs input, or needs permission — permission notifications have **Allow once / Always / Deny** actions (validated against the pending request); tapping any notification opens the app |
 | OpenCode Go | Plan usage in Settings: paste your Go API key → 5-hour / weekly / monthly bars |
 | Connection | Live/Checking/Offline chip in the app bar (tap for version + latency + recheck). When offline, a banner says **why** and what to do: phone offline, Tailscale off on the phone (with Open Tailscale), Mac asleep/unreachable, opencode not running, wrong password, or the name didn't resolve. Re-checks on every network change |
 | Discovery | mDNS auto-detect on LAN + a Tailscale (remote) field |

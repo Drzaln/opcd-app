@@ -256,6 +256,9 @@ Single `:app` module. No DI framework.
 - Git changes: `GitChange.paths` includes both sides of a rename; always pass that list through
   `GitRunner.gitPaths()` (quote + unsafe-path check). Commit defaults to the index; `Stage all first`
   is the explicit add -A fallback. Discard must show the diff first.
+- Notification permission actions carry only IDs/decision (no secrets) through an explicit
+  non-exported receiver. It re-fetches pending permissions and checks request + session before
+  replying; stale/offline falls back to opening the app. Do not put paths/credentials in the intents.
 - **Compose `onPreviewKeyEvent` doesn't see keys while an AndroidView (editor/xterm WebView) has
   focus.** The Code layout's Ctrl+B/J/` shortcuts are therefore dispatched from `MainActivity`
   (`codeShortcut` set by `CodeScreen`, honoured by `dispatchKeyEvent`); the editor's CodeMirror keymap

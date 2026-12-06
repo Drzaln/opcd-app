@@ -1204,6 +1204,24 @@ emulator (`wm size`/`wm density`, reset afterwards).
   staged-only commit (then `git reset --soft` removed the test commit), and paths with spaces parse
   correctly. Unit tests cover grouping, renames, quoting and unsafe paths.
 
+### Notification permission actions (`opencode-android-app-jqy.3`)
+
+- Permission notifications now carry **Allow once / Always / Deny** actions. Intents are explicit
+  broadcasts to `NotificationActionReceiver` with only server/session/request IDs, the decision and the
+  notification ID — never the password. The receiver is not exported.
+- On tap it loads the server from `ServerStore`, fetches pending permissions for the current folder,
+  and only replies when `NotificationActions.findRequest` finds the same request ID **and** session.
+  It sends the legacy and V2 reply shapes (same as the in-app sheet), then cancels the notification.
+  A duplicate tap is ignored (`handled` set, capped at 200).
+- Offline/401/timeout/stale request: the notification is canceled and the app opens so the request can
+  be answered there. `permission.replied` also cancels the matching notification.
+- Every notification now has a content intent that opens the app; question notifications therefore
+  have the "Open to answer" path. Quick reply is intentionally not added (no safe plain-text chat
+  endpoint to call from the receiver).
+- Matching/decision rules are unit-tested (`NotificationActionsTest`). No real permission prompt was
+  available during verification; the receiver and notification actions are compiled into the merged
+  manifest and the build/tests pass.
+
 ## Verification
 
 Code editor (Nov 2026, opencode **2.2.6** via `make serve`, emulator Pixel API 36 / WebView 149):

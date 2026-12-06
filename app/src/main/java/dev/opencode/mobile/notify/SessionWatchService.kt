@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import dev.opencode.mobile.OpenCodeApp
+import dev.opencode.mobile.data.model.PermissionRequest
 import dev.opencode.mobile.data.net.ServerConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,8 +23,10 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
 
 class SessionWatchService : Service() {
@@ -31,6 +34,8 @@ class SessionWatchService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
     private var notifyId = 100
+    private val json = Json { ignoreUnknownKeys = true }
+    private val permissionNotifies = mutableMapOf<String, Int>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -97,22 +102,26 @@ class SessionWatchService : Service() {
                         finishTurn(api, sessionId)
                     }
                 }
-                "permission.updated" -> {
-                    val title = data?.get("title")?.jsonPrimitive?.contentOrNull ?: "Permission requested"
-                    Notifications.post(this@SessionWatchService, notifyId++, "opencode needs you", title)
+                "permission.updated", "permission.asked" -> {
+                    val request = data?.let {
+                        runCatching { json.decodeFromJsonElement<PermissionRequest>(it) }.getOrNull()
+                    }
+                    val id = notifyId++
+                    if (request != null && request.id.isNotBlank() && request.sessionID.isNotBlank()) {
+                        permissionNotifies[request.id] = id
+                        Notifications.postPermission(this@SessionWatchService, id, request, server.id)
+                    } else {
+                        val label = data?.get("permission")?.jsonPrimitive?.contentOrNull
+                            ?: data?.get("title")?.jsonPrimitive?.contentOrNull
+                            ?: "Permission requested"
+                        Notifications.post(this@SessionWatchService, id, "opencode needs you", label)
+                    }
                 }
-                "permission.asked" -> {
-                    val label = data?.get("permission")?.jsonPrimitive?.contentOrNull
-                        ?: data?.get("title")?.jsonPrimitive?.contentOrNull
-                        ?: "Permission requested"
-                    val command = (data?.get("metadata") as? JsonObject)
-                        ?.get("command")?.jsonPrimitive?.contentOrNull
-                    Notifications.post(
-                        this@SessionWatchService,
-                        notifyId++,
-                        "opencode needs permission",
-                        command?.let { "$label · $it" } ?: label,
-                    )
+                "permission.replied" -> {
+                    val requestId = data?.get("requestID")?.jsonPrimitive?.contentOrNull
+                        ?: data?.get("permissionID")?.jsonPrimitive?.contentOrNull
+                        ?: data?.get("id")?.jsonPrimitive?.contentOrNull
+                    requestId?.let { permissionNotifies.remove(it)?.let { id -> Notifications.cancel(this@SessionWatchService, id) } }
                 }
                 "question.asked", "question.v2.asked" -> {
                     val first = (data?.get("questions") as? kotlinx.serialization.json.JsonArray)
