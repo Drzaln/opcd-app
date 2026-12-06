@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
@@ -49,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -85,6 +87,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.opencode.mobile.AppViewModel
 import dev.opencode.mobile.OpenCodeApp
 import dev.opencode.mobile.data.net.GitChange
+import dev.opencode.mobile.data.net.GitResult
 import dev.opencode.mobile.data.net.ServerConfig
 import dev.opencode.mobile.ui.common.ConnectionIndicator
 import dev.opencode.mobile.ui.common.DiffKind
@@ -742,10 +745,36 @@ fun ChangesPanel(vm: EditorViewModel, modifier: Modifier = Modifier) {
     var committing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var commitResult by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var selectedUnstaged by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedStaged by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var discardFor by remember { mutableStateOf<GitChange?>(null) }
+    var discardDiff by remember { mutableStateOf<List<DiffLine>?>(null) }
+    var stageAllOnCommit by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refreshGit() }
     LaunchedEffect(diffFor) {
         diff = null
         diffFor?.let { diff = vm.diff(it) }
+    }
+    LaunchedEffect(discardFor) {
+        discardDiff = null
+        discardFor?.let { discardDiff = vm.diff(it) }
+    }
+
+    val changes = ui.changes.orEmpty()
+    val staged = changes.filter { it.staged }
+    val unstaged = changes.filter { it.unstaged }
+    fun report(result: GitResult, success: String) {
+        commitResult = if (result.ok) success
+        else "$success failed: ${result.output.lines().lastOrNull { it.isNotBlank() } ?: "exit ${result.exitCode}"}"
+    }
+    fun runAction(success: String, block: suspend () -> GitResult) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            report(block(), success)
+            busy = false
+        }
     }
 
     Column(modifier.padding(horizontal = 16.dp)) {
@@ -762,79 +791,203 @@ fun ChangesPanel(vm: EditorViewModel, modifier: Modifier = Modifier) {
                 overflow = TextOverflow.StartEllipsis,
                 modifier = Modifier.weight(1f).padding(vertical = 8.dp),
             )
-            if (diffFor == null && !ui.changes.isNullOrEmpty()) {
+            if (diffFor == null) {
                 Button(
                     onClick = { committing = true; commitResult = null },
+                    enabled = !busy && (staged.isNotEmpty() || stageAllOnCommit),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = androidx.compose.ui.graphics.Color.White),
-                ) { Text("Commit…") }
+                ) { Text(if (staged.isEmpty()) "Commit all…" else "Commit ${staged.size}…") }
             }
         }
         commitResult?.let { Text(it, fontSize = 12.sp, color = c.textSecondary, modifier = Modifier.padding(bottom = 6.dp)) }
         when {
             diffFor != null -> {
                 val lines = diff
-                if (lines == null) CircularProgressIndicator(Modifier.padding(16.dp)) else DiffList(lines, Modifier.weight(1f, fill = false).padding(bottom = 16.dp))
+                if (lines == null) CircularProgressIndicator(Modifier.padding(16.dp))
+                else DiffList(lines, Modifier.weight(1f, fill = false).padding(bottom = 16.dp))
             }
             ui.changes == null -> Text(
                 if (ui.branch == null) "This folder isn't a git repository." else "Couldn't run git status.",
                 color = c.textSecondary,
                 modifier = Modifier.padding(vertical = 12.dp),
             )
-            ui.changes!!.isEmpty() -> Text("Working tree clean.", color = c.textSecondary, modifier = Modifier.padding(vertical = 12.dp))
-            else -> LazyColumn(Modifier.weight(1f, fill = false).padding(bottom = 16.dp)) {
-                items(ui.changes!!, key = { it.path }) { change ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { diffFor = change }
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(change.path, fontSize = 14.sp, color = c.textBody, maxLines = 1, overflow = TextOverflow.StartEllipsis, modifier = Modifier.weight(1f))
-                        Text(
-                            change.label,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = when (change.label) { "A", "U" -> c.green; "D" -> c.red; else -> c.warning },
-                        )
+            changes.isEmpty() -> Text("Working tree clean.", color = c.textSecondary, modifier = Modifier.padding(vertical = 12.dp))
+            else -> {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = {
+                        selectedUnstaged = unstaged.map { it.path }.toSet()
+                        selectedStaged = staged.map { it.path }.toSet()
+                    }) { Text("All") }
+                    TextButton(onClick = { selectedUnstaged = emptySet(); selectedStaged = emptySet() }) { Text("None") }
+                    TextButton(
+                        enabled = !busy && selectedUnstaged.isNotEmpty(),
+                        onClick = {
+                            val paths = unstaged.filter { it.path in selectedUnstaged }.flatMap { it.paths }
+                            selectedUnstaged = emptySet()
+                            runAction("Staged") { vm.stage(paths) }
+                        },
+                    ) { Text(if (selectedUnstaged.isEmpty()) "Stage" else "Stage ${selectedUnstaged.size}") }
+                    TextButton(
+                        enabled = !busy && selectedStaged.isNotEmpty(),
+                        onClick = {
+                            val paths = staged.filter { it.path in selectedStaged }.flatMap { it.paths }
+                            selectedStaged = emptySet()
+                            runAction("Unstaged") { vm.unstage(paths) }
+                        },
+                    ) { Text(if (selectedStaged.isEmpty()) "Unstage" else "Unstage ${selectedStaged.size}") }
+                    if (busy) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(16.dp), strokeWidth = 2.dp)
+                }
+                LazyColumn(Modifier.weight(1f, fill = false).padding(bottom = 16.dp)) {
+                    if (staged.isNotEmpty()) {
+                        item(key = "staged-header") {
+                            dev.opencode.mobile.ui.common.SectionHeader("Staged · ${staged.size}", Modifier.padding(vertical = 4.dp))
+                        }
+                        items(staged, key = { "s:${it.path}" }) { change ->
+                            ChangeRow(
+                                change = change,
+                                checked = change.path in selectedStaged,
+                                onCheck = { on ->
+                                    selectedStaged = if (on) selectedStaged + change.path else selectedStaged - change.path
+                                },
+                                onOpen = { diffFor = change },
+                                onDiscard = null,
+                            )
+                        }
+                    }
+                    if (unstaged.isNotEmpty()) {
+                        item(key = "unstaged-header") {
+                            dev.opencode.mobile.ui.common.SectionHeader("Changes · ${unstaged.size}", Modifier.padding(vertical = 4.dp))
+                        }
+                        items(unstaged, key = { "u:${it.path}" }) { change ->
+                            ChangeRow(
+                                change = change,
+                                checked = change.path in selectedUnstaged,
+                                onCheck = { on ->
+                                    selectedUnstaged = if (on) selectedUnstaged + change.path else selectedUnstaged - change.path
+                                },
+                                onOpen = { diffFor = change },
+                                onDiscard = { discardFor = change },
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
-    if (committing) {
-        var busy by remember { mutableStateOf(false) }
+    discardFor?.let { change ->
         AlertDialog(
-            onDismissRequest = { if (!busy) committing = false },
-            title = { Text("Commit all changes") },
+            onDismissRequest = { if (!busy) discardFor = null },
+            title = { Text(if (change.untracked) "Delete untracked file?" else "Discard changes?") },
             text = {
                 Column {
-                    Text("Runs git add -A and git commit on the Mac. Nothing is pushed.", fontSize = 13.sp, color = c.textSecondary)
+                    Text(change.path, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (change.untracked) "The file is deleted from the Mac. This cannot be undone."
+                        else "The working-tree changes are thrown away. This cannot be undone.",
+                        fontSize = 12.sp,
+                        color = c.textSecondary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val lines = discardDiff
+                    Box(Modifier.fillMaxWidth().heightIn(max = 260.dp)) {
+                        if (lines == null) CircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp), strokeWidth = 2.dp)
+                        else DiffList(lines, Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        val target = change
+                        discardFor = null
+                        runAction("Discarded") { vm.discard(target) }
+                    },
+                ) { Text("Discard", color = c.red) }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { discardFor = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (committing) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) committing = false },
+            title = { Text(if (stageAllOnCommit) "Commit all changes" else "Commit staged changes") },
+            text = {
+                Column {
+                    Text(
+                        if (stageAllOnCommit) "Runs git add -A and git commit on the Mac. Nothing is pushed."
+                        else "Commits the ${staged.size} staged file(s) on the Mac. Nothing is pushed.",
+                        fontSize = 13.sp, color = c.textSecondary,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                        Checkbox(checked = stageAllOnCommit, onCheckedChange = { stageAllOnCommit = it }, enabled = !busy)
+                        Text("Stage all changes first", fontSize = 13.sp)
+                    }
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(value = message, onValueChange = { message = it }, label = { Text("Message") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = !busy && message.isNotBlank(),
+                    enabled = !busy && message.isNotBlank() && (stageAllOnCommit || staged.isNotEmpty()),
                     onClick = {
                         busy = true
                         scope.launch {
-                            val result = vm.commit(message)
+                            val result = if (stageAllOnCommit) vm.commit(message) else vm.commitStaged(message)
                             busy = false
                             committing = false
-                            commitResult = if (result.ok) "Committed." else "Commit failed: ${result.output.lines().lastOrNull { it.isNotBlank() } ?: "exit ${result.exitCode}"}"
-                            if (result.ok) message = ""
+                            report(result, "Committed")
+                            if (result.ok) {
+                                message = ""
+                                selectedStaged = emptySet()
+                                selectedUnstaged = emptySet()
+                            }
                         }
                     },
                 ) { Text(if (busy) "Committing…" else "Commit") }
             },
             dismissButton = { TextButton(enabled = !busy, onClick = { committing = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun ChangeRow(
+    change: GitChange,
+    checked: Boolean,
+    onCheck: (Boolean) -> Unit,
+    onOpen: () -> Unit,
+    onDiscard: (() -> Unit)?,
+) {
+    val c = OcTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onOpen)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = onCheck)
+        Text(change.path, fontSize = 14.sp, color = c.textBody, maxLines = 1, overflow = TextOverflow.StartEllipsis, modifier = Modifier.weight(1f))
+        Text(
+            change.label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = when (change.label) { "A", "U" -> c.green; "D" -> c.red; else -> c.warning },
+        )
+        if (onDiscard != null) {
+            IconButton(onClick = onDiscard) {
+                Icon(Icons.Outlined.Delete, contentDescription = "Discard ${change.path}", tint = c.textSecondary, modifier = Modifier.size(18.dp))
+            }
+        }
     }
 }
 

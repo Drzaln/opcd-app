@@ -5,8 +5,17 @@ data class GitResult(val output: String, val exitCode: Int) {
 }
 
 /** One line of `git status --porcelain` (v1): two status letters and a path (the new path for renames). */
-data class GitChange(val index: Char, val worktree: Char, val path: String) {
+data class GitChange(
+    val index: Char,
+    val worktree: Char,
+    val path: String,
+    /** The old path for renames (both must be passed to git add/restore/clean). */
+    val originalPath: String? = null,
+) {
     val untracked: Boolean get() = index == '?' && worktree == '?'
+    val staged: Boolean get() = index != ' ' && index != '?'
+    val unstaged: Boolean get() = worktree != ' ' || untracked
+    val paths: List<String> get() = listOfNotNull(originalPath, path).distinct()
     val label: String get() = when {
         untracked -> "U"
         index == 'A' || worktree == 'A' -> "A"
@@ -60,6 +69,25 @@ class GitRunner(
         return run("$GIT add -A && $GIT commit -q -m ${quote(message.trim())}", dir, timeoutMs = 30_000)
     }
 
+    /** Commits only what is already in the index (no implicit add -A). */
+    suspend fun commitStaged(message: String, dir: String?): GitResult {
+        require(isValidCommitMessage(message)) { "Commit message is empty or has invalid characters" }
+        return run("$GIT commit -q -m ${quote(message.trim())}", dir, timeoutMs = 30_000)
+    }
+
+    suspend fun stage(paths: List<String>, dir: String?): GitResult =
+        run("$GIT add -- ${gitPaths(paths)}", dir, timeoutMs = 30_000)
+
+    suspend fun unstage(paths: List<String>, dir: String?): GitResult =
+        run("$GIT restore --staged -- ${gitPaths(paths)} 2>/dev/null || $GIT reset -q HEAD -- ${gitPaths(paths)}", dir, timeoutMs = 30_000)
+
+    suspend fun discardTracked(paths: List<String>, dir: String?): GitResult =
+        run("$GIT restore --worktree -- ${gitPaths(paths)} 2>/dev/null || $GIT checkout -- ${gitPaths(paths)}", dir, timeoutMs = 30_000)
+
+    /** Untracked files are removed with git clean; callers must confirm first. */
+    suspend fun discardUntracked(paths: List<String>, dir: String?): GitResult =
+        run("$GIT clean -f -- ${gitPaths(paths)}", dir, timeoutMs = 30_000)
+
     fun parse(raw: String): GitResult {
         val clean = PtyOneShot.stripAnsi(raw).replace("\r\n", "\n").replace('\r', '\n')
         val lines = clean.split('\n')
@@ -91,15 +119,34 @@ class GitRunner(
 
         fun quote(value: String): String = EditorFiles.shellQuote(value)
 
+        fun isSafePath(path: String): Boolean =
+            path.isNotBlank() && path.none { it == '\u0000' || it == '\n' || it == '\r' }
+
+        fun gitPaths(paths: List<String>): String {
+            require(paths.isNotEmpty()) { "No paths" }
+            for (p in paths) require(isSafePath(p)) { "Unsafe path" }
+            return paths.joinToString(" ") { quote("./" + it.trimStart('/')) }
+        }
+
         fun parseStatus(output: String): List<GitChange> = output.lines().mapNotNull { line ->
             if (line.length < 4 || line[2] != ' ') return@mapNotNull null
-            var path = line.substring(3)
-            val arrow = path.indexOf(" -> ")
-            if (arrow >= 0) path = path.substring(arrow + 4)
-            if (path.length >= 2 && path.startsWith('"') && path.endsWith('"')) {
-                path = path.substring(1, path.length - 1).replace("\\\"", "\"").replace("\\\\", "\\")
+            val raw = line.substring(3)
+            val arrow = raw.indexOf(" -> ")
+            val old = if (arrow >= 0) unquote(raw.substring(0, arrow)) else null
+            val path = unquote(if (arrow >= 0) raw.substring(arrow + 4) else raw)
+            GitChange(line[0], line[1], path.trimEnd('/'), old?.trimEnd('/'))
+        }
+
+    private fun unquote(value: String): String {
+            val trimmed = value.trim()
+            if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+                return trimmed.substring(1, trimmed.length - 1)
+                    .replace("\\\"", "\"")
+                    .replace("\\\\", "\\")
+                    .replace("\\t", "\t")
+                    .replace("\\n", "\n")
             }
-            GitChange(line[0], line[1], path.trimEnd('/'))
+            return trimmed
         }
     }
 }

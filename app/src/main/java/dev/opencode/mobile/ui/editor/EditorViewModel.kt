@@ -583,4 +583,34 @@ class EditorViewModel(
         refreshGit()
         return result
     }
+
+    suspend fun commitStaged(message: String): GitResult {
+        val result = runCatching { git.commitStaged(message, projectDir()) }
+            .getOrElse { GitResult(it.message ?: "Commit failed", -1) }
+        refreshGit()
+        return result
+    }
+
+    suspend fun stage(paths: List<String>): GitResult {
+        val result = runCatching { git.stage(paths, projectDir()) }
+            .getOrElse { GitResult(it.message ?: "Stage failed", -1) }
+        refreshGit()
+        return result
+    }
+
+    suspend fun unstage(paths: List<String>): GitResult {
+        val result = runCatching { git.unstage(paths, projectDir()) }
+            .getOrElse { GitResult(it.message ?: "Unstage failed", -1) }
+        refreshGit()
+        return result
+    }
+
+    suspend fun discard(change: GitChange): GitResult {
+        val result = runCatching {
+            if (change.untracked) git.discardUntracked(change.paths, projectDir())
+            else git.discardTracked(change.paths, projectDir())
+        }.getOrElse { GitResult(it.message ?: "Discard failed", -1) }
+        refreshGit()
+        return result
+    }
 }

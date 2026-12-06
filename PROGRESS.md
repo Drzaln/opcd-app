@@ -1186,6 +1186,24 @@ emulator (`wm size`/`wm density`, reset afterwards).
   the requirement. Helper tests (`search.test.mjs`) cover cross-file matches, case, glob, caps and
   invalid queries; Kotlin `HelperSearchTest` covers parsing/params.
 
+### Per-file git staging (`opencode-android-app-jqy.2`)
+
+- `GitChange` now exposes `staged`/`unstaged`/`untracked`, the rename `originalPath` and every path
+  needed by git (`paths`). `parseStatus` unquotes both sides of `old -> new`; `GitRunner` batches
+  `git add --`, `git restore --staged --` (reset fallback), `git restore --worktree --` (checkout
+  fallback) and `git clean -f --` with one `gitPaths()` argument list per call (single-quoted, never a
+  shell string). Unsafe blank/NUL/newline paths are rejected.
+- Changes panel: separate **Staged** and **Changes** groups, a checkbox per row plus All/None,
+  Stage/Unstage selected batches, and a trash action per unstaged file. Discard opens a confirmation
+  with the file's diff (untracked shows the new file; tracked shows the worktree diff). Destructive
+  actions never run without that confirmation.
+- Commit only commits the index (`git commit`, no add). The commit sheet says how many files are
+  staged and has a **Stage all changes first** checkbox to keep the old `add -A` behavior as an
+  explicit fallback.
+- Verified on the Pad: untracked discard preview + delete, select→Stage→Staged group, select→Unstage,
+  staged-only commit (then `git reset --soft` removed the test commit), and paths with spaces parse
+  correctly. Unit tests cover grouping, renames, quoting and unsafe paths.
+
 ## Verification
 
 Code editor (Nov 2026, opencode **2.2.6** via `make serve`, emulator Pixel API 36 / WebView 149):

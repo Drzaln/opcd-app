@@ -253,6 +253,9 @@ Single `:app` module. No DI framework.
 - Content search goes through `search.content` on the helper (rg → git grep → grep, argument arrays,
   500 matches/200 files, 8 MB/15 s caps) and must send `search.cancel {token}` when the query changes
   or the VM clears. 2.x has no server route; show the helper-required state instead of "No results".
+- Git changes: `GitChange.paths` includes both sides of a rename; always pass that list through
+  `GitRunner.gitPaths()` (quote + unsafe-path check). Commit defaults to the index; `Stage all first`
+  is the explicit add -A fallback. Discard must show the diff first.
 - **Compose `onPreviewKeyEvent` doesn't see keys while an AndroidView (editor/xterm WebView) has
   focus.** The Code layout's Ctrl+B/J/` shortcuts are therefore dispatched from `MainActivity`
   (`codeShortcut` set by `CodeScreen`, honoured by `dispatchKeyEvent`); the editor's CodeMirror keymap
