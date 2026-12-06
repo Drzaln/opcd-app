@@ -1222,6 +1222,17 @@ emulator (`wm size`/`wm density`, reset afterwards).
   available during verification; the receiver and notification actions are compiled into the merged
   manifest and the build/tests pass.
 
+### Search fields + effective agent/model chips
+
+- `ui/common/SearchField.kt` is the single editable field used by Files search/glob, the Sessions filter
+  and the Go-to-file palette. It mirrors the Code header's "Go to file" pill (rounded surface, 40 dp,
+  search glyph, clear action, optional trailing hint), so all search/filter inputs look the same.
+- The chat composer's Agent/Model chips now show the session's **effective** values when the user
+  hasn't overridden them: agent from the last assistant message (`agent`/`mode`, falling back to part
+  metadata) and model resolved through the providers list to its short name. A pick still shows the
+  override; an empty new chat shows "Default". The per-message byline uses the same agent precedence,
+  so the chip and byline agree (`build · DeepSeek V4.1 Flash 1017`).
+
 ## Verification
 
 Code editor (Nov 2026, opencode **2.2.6** via `make serve`, emulator Pixel API 36 / WebView 149):

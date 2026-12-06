@@ -626,12 +626,10 @@ private fun SearchBar(
     showModes: Boolean = true,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        androidx.compose.material3.OutlinedTextField(
+        dev.opencode.mobile.ui.common.SearchField(
             value = query,
             onValueChange = onQueryChange,
-            placeholder = { Text(if (mode == SearchMode.FILES) "Search files" else "Search in files") },
-            singleLine = true,
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            placeholder = if (mode == SearchMode.FILES) "Search files" else "Search in files",
             modifier = Modifier.fillMaxWidth(),
         )
         if (showModes) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -656,13 +654,12 @@ private fun SearchBar(
             }
         }
         if (showModes && mode == SearchMode.CONTENT) {
-            androidx.compose.material3.OutlinedTextField(
+            dev.opencode.mobile.ui.common.SearchField(
                 value = glob,
                 onValueChange = onGlobChange,
-                placeholder = { Text("glob filter (optional, e.g. src/**/*.ts)", style = MaterialTheme.typography.labelSmall) },
-                singleLine = true,
+                placeholder = "glob filter (optional, e.g. src/**/*.ts)",
+                leadingIcon = false,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                textStyle = MaterialTheme.typography.labelSmall,
             )
         }
     }

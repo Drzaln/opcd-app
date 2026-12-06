@@ -223,6 +223,27 @@ fun ChatScreen(
         uri?.let { vm.addAttachment(it.toString()) }
     }
 
+    // What this session is actually using when the user hasn't overridden it: the last assistant
+    // message carries the agent and provider/model that produced it.
+    val lastAssistant = remember(ui.messages) { ui.messages.lastOrNull { it.info.role == "assistant" } }
+    val effectiveAgent = remember(lastAssistant) {
+        lastAssistant?.let { message ->
+            message.parts.firstOrNull { it.agent.isNotBlank() }?.agent
+                ?: message.info.agent
+                ?: message.info.mode
+        }
+    }
+    val effectiveModelOption = remember(lastAssistant, ui.models) {
+        lastAssistant?.let { message ->
+            val info = message.info
+            ui.models.firstOrNull { it.providerId == info.providerID && it.modelId == info.modelID }
+        }
+    }
+    val effectiveModel = remember(lastAssistant, effectiveModelOption) {
+        effectiveModelOption?.shortLabel
+            ?: lastAssistant?.info?.modelID?.ifBlank { lastAssistant?.info?.providerID }
+    }
+
     val contextStatus = remember(ui.messages, ui.models, ui.session) {
         val last = ui.messages.lastOrNull {
             it.info.role == "assistant" && (it.info.tokens?.output ?: 0) > 0
@@ -330,6 +351,9 @@ fun ChatScreen(
                 selectedAgent = ui.selectedAgent,
                 selectedModel = ui.selectedModel,
                 selectedVariant = ui.selectedVariant,
+                effectiveAgent = effectiveAgent,
+                effectiveModel = effectiveModel,
+                effectiveModelOption = effectiveModelOption,
                 onSelectAgent = { vm.selectAgent(it) },
                 onSelectModel = { vm.selectModel(it) },
                 onSelectVariant = { vm.selectVariant(it) },
@@ -430,6 +454,9 @@ private fun InputBar(
     selectedAgent: String?,
     selectedModel: ModelOption?,
     selectedVariant: String?,
+    effectiveAgent: String?,
+    effectiveModel: String?,
+    effectiveModelOption: ModelOption?,
     onSelectAgent: (String?) -> Unit,
     onSelectModel: (ModelOption?) -> Unit,
     onSelectVariant: (String?) -> Unit,
@@ -504,17 +531,21 @@ private fun InputBar(
                     ) {
                         if (agents.isNotEmpty()) SelectionChip(
                             label = "Agent",
+                            fallbackLabel = effectiveAgent ?: "Default",
                             options = agents,
                             optionLabel = { it.name },
                             selected = agents.firstOrNull { it.name == selectedAgent },
+                            effective = agents.firstOrNull { it.name == effectiveAgent },
                             onSelect = { agent -> onSelectAgent(agent?.name) },
                         )
                         if (models.isNotEmpty()) SelectionChip(
                             label = "Model",
+                            fallbackLabel = effectiveModel ?: "Default",
                             options = models,
                             optionLabel = { it.label },
                             selected = selectedModel,
                             selectedLabel = { it.shortLabel },
+                            effective = effectiveModelOption,
                             onSelect = onSelectModel,
                         )
                         val variants = selectedModel?.variants.orEmpty()
@@ -598,14 +629,18 @@ private fun CommandMenu(commands: List<Command>, onPick: (String) -> Unit) {
 @Composable
 private fun <T> SelectionChip(
     label: String,
+    fallbackLabel: String? = null,
     options: List<T>,
     optionLabel: (T) -> String,
     selected: T?,
     onSelect: (T?) -> Unit,
     selectedLabel: (T) -> String = optionLabel,
+    /** The value the session is actually using when [selected] is null (checked in the menu). */
+    effective: T? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val c = OcTheme.colors
+    val checked = selected ?: effective
     Box {
         Row(
             Modifier.clip(RoundedCornerShape(8.dp)).background(c.surfaceVariant).clickable { expanded = true }
@@ -613,7 +648,7 @@ private fun <T> SelectionChip(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                selected?.let(selectedLabel) ?: label,
+                (selected ?: effective)?.let(selectedLabel) ?: fallbackLabel ?: label,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 fontSize = 12.sp,
@@ -625,18 +660,21 @@ private fun <T> SelectionChip(
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
-                text = { Text(label) },
+                text = { Text(if (label == "Agent") "Default agent" else "Default model") },
                 onClick = { onSelect(null); expanded = false },
                 leadingIcon = {
-                    if (selected == null) Icon(Icons.Filled.Check, contentDescription = "selected")
+                    if (checked == null) Icon(Icons.Filled.Check, contentDescription = "selected")
                 },
             )
-            for (option in options) {
+            // Put the checked (effective or explicit) option first so its checkmark is visible
+            // without scrolling through a long model list.
+            val ordered = if (checked != null) listOf(checked) + options.filterNot { it == checked } else options
+            for (option in ordered) {
                 DropdownMenuItem(
                     text = { Text(optionLabel(option), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     onClick = { onSelect(option); expanded = false },
                     leadingIcon = {
-                        if (option == selected) {
+                        if (option == checked) {
                             Icon(Icons.Filled.Check, contentDescription = "selected")
                         }
                     },
@@ -911,7 +949,10 @@ private fun MessageRow(
                 }
             }
             val parts = message.parts
-            val agentName = parts.firstOrNull { it.agent.isNotBlank() }?.agent ?: "opencode"
+            val agentName = message.info.agent?.takeIf { it.isNotBlank() }
+                ?: message.info.mode?.takeIf { it.isNotBlank() }
+                ?: parts.firstOrNull { it.agent.isNotBlank() }?.agent
+                ?: "opencode"
             val modelLabel = resolveModelLabel(message.info, models)
             if (parts.isNotEmpty()) {
                 // A quiet byline: agent · model (the provider prefix is noise here).

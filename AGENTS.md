@@ -220,6 +220,10 @@ Single `:app` module. No DI framework.
   server replays scrollback. `XtermTerminalView` reattaches when its page becomes ready (a rebuilt
   WebView starts empty — otherwise the panel looked blank until the shell printed).
 - `formatTime`, diff line keys, and DTO defaults follow existing patterns — mirror, don't invent.
+- Search/filter inputs use `ui/common/SearchField` (the Code "Go to file" pill look), not an
+  `OutlinedTextField`. Agent/Model chips show the effective value from the last assistant message
+  (`agent`/`mode` + provider/model resolved through the models list) when the session has no explicit
+  override; keep the message byline on the same precedence.
 
 ## Gotchas
 

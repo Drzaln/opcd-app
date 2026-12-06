@@ -448,17 +448,10 @@ fun SessionsScreen(
                     },
                 )
             }
-            OutlinedTextField(
+            dev.opencode.mobile.ui.common.SearchField(
                 value = ui.query,
                 onValueChange = { vm.setQuery(it) },
-                placeholder = { Text("Filter sessions") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (ui.query.isNotEmpty()) {
-                        IconButton(onClick = { vm.setQuery("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear") }
-                    }
-                },
-                singleLine = true,
+                placeholder = "Filter sessions",
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             )
             if (connection.status == dev.opencode.mobile.ConnectionStatus.OFFLINE) {

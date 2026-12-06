@@ -677,13 +677,12 @@ private fun GoToFileDialog(vm: EditorViewModel) {
         title = { Text("Go to file") },
         text = {
             Column {
-                OutlinedTextField(
+                dev.opencode.mobile.ui.common.SearchField(
                     value = query,
                     onValueChange = { query = it },
-                    singleLine = true,
-                    placeholder = { Text("File name") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    placeholder = "File name",
+                    focusRequester = focus,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
                 if (query.isBlank() && recent.isNotEmpty()) SectionLabel("Recent")
