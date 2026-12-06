@@ -1,6 +1,9 @@
 package dev.opencode.mobile.ui.files
 
 import androidx.compose.foundation.layout.size
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.provider.OpenableColumns
 import dev.opencode.mobile.ui.theme.OcTheme
 
 import androidx.compose.foundation.clickable
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +30,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -34,9 +39,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -54,8 +62,13 @@ import dev.opencode.mobile.AppViewModel
 import dev.opencode.mobile.OpenCodeApp
 import dev.opencode.mobile.data.model.FileNode
 import dev.opencode.mobile.data.model.FindMatch
+import dev.opencode.mobile.data.net.FileTransfer
+import dev.opencode.mobile.data.net.FileWriter
+import dev.opencode.mobile.data.net.SaveResult
 import dev.opencode.mobile.data.net.ServerConfig
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -188,6 +201,62 @@ fun FilesScreen(
     )
     val ui by vm.ui.collectAsState()
     val parent = dir.substringBeforeLast('/', "")
+    val scope = rememberCoroutineScope()
+    val writer = remember(server) { FileWriter(server, app.repository.apiFor(server)) }
+    var pendingUploads by remember { mutableStateOf<List<UploadPick>>(emptyList()) }
+    var uploadProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var uploadError by remember { mutableStateOf<String?>(null) }
+    var uploadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val uploadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val picks = withContext(Dispatchers.IO) { uris.mapNotNull { describeUpload(context, it) } }
+            val tooBig = picks.firstOrNull { it.size > FileTransfer.MAX_BYTES }
+            when {
+                tooBig != null -> uploadError = "${tooBig.name} is larger than ${FileTransfer.sizeLabel(FileTransfer.MAX_BYTES)}"
+                picks.isNotEmpty() -> {
+                    uploadError = null
+                    pendingUploads = picks
+                }
+            }
+        }
+    }
+
+    fun startUpload() {
+        val picks = pendingUploads
+        if (picks.isEmpty()) return
+        pendingUploads = emptyList()
+        uploadJob = scope.launch {
+            var failure: String? = null
+            try {
+                for ((index, pick) in picks.withIndex()) {
+                    uploadProgress = (index + 1) to picks.size
+                    val bytes = withContext(Dispatchers.IO) {
+                        runCatching { context.contentResolver.openInputStream(pick.uri)?.use { it.readBytes() } }.getOrNull()
+                    }
+                    if (bytes == null) {
+                        failure = "Couldn't read ${pick.name}"
+                        break
+                    }
+                    if (bytes.size > FileTransfer.MAX_BYTES) {
+                        failure = "${pick.name} is too large"
+                        break
+                    }
+                    val target = FileTransfer.targetPath(dir, pick.name) ?: continue
+                    when (val result = writer.writeBytes(target, bytes, baseHash = null, dir = appVm.currentDirectory.value, force = true)) {
+                        is SaveResult.Saved -> Unit
+                        is SaveResult.Failed -> { failure = "${pick.name}: ${result.reason}"; break }
+                        is SaveResult.Conflict -> { failure = "${pick.name} changed on the Mac"; break }
+                    }
+                }
+            } finally {
+                uploadProgress = null
+                uploadJob = null
+            }
+            if (failure != null) uploadError = failure
+            vm.refresh()
+        }
+    }
 
     LaunchedEffect(dir) {
         vm.refresh()
@@ -230,6 +299,9 @@ fun FilesScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    IconButton(onClick = { uploadLauncher.launch(arrayOf("*/*")) }) {
+                        Icon(Icons.Filled.Upload, contentDescription = "Upload files", tint = OcTheme.colors.textSecondary)
+                    }
                     IconButton(onClick = { vm.refresh() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = OcTheme.colors.textSecondary) }
                 }
             } else TopAppBar(
@@ -252,6 +324,9 @@ fun FilesScreen(
                 },
                 actions = {
                     actions()
+                    IconButton(onClick = { uploadLauncher.launch(arrayOf("*/*")) }) {
+                        Icon(Icons.Filled.Upload, contentDescription = "Upload files")
+                    }
                     IconButton(onClick = { vm.refresh() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh") }
                 },
             )
@@ -266,6 +341,7 @@ fun FilesScreen(
                 showModes = !compact,
             )
             ui.savedAt?.let { dev.opencode.mobile.ui.common.SavedCopyNote(it, onRetry = vm::refresh) }
+            uploadError?.let { dev.opencode.mobile.ui.common.Banner(it, error = true, onDismiss = { uploadError = null }) }
             if (ui.error != null) {
                 dev.opencode.mobile.ui.common.Banner(ui.error!!, error = true, onDismiss = vm::refresh)
             }
@@ -379,6 +455,44 @@ fun FilesScreen(
             }
         }
     }
+    val pending = pendingUploads
+    if (pending.isNotEmpty()) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingUploads = emptyList() },
+            title = { Text(if (pending.size == 1) "Upload this file?" else "Upload ${pending.size} files?") },
+            text = {
+                Column {
+                    Text("To /${dir.ifEmpty { "project root" }}. Files with the same name are overwritten.")
+                    Spacer(Modifier.height(6.dp))
+                    for (pick in pending.take(5)) {
+                        Text(
+                            "${pick.name} · ${if (pick.size > 0) FileTransfer.sizeLabel(pick.size) else "?"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OcTheme.colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (pending.size > 5) Text("…and ${pending.size - 5} more", style = MaterialTheme.typography.labelSmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { startUpload() }) { Text("Upload") } },
+            dismissButton = { TextButton(onClick = { pendingUploads = emptyList() }) { Text("Cancel") } },
+        )
+    }
+    uploadProgress?.let { (done, total) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Uploading") },
+            text = {
+                Column {
+                    Text("$done of $total")
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { uploadJob?.cancel() }) { Text("Cancel") } },
+        )
+    }
 }
 
 @Composable
@@ -412,6 +526,23 @@ private fun SearchBar(
             )
         }
     }
+}
+
+private data class UploadPick(val uri: android.net.Uri, val name: String, val size: Long)
+
+private fun describeUpload(context: android.content.Context, uri: android.net.Uri): UploadPick? {
+    val resolver = context.contentResolver
+    var name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: return null
+    var size = -1L
+    runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = cursor.getString(it) ?: name }
+                cursor.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }?.let { size = cursor.getLong(it) }
+            }
+        }
+    }
+    return UploadPick(uri, name, size)
 }
 
 /** A quiet color per file type, so a long listing scans faster (code blue, data amber, docs grey). */

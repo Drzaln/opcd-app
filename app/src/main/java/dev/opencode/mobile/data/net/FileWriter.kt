@@ -133,13 +133,13 @@ object EditorFiles {
     """.trimIndent()
 
     /** Shell script for the PTY reader (exact bytes, base64 between markers, size-capped). */
-    fun readScript(relative: String): String = """
+    fun readScript(relative: String, maxBytes: Int = MAX_BYTES): String = """
         F=${shellQuote("./$relative")}
         main() {
           if [ ! -e "${'$'}F" ]; then printf '__OC_ERR__missing\n'; return 2; fi
           if [ ! -f "${'$'}F" ]; then printf '__OC_ERR__notfile\n'; return 2; fi
           s=${'$'}(wc -c < "${'$'}F" | tr -d ' ')
-          if [ "${'$'}s" -gt $MAX_BYTES ]; then printf '__OC_ERR__toobig\n'; return 3; fi
+          if [ "${'$'}s" -gt $maxBytes ]; then printf '__OC_ERR__toobig\n'; return 3; fi
           printf '__OC_BEGIN__\n'
           base64 < "${'$'}F" || return 5
           printf '\n__OC_END__\n'
@@ -227,13 +227,28 @@ class FileWriter(
      * no longer hashes to [baseHash]. Success is only reported once the on-disk hash matches ours.
      */
     suspend fun save(path: String, text: String, baseHash: String?, dir: String?, force: Boolean = false): SaveResult {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size > EditorFiles.MAX_BYTES) return SaveResult.Failed(EditorFiles.errorMessage("toobig"))
+        return writeBytes(path, bytes, baseHash, dir, force)
+    }
+
+    /**
+     * Writes arbitrary bytes (upload) atomically. Unlike the editor, transfers allow up to
+     * [FileTransfer.MAX_BYTES]; [baseHash] still guards against a concurrent change unless [force].
+     */
+    suspend fun writeBytes(
+        path: String,
+        bytes: ByteArray,
+        baseHash: String?,
+        dir: String?,
+        force: Boolean = false,
+    ): SaveResult {
         val root = projectRoot(dir) ?: return SaveResult.Failed("Pick a project folder first")
         val relative = when (val check = EditorFiles.resolve(root, path)) {
             is EditorFiles.PathCheck.Ok -> check.relative
             is EditorFiles.PathCheck.Rejected -> return SaveResult.Failed(check.reason)
         }
-        val bytes = text.toByteArray(Charsets.UTF_8)
-        if (bytes.size > EditorFiles.MAX_BYTES) return SaveResult.Failed(EditorFiles.errorMessage("toobig"))
+        if (bytes.size > FileTransfer.MAX_BYTES) return SaveResult.Failed("File is larger than ${FileTransfer.sizeLabel(FileTransfer.MAX_BYTES)}")
         val hash = EditorFiles.sha256(bytes)
         return try {
             if (!forcePty && api.supportsFileWrite()) nativeSave(relative, root, bytes, hash, baseHash.takeUnless { force })
@@ -241,6 +256,31 @@ class FileWriter(
         } catch (e: Exception) {
             SaveResult.Failed(e.message ?: e.javaClass.simpleName)
         }
+    }
+
+    sealed interface BytesResult {
+        data class Ok(val bytes: ByteArray, val hash: String) : BytesResult
+        data class Failed(val reason: String) : BytesResult
+    }
+
+    /** Exact on-disk bytes for download (binary included), capped for memory safety. */
+    suspend fun readBytes(path: String, dir: String?, maxBytes: Long = FileTransfer.MAX_BYTES): BytesResult {
+        val root = projectRoot(dir) ?: return BytesResult.Failed("Pick a project folder first")
+        val relative = when (val check = EditorFiles.resolve(root, path)) {
+            is EditorFiles.PathCheck.Ok -> check.relative
+            is EditorFiles.PathCheck.Rejected -> return BytesResult.Failed(check.reason)
+        }
+        val bytes = try {
+            if (api.protocol() == Protocol.V2) api.fileBytes(relative, root) else ptyRead(relative, root, maxBytes.toInt())
+        } catch (e: retrofit2.HttpException) {
+            return BytesResult.Failed(if (e.code() == 404) "File not found on the Mac" else "Read failed (HTTP ${e.code()})")
+        } catch (e: ReadError) {
+            return BytesResult.Failed(e.message ?: "Read failed")
+        } catch (e: Exception) {
+            return BytesResult.Failed("Read failed: ${e.message ?: e.javaClass.simpleName}")
+        }
+        if (bytes.size > maxBytes) return BytesResult.Failed("File is larger than ${FileTransfer.sizeLabel(maxBytes)}")
+        return BytesResult.Ok(bytes, EditorFiles.sha256(bytes))
     }
 
     private suspend fun nativeSave(relative: String, root: String, bytes: ByteArray, hash: String, expected: String?): SaveResult {
@@ -290,8 +330,8 @@ class FileWriter(
 
     private class ReadError(message: String) : Exception(message)
 
-    internal suspend fun ptyRead(relative: String, root: String): ByteArray {
-        val result = pty.run(EditorFiles.readScript(relative), root, title = "read", timeoutMs = 60_000)
+    internal suspend fun ptyRead(relative: String, root: String, maxBytes: Int = EditorFiles.MAX_BYTES): ByteArray {
+        val result = pty.run(EditorFiles.readScript(relative, maxBytes), root, title = "read", timeoutMs = 60_000)
         val output = PtyOneShot.stripAnsi(result.output)
         Regex("__OC_ERR__(\\w+)").find(output)?.let { throw ReadError(EditorFiles.errorMessage(it.groupValues[1])) }
         if (result.failure != null && output.isEmpty()) throw ReadError(result.failure)

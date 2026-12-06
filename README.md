@@ -22,7 +22,7 @@ Kotlin · Jetpack Compose · Material 3 · dark theme · minSdk 26.
 | Agents/models | Pick agent + model per message, plus the model's reasoning variant (low/high/max, when offered); selection remembered **per session** (last pick becomes the default for new sessions); per-message model name |
 | Commands | `/` picker for opencode slash commands |
 | Context | Header shows `N tokens · N% used · $N spent` (same formula as the TUI) |
-| Files | Folder browser, read-only code viewer (long-press → View read-only), fuzzy file search + content grep |
+| Files | Folder browser, read-only code viewer (long-press → View read-only), fuzzy file search + content grep, **upload files** (multi-pick, overwrite confirm, 16 MB cap) and **Save to Downloads** with exact bytes |
 | Terminal | Full PTY + two renderers: **xterm.js** (scrollback, mouse, reflow, hardware keys) or the native canvas; paste/copy, **font size + pinch zoom**, **saved profiles** (command, args, cwd, env, default). In the Code panel: **PTY tabs**, new shell, kill, and **Ask agent** |
 | Diffs | Session diff, per-message diff (tap `± diff` under a user message), **Ask agent about a file's changes**, and a wide chat review pane |
 | Offline | Room cache: sessions, messages, diffs, folder listings and opened files stay readable when the Mac can't be reached (with "saved N min ago"). Prompts sent while offline wait in an outbox, survive app restarts, and send by themselves when the server answers again |

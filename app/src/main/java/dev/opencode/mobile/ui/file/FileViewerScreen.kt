@@ -1,6 +1,9 @@
 package dev.opencode.mobile.ui.file
 
 import androidx.compose.ui.graphics.luminance
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.Download
 import dev.opencode.mobile.ui.theme.OcTheme
 
 import androidx.compose.foundation.background
@@ -36,7 +39,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -50,7 +56,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.opencode.mobile.AppViewModel
 import dev.opencode.mobile.OpenCodeApp
 import dev.opencode.mobile.data.model.FileContent
+import dev.opencode.mobile.data.net.FileTransfer
+import dev.opencode.mobile.data.net.FileWriter
 import dev.opencode.mobile.data.net.ServerConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import dev.opencode.mobile.ui.common.CodeHighlighter
 import dev.opencode.mobile.ui.common.languageForPath
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -135,6 +146,35 @@ fun FileViewerScreen(
         },
     )
     val ui by vm.ui.collectAsState()
+    val scope = rememberCoroutineScope()
+    val writer = remember(server) { FileWriter(server, app.repository.apiFor(server)) }
+    var downloading by remember { mutableStateOf(false) }
+    var downloadError by remember { mutableStateOf<String?>(null) }
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { target ->
+        if (target == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            downloading = true
+            val result = withContext(Dispatchers.IO) { writer.readBytes(path, appVm.currentDirectory.value) }
+            var savedBytes: Long = 0
+            when (result) {
+                is FileWriter.BytesResult.Ok -> {
+                    val written = withContext(Dispatchers.IO) {
+                        runCatching {
+                            app.contentResolver.openOutputStream(target)?.use { out ->
+                                out.write(result.bytes); out.flush()
+                            } ?: error("Could not open the destination")
+                        }
+                    }
+                    if (written.isSuccess) savedBytes = result.bytes.size.toLong() else downloadError = written.exceptionOrNull()?.message
+                }
+                is FileWriter.BytesResult.Failed -> downloadError = result.reason
+            }
+            downloading = false
+            if (savedBytes > 0) {
+                android.widget.Toast.makeText(context, "Saved ${FileTransfer.sizeLabel(savedBytes)}", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     Scaffold(
         contentWindowInsets = if (embedded) androidx.compose.foundation.layout.WindowInsets(0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
@@ -163,6 +203,15 @@ fun FileViewerScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
                 actions = {
+                    if (!embedded) {
+                        IconButton(onClick = { saveLauncher.launch(path.substringAfterLast('/')) }, enabled = !downloading) {
+                            if (downloading) {
+                                androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Filled.Download, contentDescription = "Save to Downloads")
+                            }
+                        }
+                    }
                     val text = ui.content?.takeIf { it.type != "binary" }?.content
                     if (!text.isNullOrBlank()) {
                         IconButton(onClick = {
@@ -178,6 +227,7 @@ fun FileViewerScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            downloadError?.let { Banner(it, error = true, onDismiss = { downloadError = null }) }
             val content = ui.content
             val error = ui.error
             if (content == null) {

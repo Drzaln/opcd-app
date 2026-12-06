@@ -1152,6 +1152,22 @@ emulator (`wm size`/`wm density`, reset afterwards).
   staleness and FileProvider-path recognition. Verified draw → attach → thumbnail → remove → cache
   file gone on the Pad.
 
+### File upload and download (`opencode-android-app-jqy.4`)
+
+- `FileWriter` now has byte-level `writeBytes`/`readBytes` (same atomic native route or base64 PTY
+  fallback as the editor), capped by `FileTransfer.MAX_BYTES` (16 MB) and still path-checked by
+  `EditorFiles.resolve`. Editor saves keep their 2 MB cap.
+- **Upload:** the Files tree (top bar on phones/full Files screen, compact header in the tablet
+  explorer) opens `OpenMultipleDocuments`; metadata is resolved on IO, oversized files are rejected,
+  and a confirmation lists target folder + sizes with an explicit overwrite warning. Upload runs
+  sequentially with an indeterminate progress dialog and Cancel; confirmed overwrites use `force`.
+  After the batch the listing refreshes.
+- **Download:** `FileViewerScreen` gets a Save-to-Downloads action using `CreateDocument`; bytes come
+  from the same `readBytes` path (binary included) and are written to the SAF stream. Verify with the
+  shown hash; the editor and download share the exact on-disk bytes.
+- Verified on the Pad: 18 B upload landed verbatim in the project; `AGENTS.md` downloaded with a
+  matching SHA-256. Unit tests for target-path sanitising/size labels.
+
 ## Verification
 
 Code editor (Nov 2026, opencode **2.2.6** via `make serve`, emulator Pixel API 36 / WebView 149):

@@ -247,6 +247,9 @@ Single `:app` module. No DI framework.
 - Sketch attachments are PNGs in `cacheDir/sketch` exposed by the existing `FileProvider` (add paths to
   `file_paths.xml`). Delete the cache copy when the attachment leaves the composer; sweep >24 h files
   on open. Canvas state is not saveable across rotation (documented).
+- File transfers use `FileWriter.writeBytes`/`readBytes` (16 MB `FileTransfer` cap, path-checked) and
+  are separate from the editor's 2 MB text save. Uploads confirm the overwrite before using `force`;
+  downloads use SAF `CreateDocument` and are byte-exact.
 - **Compose `onPreviewKeyEvent` doesn't see keys while an AndroidView (editor/xterm WebView) has
   focus.** The Code layout's Ctrl+B/J/` shortcuts are therefore dispatched from `MainActivity`
   (`codeShortcut` set by `CodeScreen`, honoured by `dispatchKeyEvent`); the editor's CodeMirror keymap
