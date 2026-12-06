@@ -32,9 +32,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -42,7 +46,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -52,10 +58,13 @@ import dev.opencode.mobile.OpenCodeApp
 import dev.opencode.mobile.data.model.FileDiff
 import dev.opencode.mobile.data.net.ServerConfig
 import dev.opencode.mobile.ui.common.DiffKind
+import dev.opencode.mobile.ui.common.DiffLine
 import dev.opencode.mobile.ui.common.DiffLines
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.contentOrNull
 
 private const val MAX_SAVED = 1_500_000
@@ -85,12 +94,32 @@ class DiffViewModel(
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
     private var refreshJob: kotlinx.coroutines.Job? = null
+    private var eventsJob: kotlinx.coroutines.Job? = null
 
     init {
         refresh()
-        // A review pane left open beside the chat follows the session: every new file change event
-        // refetches (debounced), so the diff is never a stale snapshot.
-        viewModelScope.launch {
+        startEvents()
+    }
+
+    /**
+     * Follows `session.diff` only while the screen is visible. The diff sits in a long-lived
+     * ViewModel (review pane), so without this it kept an SSE subscriber alive in the background.
+     */
+    fun setActive(active: Boolean) {
+        if (active) {
+            if (eventsJob == null) {
+                startEvents()
+                refresh()
+            }
+        } else {
+            eventsJob?.cancel()
+            eventsJob = null
+        }
+    }
+
+    private fun startEvents() {
+        if (eventsJob != null) return
+        eventsJob = viewModelScope.launch {
             app.repository.events(server, projectDir()).collect { event ->
                 if (event.type != "session.diff") return@collect
                 val id = ((event.data as? kotlinx.serialization.json.JsonObject)
@@ -157,6 +186,12 @@ fun DiffScreen(
         },
     )
     val ui by vm.ui.collectAsState()
+
+    // Follow session.diff only while on screen; stop the subscription when the tab/app is hidden.
+    LaunchedEffect(vm) { vm.setActive(true) }
+    DisposableEffect(vm) { onDispose { vm.setActive(false) } }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.setActive(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.setActive(false) }
 
     if (embedded) {
         DiffBody(vm = vm, ui = ui, embedded = true, onOpenFile = onOpenFile, onAskAgent = onAskAgent, modifier = Modifier.fillMaxSize(), messageId = messageId)
@@ -228,44 +263,89 @@ private fun DiffBody(
                 )
             }
         }
-        val computed = remember(ui.diffs) {
-            ui.diffs.map { diff ->
-                diff to if (diff.patch.isNotBlank()) DiffLines.parsePatch(diff.patch) else DiffLines.compute(diff.before, diff.after)
-            }
-        }
+        val scope = rememberCoroutineScope()
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
-            for ((diff, lines) in computed) {
+            for (diff in ui.diffs) {
                 stickyHeader(key = "header_${diff.file}") {
-                    val firstChange = lines.firstOrNull { it.kind != DiffKind.CONTEXT }?.let { it.newNo ?: it.oldNo }
+                    val firstChange = remember(diff.patch) { firstHunkNewLine(diff.patch) }
                     DiffHeader(
                         diff,
                         onOpen = onOpenFile?.let { open -> { open(diff.file, firstChange) } },
                         onAsk = onAskAgent?.let { ask ->
                             {
-                                val body = if (diff.patch.isNotBlank()) diff.patch else lines.joinToString("\n") { line ->
-                                    when (line.kind) {
-                                        DiffKind.ADD -> "+${line.text}"
-                                        DiffKind.DEL -> "-${line.text}"
-                                        DiffKind.CONTEXT -> " ${line.text}"
+                                if (diff.patch.isNotBlank()) {
+                                    ask(dev.opencode.mobile.ui.common.AgentPrompt.diff(diff.file, diff.patch))
+                                } else {
+                                    scope.launch {
+                                        val body = withContext(Dispatchers.Default) {
+                                            DiffLines.compute(diff.before, diff.after).joinToString("\n") { line ->
+                                                when (line.kind) {
+                                                    DiffKind.ADD -> "+${line.text}"
+                                                    DiffKind.DEL -> "-${line.text}"
+                                                    DiffKind.CONTEXT -> " ${line.text}"
+                                                }
+                                            }
+                                        }
+                                        ask(dev.opencode.mobile.ui.common.AgentPrompt.diff(diff.file, body))
                                     }
                                 }
-                                ask(dev.opencode.mobile.ui.common.AgentPrompt.diff(diff.file, body))
                             }
                         },
                     )
                 }
-                items(lines, key = { "${diff.file}_${it.hashCode()}" }) { line ->
-                    Box(
-                        if (onOpenFile != null && line.kind != DiffKind.DEL) Modifier.clickable { onOpenFile(diff.file, line.newNo) } else Modifier,
-                    ) { DiffRow(line.kind, line.oldNo, line.newNo, line.text) }
+                // One lazy item per file: only files scrolled into view compute their line diff,
+                // off the main thread. Previously every file was diffed eagerly during composition.
+                item(key = "lines_${diff.file}", contentType = "diff-lines") {
+                    FileDiffLines(diff = diff, onOpenFile = onOpenFile)
                 }
             }
         }
     }
+}
+
+private const val MAX_RENDERED_DIFF_LINES = 3000
+
+@Composable
+private fun FileDiffLines(diff: FileDiff, onOpenFile: ((String, Int?) -> Unit)?) {
+    val lines by produceState<List<DiffLine>?>(initialValue = null, diff.patch, diff.before, diff.after) {
+        value = withContext(Dispatchers.Default) {
+            if (diff.patch.isNotBlank()) DiffLines.parsePatch(diff.patch)
+            else DiffLines.compute(diff.before, diff.after)
+        }
+    }
+    val rows = lines
+    if (rows == null) {
+        Box(Modifier.fillMaxWidth().padding(14.dp), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        }
+        return
+    }
+    Column(Modifier.fillMaxWidth()) {
+        val shown = if (rows.size > MAX_RENDERED_DIFF_LINES) rows.subList(0, MAX_RENDERED_DIFF_LINES) else rows
+        for (line in shown) {
+            Box(
+                if (onOpenFile != null && line.kind != DiffKind.DEL) Modifier.clickable { onOpenFile(diff.file, line.newNo) } else Modifier,
+            ) { DiffRow(line.kind, line.oldNo, line.newNo, line.text) }
+        }
+        if (rows.size > shown.size) {
+            Text(
+                "… ${rows.size - shown.size} more lines — open the file to see them",
+                fontSize = 12.sp,
+                color = OcTheme.colors.textSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+private fun firstHunkNewLine(patch: String): Int? {
+    if (patch.isBlank()) return null
+    val match = Regex("^@@ -\\d+(?:,\\d+)? \\+(\\d+)", RegexOption.MULTILINE).find(patch) ?: return null
+    return match.groupValues.getOrNull(1)?.toIntOrNull()
 }
 
 @Composable

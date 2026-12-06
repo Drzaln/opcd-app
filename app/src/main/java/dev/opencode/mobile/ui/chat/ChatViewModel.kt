@@ -35,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -72,7 +73,6 @@ class ChatViewModel(
     private val server: ServerConfig,
     private val sessionId: String,
     private val projectDir: () -> String?,
-    private val isForeground: () -> Boolean = { true },
     /** The app's connection check says the server is unreachable right now. */
     private val isOffline: () -> Boolean = { false },
 ) : ViewModel() {
@@ -100,6 +100,14 @@ class ChatViewModel(
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui
+
+    /** Pauses the SSE subscription and polling while the app is in the background. */
+    private val _foreground = MutableStateFlow(true)
+    @Volatile private var subscribedOnce = false
+
+    fun setForeground(value: Boolean) {
+        if (_foreground.value != value) _foreground.value = value
+    }
 
     private val _input = MutableStateFlow("")
     val input: StateFlow<String> = _input
@@ -456,11 +464,14 @@ class ChatViewModel(
 
     private fun startEvents(app: OpenCodeApp) {
         viewModelScope.launch {
-            // Resubscribe when the project folder changes: the SSE stream is scoped by directory,
-            // so capturing it once (possibly before it loads) would silently miss every event.
-            app.serverStore.currentDirectory
+            // Resubscribe when the project folder changes (the SSE stream is scoped by directory),
+            // and only while foregrounded: in the background the notification watcher owns the
+            // stream. Returning refreshes once to pick up anything missed.
+            combine(app.serverStore.currentDirectory.distinctUntilChanged(), _foreground) { dir, foreground -> dir to foreground }
                 .distinctUntilChanged()
-                .collectLatest { dir ->
+                .collectLatest { (dir, foreground) ->
+                    if (!foreground) return@collectLatest
+                    if (subscribedOnce) refreshAll() else subscribedOnce = true
                     app.repository.events(server, dir).collect { event ->
                         // Heartbeats alone must not suppress polling — only chat-relevant traffic proves
                         // this stream is actually delivering for our instance.
@@ -591,12 +602,15 @@ class ChatViewModel(
     private fun startPolling() {
         viewModelScope.launch {
             while (true) {
-                val interval = when {
-                    _ui.value.busy -> 3000L
-                    isForeground() -> 15_000L
-                    else -> 60_000L
+                // Background: no polling at all. Wait (without a timer) until the app is back; the
+                // SSE subscription restart (startEvents) does the one reconciling fetch.
+                if (!_foreground.value) {
+                    _foreground.first { it }
+                    continue
                 }
+                val interval = if (_ui.value.busy) 3000L else 15_000L
                 delay(interval)
+                if (!_foreground.value) continue
                 // The SSE stream (including server.heartbeat) already keeps us live — skip the
                 // network round-trip while it is healthy. Resume polling after a heartbeat gap.
                 if (sseLive()) continue

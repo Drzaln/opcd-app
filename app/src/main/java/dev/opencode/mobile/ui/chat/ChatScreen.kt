@@ -181,13 +181,13 @@ fun ChatScreen(
                     actualServer,
                     sessionId,
                     projectDir = { appVm.currentDirectory.value },
-                    isForeground = { foreground },
                     isOffline = { appVm.connection.value.status == dev.opencode.mobile.ConnectionStatus.OFFLINE },
                 )
             }
         },
     )
     val ui by vm.ui.collectAsState()
+    LaunchedEffect(foreground) { vm.setForeground(foreground) }
     val input by vm.input.collectAsState()
     val attachments by vm.attachments.collectAsState()
     val queuedPrompts by vm.outbox.collectAsState()

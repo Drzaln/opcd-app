@@ -38,7 +38,7 @@ class Cell {
  * A compact ANSI/xterm screen emulator: grid + cursor + scrollback + alternate screen.
  * Supports the SGR/CSI subset used by shells, editors and pagers. Mutate on one thread.
  */
-class TerminalEmulator(cols: Int = 80, rows: Int = 24, private val scrollbackLimit: Int = 2000) {
+class TerminalEmulator(cols: Int = 80, rows: Int = 24, private val scrollbackLimit: Int = 1000) {
 
     var cols = cols.coerceAtLeast(2)
         private set

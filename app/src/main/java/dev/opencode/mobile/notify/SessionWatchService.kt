@@ -87,16 +87,14 @@ class SessionWatchService : Service() {
                                 updateWidget(api, sessionId, "busy")
                             }
                             "idle" -> if (busySessions.remove(sessionId)) {
-                                notifyDone(api, sessionId)
-                                updateWidget(api, sessionId, "idle")
+                                finishTurn(api, sessionId)
                             }
                         }
                     }
                 }
                 "session.idle" -> {
                     if (sessionId != null && busySessions.remove(sessionId)) {
-                        notifyDone(api, sessionId)
-                        updateWidget(api, sessionId, "idle")
+                        finishTurn(api, sessionId)
                     }
                 }
                 "permission.updated" -> {
@@ -132,10 +130,12 @@ class SessionWatchService : Service() {
         }
     }
 
-    private fun notifyDone(api: dev.opencode.mobile.data.net.OpenCodeApi, sessionId: String) {
+    /** One session fetch feeds both the notification and the widget (was two HTTP calls). */
+    private fun finishTurn(api: dev.opencode.mobile.data.net.OpenCodeApi, sessionId: String) {
         scope.launch {
             val title = runCatching { api.session(sessionId) }.getOrNull()?.title.orEmpty().ifEmpty { "Session" }
             Notifications.post(this@SessionWatchService, notifyId++, "opencode finished", title)
+            StatusWidget.update(this@SessionWatchService, title, "idle", "Turn finished")
         }
     }
 

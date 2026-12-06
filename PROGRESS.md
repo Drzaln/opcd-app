@@ -1072,6 +1072,32 @@ emulator (`wm size`/`wm density`, reset afterwards).
   Not checked: 7" tablet portrait, a hardware keyboard on the Pad (adb `input keycombination` was
   used), and the helper's logcat **Ask** while no device is connected.
 
+### Resource usage: power, RAM, storage
+
+- **Foreground gating.** `MainActivity` reports `ON_START`/`ON_STOP` to `AppViewModel.setForeground`
+  (ignoring configuration changes). While backgrounded:
+  - `AppViewModel.watchPrompts` unsubscribes from the event stream (the app-wide permission/question
+    collector previously held the SSE open forever), and `refreshConnection` drops from 30 s to 5 min.
+  - `ChatViewModel` unsubscribes from SSE and parks its polling loop on `foreground.first { it }`
+    (no timer wakeups); it does one reconciling refresh on return.
+  - `DiffViewModel` stops following `session.diff`; `DiffScreen` restarts it on `ON_START`/composition.
+  - With notifications **off**, all app connections close when the app backgrounds (verified: zero
+    tablet→Mac sockets on :4096). With notifications **on**, `SessionWatchService` is the only
+    subscriber and the shared stream stays up for notifications — same one connection.
+- **Diff memory/CPU.** `DiffBody` no longer diffs every file during composition. One lazy `item` per
+  file computes lines in `produceState` on `Dispatchers.Default` only when scrolled into view; sticky
+  headers are kept, and a file renders at most 3,000 rows before pointing at the editor. A 22-file
+  session used to build every `DiffLine` list up front.
+- **Terminal.** Scrollback is 1,000 lines (same as xterm's default, was 2,000) and the xterm raw
+  buffer is 1,024 chunks (was 8,192), bounding the worst-case Kotlin heap when the panel is hidden or
+  the renderer is slow.
+- **Storage.** `CacheStore` keeps the 30-day prune and adds a 24 MB payload cap, deleting oldest rows
+  in batches every ~100 writes; the outbox key is never pruned. `Updater` deletes a downloaded update
+  APK on the next process start (it was ~25 MB left in cache after installing).
+- **Widget/misc.** `StatusWidget.update` skips the `AppWidgetManager` IPC when title/status/snippet
+  are unchanged (it is called on every chat refresh); `SessionWatchService` fetches the session title
+  once per finished turn instead of twice (notification + widget).
+
 ## Verification
 
 Code editor (Nov 2026, opencode **2.2.6** via `make serve`, emulator Pixel API 36 / WebView 149):

@@ -223,6 +223,17 @@ Single `:app` module. No DI framework.
 
 ## Gotchas
 
+- **Background must not do live work unless notifications need it.** `MainActivity` forwards
+  `ON_START`/`ON_STOP` to `AppViewModel.setForeground`; `watchPrompts`, `ChatViewModel` (SSE +
+  polling) and `DiffViewModel` (session.diff) gate on it. The shared SSE stream then closes when the
+  last subscriber leaves (or stays as the notification watcher's single stream). Any new screen that
+  collects `/event` or polls must add the same gate, or it will keep the radio/CPU awake in the
+  background. The connection watch slows to 5 min there; foreground return does an immediate check.
+- Don't compute diff lines eagerly in composition: `DiffBody` renders one lazy item per file and
+  computes its lines in `produceState` off the main thread, capped at 3,000 rows. Keep sticky
+  headers by keeping the header + one line-block item per file.
+- `CacheStore` has a 24 MB payload cap (oldest-first) on top of the 30-day prune; the outbox key is
+  exempt. `Updater` clears `cacheDir/update` on process start (stale APK downloads).
 - **Compose `onPreviewKeyEvent` doesn't see keys while an AndroidView (editor/xterm WebView) has
   focus.** The Code layout's Ctrl+B/J/` shortcuts are therefore dispatched from `MainActivity`
   (`codeShortcut` set by `CodeScreen`, honoured by `dispatchKeyEvent`); the editor's CodeMirror keymap

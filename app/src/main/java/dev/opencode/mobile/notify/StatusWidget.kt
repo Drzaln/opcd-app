@@ -48,8 +48,15 @@ object StatusWidget {
     }
 
     fun update(context: Context, title: String, status: String, snippet: String) {
-        prefs(context).edit()
-            .putString(KEY_TITLE, title.ifBlank { "opencode" })
+        val normalizedTitle = title.ifBlank { "opencode" }
+        val prefs = prefs(context)
+        // Called on every refresh while a turn streams; skip the widget IPC when nothing changed.
+        if (prefs.getString(KEY_TITLE, null) == normalizedTitle &&
+            prefs.getString(KEY_STATUS, null) == status &&
+            prefs.getString(KEY_SNIPPET, null) == snippet
+        ) return
+        prefs.edit()
+            .putString(KEY_TITLE, normalizedTitle)
             .putString(KEY_STATUS, status)
             .putString(KEY_SNIPPET, snippet)
             .apply()

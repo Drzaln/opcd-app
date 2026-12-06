@@ -140,7 +140,12 @@ class MainActivity : ComponentActivity() {
                 // App-wide blocking prompts (permission + question sheets) so they are never missed.
                 val prompts by appVm.prompts.collectAsState()
                 LaunchedEffect(active?.id, appVm) { appVm.refreshPrompts() }
-                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { appVm.refreshPrompts() }
+                    LifecycleEventEffect(Lifecycle.Event.ON_START) { appVm.setForeground(true) }
+                    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+                        // Rotation recreates the activity; only a real background counts.
+                        if (!isChangingConfigurations) appVm.setForeground(false)
+                    }
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { appVm.refreshPrompts() }
                 prompts.permissions.firstOrNull()?.let { permission ->
                     PermissionSheet(
                         request = permission,

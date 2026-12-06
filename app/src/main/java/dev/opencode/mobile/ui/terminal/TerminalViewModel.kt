@@ -48,7 +48,7 @@ class TerminalViewModel(
     // The channel buffers while the WebView is still loading, so no data is lost on attach and the
     // consumer just drains backlog + live stream in order. Bounded: if it overflows we flag it and
     // the renderer re-attaches for a clean full replay.
-    private val rawChannel = Channel<String>(capacity = 8192, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val rawChannel = Channel<String>(capacity = 1024, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val rawOutput: ReceiveChannel<String> get() = rawChannel
 
     // Bumped on every attach: the raw renderer uses it to clear its own buffer before a replay lands

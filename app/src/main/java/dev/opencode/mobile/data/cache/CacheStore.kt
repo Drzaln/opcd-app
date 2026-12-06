@@ -32,6 +32,16 @@ interface CacheDao {
     /** Drops entries not refreshed since [before] (keeps the offline copy from growing forever). */
     @Query("DELETE FROM cache WHERE updatedAt < :before AND key != 'outbox'")
     suspend fun prune(before: Long)
+
+    /** Approximate on-disk payload size; used to keep the cache under a hard cap. */
+    @Query("SELECT COALESCE(SUM(LENGTH(CAST(json AS BLOB))), 0) FROM cache")
+    suspend fun sizeBytes(): Long
+
+    @Query(
+        "DELETE FROM cache WHERE key != 'outbox' AND key IN " +
+            "(SELECT key FROM cache WHERE key != 'outbox' ORDER BY updatedAt ASC LIMIT :limit)",
+    )
+    suspend fun deleteOldest(limit: Int)
 }
 
 @Database(entities = [CacheEntry::class], version = 1, exportSchema = false)
@@ -52,10 +62,28 @@ class CacheStore(context: Context) {
     suspend fun getEntry(key: String): CacheEntry? = runCatching { dao.get(key) }.getOrNull()
 
     private val pruned = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val writes = java.util.concurrent.atomic.AtomicInteger(0)
 
     suspend fun put(key: String, json: String) {
         runCatching { dao.put(CacheEntry(key, json, System.currentTimeMillis())) }
         if (pruned.compareAndSet(false, true)) runCatching { dao.prune(System.currentTimeMillis() - 30L * 24 * 3600 * 1000) }
+        // The age prune alone lets a busy month pile up: diff/message snapshots can be MBs each.
+        // Check the payload size occasionally (not on every stream-driven message refresh).
+        if (writes.incrementAndGet() % 100 == 1) runCatching { trimToSize() }
+    }
+
+    private suspend fun trimToSize() {
+        var bytes = dao.sizeBytes()
+        var rounds = 0
+        while (bytes > MAX_BYTES && rounds++ < 64) {
+            dao.deleteOldest(16)
+            bytes = dao.sizeBytes()
+        }
+    }
+
+    private companion object {
+        /** Hard cap for the offline copy; oldest entries go first. */
+        const val MAX_BYTES = 24L * 1024 * 1024
     }
 
     suspend fun clear() {

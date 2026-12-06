@@ -34,6 +34,12 @@ class Updater(private val context: Context) {
         .followRedirects(true)
         .build()
 
+    init {
+        // A downloaded APK only matters until the install succeeds. Once we are running (a new
+        // process after an update), the cached copy is dead weight (~25 MB).
+        runCatching { File(context.cacheDir, "update").listFiles()?.forEach { it.deleteRecursively() } }
+    }
+
     val currentVersion: String
         get() = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName

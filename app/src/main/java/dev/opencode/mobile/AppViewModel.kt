@@ -46,6 +46,17 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
     private val _currentDirectory = MutableStateFlow<String?>(null)
     val currentDirectory: StateFlow<String?> = _currentDirectory
 
+    /** True while any app activity is started (foreground). Background work is left to the watcher. */
+    private val _foreground = MutableStateFlow(true)
+    val foreground: StateFlow<Boolean> = _foreground
+
+    fun setForeground(value: Boolean) {
+        if (_foreground.value == value) return
+        _foreground.value = value
+        // Don't wait up to the background interval to refresh the chip when coming back.
+        if (value) refreshConnection()
+    }
+
     private val _connection = MutableStateFlow(ConnectionState())
     val connection: StateFlow<ConnectionState> = _connection
 
@@ -192,18 +203,23 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
             combine(store.activeId, store.servers, store.currentDirectory) { id, list, dir ->
                 Triple(list.firstOrNull { it.id == id }, id, dir)
             }
+                .combine(_foreground) { triple, foreground -> triple to foreground }
                 .distinctUntilChanged()
-                .collectLatest { (server, _, dir) ->
+                .collectLatest { (triple, foreground) ->
+                    val (server, _, dir) = triple
                     if (server == null) {
                         _prompts.value = Prompts()
                         return@collectLatest
                     }
+                    // In the background the notification watcher (when enabled) owns the event
+                    // stream; keeping this subscription would hold the SSE connection open and wake
+                    // the app for prompts the UI can't show. Refresh on return instead.
+                    if (!foreground) return@collectLatest
                     // Re-fetch on every (re)subscribe so prompts raised while disconnected show up.
                     refreshPrompts(server, dir)
                     app.repository.events(server, dir).collect { event -> applyPromptEvent(event) }
+                }
         }
-        watchPrompts()
-    }
     }
 
     fun refreshPrompts() {
@@ -359,8 +375,14 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
                 _connection.value = ConnectionState(status = ConnectionStatus.CHECKING)
                 while (true) {
                     refreshConnection(server)
-                    // Re-check sooner while offline, so coming back (and the outbox) is noticed quickly.
-                    kotlinx.coroutines.delay(if (_connection.value.status == ConnectionStatus.OFFLINE) 15_000 else 30_000)
+                    // Foreground: keep the chip live. Background: cheap heartbeat only — the
+                    // notification watcher (if enabled) is what has to stay responsive there.
+                    val interval = when {
+                        !_foreground.value -> 5 * 60_000L
+                        _connection.value.status == ConnectionStatus.OFFLINE -> 15_000L
+                        else -> 30_000L
+                    }
+                    kotlinx.coroutines.delay(interval)
                 }
             }
         }
