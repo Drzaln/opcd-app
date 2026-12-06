@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.InsertDriveFile
 import dev.opencode.mobile.ui.common.Banner
@@ -28,6 +30,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -63,6 +68,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.opencode.mobile.ui.common.CodeHighlighter
+import dev.opencode.mobile.ui.common.MarkdownText
 import dev.opencode.mobile.ui.common.languageForPath
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -150,6 +156,8 @@ fun FileViewerScreen(
     val writer = remember(server) { FileWriter(server, app.repository.apiFor(server)) }
     var downloading by remember { mutableStateOf(false) }
     var downloadError by remember { mutableStateOf<String?>(null) }
+    val isMarkdown = remember(path) { languageForPath(path) == "markdown" }
+    var preview by rememberSaveable(path) { mutableStateOf(false) }
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { target ->
         if (target == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -265,82 +273,114 @@ fun FileViewerScreen(
                         Spacer(Modifier.width(10.dp))
                         Text(if (lineCount == 1) "1 line" else "$lineCount lines", color = OcTheme.colors.textSecondary, fontSize = 12.sp)
                         Spacer(Modifier.weight(1f))
+                        if (isMarkdown) {
+                            IconButton(onClick = { preview = !preview }) {
+                                Icon(
+                                    if (preview) Icons.Outlined.Code else Icons.Outlined.Visibility,
+                                    contentDescription = if (preview) "Show source" else "Show preview",
+                                    tint = if (preview) OcTheme.colors.accent else OcTheme.colors.textSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                         Text("Read only", color = OcTheme.colors.textSecondary, fontSize = 12.sp)
                     }
                     androidx.compose.material3.HorizontalDivider(color = OcTheme.colors.border)
-                    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-                    LaunchedEffect(code, line, lineCount) {
-                        val target = (line ?: return@LaunchedEffect) - 1
-                        if (target in 0 until lineCount) listState.scrollToItem(target)
-                    }
-                    // One horizontal scroll for the whole code area: share a single ScrollState via a
-                    // fixed content width (per-line scroll states would fight each other).
-                    val gutter = 52.dp
-                    val density = androidx.compose.ui.platform.LocalDensity.current
-                    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-                    val monoStyle = androidx.compose.ui.text.TextStyle(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                    )
-                    val charWidthPx = remember(measurer) {
-                        measurer.measure(androidx.compose.ui.text.AnnotatedString("M"), monoStyle, softWrap = false)
-                            .size.width.toFloat()
-                    }
-                    val maxChars = remember(lines) { lines.maxOfOrNull { it.length } ?: 1 }
-                    val contentWidth = with(density) { (charWidthPx * maxChars).toDp() } + gutter + 24.dp
-                    val hScroll = rememberScrollState()
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(OcTheme.colors.bg)
-                            .horizontalScroll(hScroll),
-                    ) {
-                        androidx.compose.foundation.lazy.LazyColumn(
-                            state = listState,
-                            modifier = Modifier.width(contentWidth).fillMaxHeight(),
+                    if (isMarkdown && preview) {
+                        MarkdownPreview(code)
+                    } else {
+                        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                        LaunchedEffect(code, line, lineCount) {
+                            val target = (line ?: return@LaunchedEffect) - 1
+                            if (target in 0 until lineCount) listState.scrollToItem(target)
+                        }
+                        // One horizontal scroll for the whole code area: share a single ScrollState via a
+                        // fixed content width (per-line scroll states would fight each other).
+                        val gutter = 52.dp
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                        val monoStyle = androidx.compose.ui.text.TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                        )
+                        val charWidthPx = remember(measurer) {
+                            measurer.measure(androidx.compose.ui.text.AnnotatedString("M"), monoStyle, softWrap = false)
+                                .size.width.toFloat()
+                        }
+                        val maxChars = remember(lines) { lines.maxOfOrNull { it.length } ?: 1 }
+                        val contentWidth = with(density) { (charWidthPx * maxChars).toDp() } + gutter + 24.dp
+                        val hScroll = rememberScrollState()
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(OcTheme.colors.bg)
+                                .horizontalScroll(hScroll),
                         ) {
-                            items(
-                                count = lineCount,
-                                key = { it },
-                            ) { index ->
-                                val isTarget = line != null && index == line - 1
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            if (isTarget) OcTheme.colors.accent.copy(alpha = 0.16f)
-                                            else androidx.compose.ui.graphics.Color.Transparent,
+                            androidx.compose.foundation.lazy.LazyColumn(
+                                state = listState,
+                                modifier = Modifier.width(contentWidth).fillMaxHeight(),
+                            ) {
+                                items(
+                                    count = lineCount,
+                                    key = { it },
+                                ) { index ->
+                                    val isTarget = line != null && index == line - 1
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                if (isTarget) OcTheme.colors.accent.copy(alpha = 0.16f)
+                                                else androidx.compose.ui.graphics.Color.Transparent,
+                                            )
+                                            .padding(vertical = 1.dp),
+                                    ) {
+                                        Text(
+                                            "${index + 1}",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp,
+                                            lineHeight = 19.sp,
+                                            color = OcTheme.colors.textSecondary,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                            modifier = Modifier.width(gutter).padding(end = 10.dp),
                                         )
-                                        .padding(vertical = 1.dp),
-                                ) {
-                                    Text(
-                                        "${index + 1}",
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 12.sp,
-                                        lineHeight = 19.sp,
-                                        color = OcTheme.colors.textSecondary,
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                                        modifier = Modifier.width(gutter).padding(end = 10.dp),
-                                    )
-                                    val highlighted = remember(language, lines[index], light) {
-                                        CodeHighlighter.highlight(lines[index], language, light)
+                                        val highlighted = remember(language, lines[index], light) {
+                                            CodeHighlighter.highlight(lines[index], language, light)
+                                        }
+                                        Text(
+                                            text = highlighted,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 13.sp,
+                                            lineHeight = 19.sp,
+                                            color = OcTheme.colors.textBody,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(end = 16.dp),
+                                        )
                                     }
-                                    Text(
-                                        text = highlighted,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 13.sp,
-                                        lineHeight = 19.sp,
-                                        color = OcTheme.colors.textBody,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(end = 16.dp),
-                                    )
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownPreview(markdown: String) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(OcTheme.colors.bg)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        SelectionContainer(Modifier.align(androidx.compose.ui.Alignment.TopCenter).widthIn(max = 760.dp)) {
+            MarkdownText(
+                markdown = markdown,
+                bodySize = 15.sp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            )
         }
     }
 }

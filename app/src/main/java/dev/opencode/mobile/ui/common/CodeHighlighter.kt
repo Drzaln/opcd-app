@@ -147,7 +147,7 @@ fun languageForPath(path: String): String? {
         "yml", "yaml" -> "yaml"
         "html", "htm", "xml", "svg", "vue" -> "markup"
         "css" -> "css"
-        "md", "markdown" -> "markdown"
+        "md", "markdown", "mdx" -> "markdown"
         "gradle", "gradle.kts" -> "kotlin"
         "groovy" -> "groovy"
         else -> null

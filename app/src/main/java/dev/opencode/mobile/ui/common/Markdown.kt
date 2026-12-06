@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -35,10 +36,15 @@ private sealed class Block {
     data class Paragraph(val lines: List<String>) : Block()
     data class Table(val header: List<String>, val rows: List<List<String>>) : Block()
     data class ListRow(val level: Int, val marker: String, val text: String) : Block()
+    data class Heading(val level: Int, val text: String) : Block()
+    data class Quote(val lines: List<String>) : Block()
+    data object Rule : Block()
 }
 
 private val listRegex = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)$")
 private val tableSeparatorRegex = Regex("^\\s*\\|?[\\s:|-]+\\|?\\s*$")
+private val headingRegex = Regex("^(#{1,6})\\s+(.*\\S)\\s*$")
+private val ruleRegex = Regex("^(-{3,}|\\*{3,}|_{3,})$")
 
 private fun splitTableRow(line: String): List<String> =
     line.trim().trim('|').split('|').map { it.trim() }
@@ -79,6 +85,29 @@ private fun parseBlocks(markdown: String): List<Block> {
             inFence = true
             fenceLang = trimmed.removePrefix("```").trim().ifEmpty { null }
             index++
+            continue
+        }
+        val heading = headingRegex.find(line.trim())
+        if (heading != null) {
+            flushPara()
+            blocks.add(Block.Heading(heading.groupValues[1].length, heading.groupValues[2]))
+            index++
+            continue
+        }
+        if (ruleRegex.matches(line.trim())) {
+            flushPara()
+            blocks.add(Block.Rule)
+            index++
+            continue
+        }
+        if (trimmed.startsWith(">")) {
+            flushPara()
+            val quoted = mutableListOf<String>()
+            while (index < lines.size && lines[index].trimStart().startsWith(">")) {
+                quoted.add(lines[index].trimStart().removePrefix(">").removePrefix(" "))
+                index++
+            }
+            blocks.add(Block.Quote(quoted))
             continue
         }
         // Table: a pipe row followed by a separator row.
@@ -153,31 +182,55 @@ fun MarkdownText(
                 }
                 is Block.Paragraph -> {
                     for (line in block.lines) {
-                        val isHeading = line.trimStart().startsWith('#')
-                        val content = if (isHeading) line.trim().trimStart('#').trim() else line
-                        val base = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = bodySize,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        val style = if (isHeading) {
-                            base.copy(
-                                fontSize = (bodySize.value + 1f).sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        } else {
-                            base
-                        }
                         Text(
-                            text = renderInline(content, codeColor, linkColor),
-                            style = style,
+                            text = renderInline(line, codeColor, linkColor),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = bodySize,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
                             modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
                         )
                     }
                 }
+                is Block.Heading -> Text(
+                    text = renderInline(block.text, codeColor, linkColor),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = headingSize(block.level, bodySize),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(top = if (block.level <= 2) 10.dp else 6.dp, bottom = 2.dp),
+                )
+                is Block.Quote -> Row(
+                    Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).padding(vertical = 4.dp),
+                ) {
+                    Spacer(Modifier.width(3.dp).fillMaxHeight().background(OcTheme.colors.border))
+                    Text(
+                        text = renderInline(block.lines.joinToString("\n"), codeColor, linkColor),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = bodySize,
+                            fontStyle = FontStyle.Italic,
+                            color = OcTheme.colors.textSecondary,
+                        ),
+                        modifier = Modifier.weight(1f).padding(start = 10.dp),
+                    )
+                }
+                Block.Rule -> Spacer(
+                    Modifier.fillMaxWidth().padding(vertical = 10.dp).height(1.dp).background(OcTheme.colors.border),
+                )
             }
         }
     }
 }
+
+private fun headingSize(level: Int, body: TextUnit): TextUnit = when (level) {
+    1 -> body.value + 5f
+    2 -> body.value + 3f
+    3 -> body.value + 2f
+    4 -> body.value + 1f
+    5 -> body.value + 0.5f
+    else -> body.value
+}.sp
 
 @Composable
 private fun MarkdownTable(table: Block.Table, bodySize: TextUnit) {
@@ -210,10 +263,12 @@ private fun MarkdownTable(table: Block.Table, bodySize: TextUnit) {
 }
 
 private val inlineRegex = Regex(
-    "\\*\\*(.+?)\\*\\*" +            // bold
+    "!\\[([^\\]]*)\\]\\(([^)\\s]+)\\)" + // image (rendered as a link to its alt/url)
+        "|\\[([^\\]]+)\\]\\(([^)\\s]+)\\)" + // markdown link
+        "|\\*\\*(.+?)\\*\\*" +            // bold
         "|(?<!\\*)\\*([^*\\s][^*]*?)\\*(?!\\*)" + // italic
         "|`([^`]+)`" +               // inline code
-        "|(https?://[^\\s<>()\\[\\]\"']+)", // link
+        "|(https?://[^\\s<>()\\[\\]\"']+)", // bare URL
 )
 
 private fun renderInline(line: String, codeColor: Color, linkColor: Color): AnnotatedString = buildAnnotatedString {
@@ -222,11 +277,29 @@ private fun renderInline(line: String, codeColor: Color, linkColor: Color): Anno
         if (match.range.first > cursor) {
             append(line.substring(cursor, match.range.first))
         }
-        val bold = match.groupValues[1]
-        val italic = match.groupValues[2]
-        val code = match.groupValues[3]
-        val url = match.groupValues[4]
+        val imageUrl = match.groupValues[2]
+        val linkText = match.groupValues[3]
+        val linkUrl = match.groupValues[4]
+        val bold = match.groupValues[5]
+        val italic = match.groupValues[6]
+        val code = match.groupValues[7]
+        val url = match.groupValues[8]
         when {
+            imageUrl.isNotEmpty() -> {
+                val label = match.groupValues[1].ifBlank { imageUrl }
+                withLink(
+                    LinkAnnotation.Url(
+                        imageUrl,
+                        TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+                    ),
+                ) { append(label) }
+            }
+            linkUrl.isNotEmpty() -> withLink(
+                LinkAnnotation.Url(
+                    linkUrl,
+                    TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+                ),
+            ) { append(linkText) }
             code.isNotEmpty() -> {
                 pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = codeColor))
                 append(code)

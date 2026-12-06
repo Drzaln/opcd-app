@@ -1,4 +1,4 @@
-<!-- ship: v0.1.59 (versionCode 60) -->
+<!-- ship: v0.1.60 (versionCode 61) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -673,7 +673,8 @@ Asked: "make the UI UX good, functional and pretty" (whole app). Audit on the ph
     full-width primary button and Dismiss is quiet.
   - **Read-only viewer:**
     - the title is the file name, with its folder underneath;
-    - a strip shows a language pill, the line count and "Read only";
+    - a strip shows a language pill, the line count and "Read only"; Markdown files also get a
+      preview/source toggle there (Compose `MarkdownText`, capped at 760 dp; relative images stay links);
     - code sits on the page background; the target line gets an accent tint and a bright number;
     - loading, error ("Try again") and binary files use the shared empty state.
   - **Light mode:** the syntax highlighter (viewer and chat code blocks) used dark-theme colors only,
@@ -847,7 +848,8 @@ unrevert / delete message, from long-press menus) · share/unshare session links
 server switcher · clickable links in chat · file viewer line numbers + jump-to-line + per-line
 LazyColumn virtualization · code blocks with copy button · sticky diff headers · scroll-to-bottom FAB ·
 relative timestamps · empty states · SSE-liveness battery saving · system/dark/light theme toggle
-(`OcTheme.colors`) · markdown tables + ordered/nested lists · summarize session ·
+(`OcTheme.colors`) · markdown tables + ordered/nested lists + headings, quotes, rules and
+`[links](…)` · markdown preview in the file viewer · summarize session ·
 retry failed send + cancel queued · WorkManager notification fallback (FGS 6h cap) ·
 home-screen status widget · two-pane layout on wide screens (≥720dp) · shared motion tokens ·
 standard Android push/pop navigation transitions (`NavHost` slide-in-from-right / slide-out on pop,

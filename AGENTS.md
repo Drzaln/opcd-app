@@ -138,7 +138,9 @@ Single `:app` module. No DI framework.
       factory = viewModelFactory { initializer { ChatViewModel(app, server, sessionId) } },
   )
   ```
-- `ui/common`: `CodeHighlighter` (Prism4j), `Markdown` (lightweight block/inline renderer), `DiffLines`, `CodeBlock`,
+- `ui/common`: `CodeHighlighter` (Prism4j), `Markdown` (lightweight block/inline renderer: headings,
+  lists, tables, quotes, rules, links; used by chat and the file viewer's **preview** toggle for
+  `.md`/`.mdx` — no inline images, they render as links), `DiffLines`, `CodeBlock`,
   `AgentPrompt` (the 12k-capped "Ask agent" draft: editor/terminal/diff/logcat headers + fences),
   `AppBottomBar`/`AppNavRail` (top-level nav: **Code · Sessions · Terminal · Settings**).
 - `ui/chat/ReviewPane.kt`: the wide chat's right-hand pane (Changes = embedded `DiffScreen`, File =
