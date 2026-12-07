@@ -302,6 +302,7 @@ private fun WideCode(
                 Text("Ctrl P", fontSize = 11.sp, color = c.lineNumber)
             }
             ui.activeTab?.let { SaveButton(vm = vm, tab = it) }
+            PreviewAction(vm = vm)
             LayoutToggles(
                 tree = treePane.visible,
                 panel = panel != null,

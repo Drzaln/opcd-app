@@ -1,4 +1,4 @@
-<!-- ship: v0.1.60 (versionCode 61) -->
+<!-- ship: v0.1.61 (versionCode 62) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -319,6 +319,24 @@ V2 differences that matter (verified against 2.0.26):
 - **Git:** `/vcs` for the branch + `git status --porcelain` (PTY) for "N changed"; Changes list → per-file
   `git diff HEAD` (untracked: `--no-index /dev/null`) rendered with `DiffLines.parsePatch`; Commit… runs
   `git add -A && git commit -q -m '<quoted>'`. No push.
+
+### Markdown preview (viewer + editor)
+
+- One renderer: `ui/common/Markdown.kt` (`MarkdownText` blocks + `MarkdownPreview` scroll/selection
+  wrapper, 760 dp cap). Chat, the read-only viewer and the editor all use it. Headings, lists, tables,
+  quotes, rules, `[links]` and code blocks render; images show as links (no image fetch yet).
+- Read-only viewer (`FileViewerScreen`): eye/`<>` toggle in the language strip for `.md`/`.mdx`/`.markdown`.
+- Editor: `EditorViewModel.preview` (`EditorPreview`) + `togglePreview()`; the eye action sits in the
+  phone app bar, the wide Code header and the ⋮ menu, only while a Markdown tab is active. Text comes
+  from the existing `GetText(id)` → `onText` round trip, refreshed 350 ms after `onChange` (cap
+  200 KB → "too large to preview"). Opening it sends `EditorCommand.Blur` (`document.activeElement.blur()`)
+  so the IME doesn't type into a hidden CodeMirror. The pane is a resizable split when the editor area
+  is ≥ 720 dp (Ctrl/divider, `editor.preview` `PaneState`), otherwise it covers the editor; the WebView
+  stays composed either way (no reload, undo history intact). Switching to a non-Markdown tab closes it.
+- Verified on Medium_Phone (1080×2400): toggle on/off, overlay rendering, close button; and on the wide
+  layout (1280×800 dp, both via `wm size` on the phone and Medium_Tablet, dark + light): real split
+  beside the editor, typing updates the pane, Ctrl+Z reverts both. Not tested: very large Markdown
+  (> 200 KB, shows the "too large" note), hardware-keyboard typing while the phone overlay is open.
 
 ## Phase 2 — optional Mac helper (slices 1–4 built: pairing + TypeScript + format on save, Metro, adb, device screen + emulators; then iOS simulators slice 1)
 
@@ -849,7 +867,7 @@ server switcher · clickable links in chat · file viewer line numbers + jump-to
 LazyColumn virtualization · code blocks with copy button · sticky diff headers · scroll-to-bottom FAB ·
 relative timestamps · empty states · SSE-liveness battery saving · system/dark/light theme toggle
 (`OcTheme.colors`) · markdown tables + ordered/nested lists + headings, quotes, rules and
-`[links](…)` · markdown preview in the file viewer · summarize session ·
+`[links](…)` · markdown preview in the file viewer and beside the editor (live, resizable) · summarize session ·
 retry failed send + cancel queued · WorkManager notification fallback (FGS 6h cap) ·
 home-screen status widget · two-pane layout on wide screens (≥720dp) · shared motion tokens ·
 standard Android push/pop navigation transitions (`NavHost` slide-in-from-right / slide-out on pop,

@@ -139,8 +139,8 @@ Single `:app` module. No DI framework.
   )
   ```
 - `ui/common`: `CodeHighlighter` (Prism4j), `Markdown` (lightweight block/inline renderer: headings,
-  lists, tables, quotes, rules, links; used by chat and the file viewer's **preview** toggle for
-  `.md`/`.mdx` — no inline images, they render as links), `DiffLines`, `CodeBlock`,
+  lists, tables, quotes, rules, links; used by chat, the file viewer preview and the editor's live
+  preview pane — no inline images, they render as links), `DiffLines`, `CodeBlock`,
   `AgentPrompt` (the 12k-capped "Ask agent" draft: editor/terminal/diff/logcat headers + fences),
   `AppBottomBar`/`AppNavRail` (top-level nav: **Code · Sessions · Terminal · Settings**).
 - `ui/chat/ReviewPane.kt`: the wide chat's right-hand pane (Changes = embedded `DiffScreen`, File =
@@ -152,8 +152,11 @@ Single `:app` module. No DI framework.
 - `ui/editor`: the code editor — CodeMirror 6 in a WebView (`EditorWebView`, same inline/size/version
   recipe as the xterm terminal; bundle built from `tools/editor-bundle/` with esbuild and committed to
   `assets/editor/`, never part of Gradle), `EditorViewModel` (activity-scoped tabs, saves, conflicts,
-  git), `EditorScreen` (phone route), `CodeScreen` (Code tab; IDE layout ≥ 720 dp). See PROGRESS.md
-  "Code editor (Phase 1)" and "Phase 2 design".
+  git), `EditorScreen` (phone route), `CodeScreen` (Code tab; IDE layout ≥ 720 dp). Markdown preview:
+  `EditorViewModel.preview` + `togglePreview()` (eye in the app bars), text via the existing
+  `GetText`/`onText` bridge round trip refreshed 350 ms after `onChange` (200 KB cap), pane splits
+  beside the editor at ≥ 720 dp and overlays it otherwise (`EditorCommand.Blur` clears the IME); the
+  WebView stays composed. See PROGRESS.md "Code editor (Phase 1)" and "Phase 2 design".
 - `helper/` (Node/TS, optional Mac daemon): pairing + bearer tokens, a `typescript-language-server`
   relay, Prettier/ESLint format-on-save and Metro (`helper/src/metro.ts`, one process per project root,
   owned by the helper) over one WebSocket. App side: `data/net/HelperClient.kt` (`HelperManager`,

@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -35,6 +36,8 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.MoreVert
@@ -92,6 +95,9 @@ import dev.opencode.mobile.data.net.ServerConfig
 import dev.opencode.mobile.ui.common.ConnectionIndicator
 import dev.opencode.mobile.ui.common.DiffKind
 import dev.opencode.mobile.ui.common.DiffLine
+import dev.opencode.mobile.ui.common.HorizontalSplit
+import dev.opencode.mobile.ui.common.MarkdownPreview
+import dev.opencode.mobile.ui.common.rememberPaneState
 import dev.opencode.mobile.ui.file.FileViewerScreen
 import dev.opencode.mobile.ui.terminal.MIN_WEBVIEW_CHROME
 import dev.opencode.mobile.ui.terminal.webViewChromeMajor
@@ -216,6 +222,7 @@ private fun EditorAppBar(
         },
         actions = {
             IconButton(onClick = { vm.showPalette(true) }) { Icon(Icons.Outlined.Search, contentDescription = "Go to file") }
+            PreviewAction(vm = vm)
             MetroAction(appVm = appVm, vm = vm)
             AndroidAction(appVm = appVm, vm = vm)
             EditorOverflowMenu(vm = vm, onViewReadOnly = onViewReadOnly)
@@ -233,6 +240,13 @@ fun EditorOverflowMenu(vm: EditorViewModel, onViewReadOnly: (String) -> Unit) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Find and replace") }, onClick = { open = false; vm.command("find") })
             DropdownMenuItem(text = { Text("Go to line") }, onClick = { open = false; vm.command("goToLine") })
+            val preview by vm.preview.collectAsState()
+            if (ui.activeTab?.language == EditorLanguage.MARKDOWN) {
+                DropdownMenuItem(
+                    text = { Text(if (preview.open) "Hide markdown preview" else "Preview markdown") },
+                    onClick = { open = false; vm.togglePreview() },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(if (ui.softWrap) "Soft wrap: on" else "Soft wrap: off") },
                 onClick = { open = false; vm.toggleWrap() },
@@ -360,46 +374,68 @@ fun EditorPane(
                 IconButton(onClick = { vm.clearNotice() }) { Icon(Icons.Outlined.Close, contentDescription = "Dismiss", tint = c.textSecondary) }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when {
-                !supported -> {
-                    Column(Modifier.fillMaxSize()) {
-                        val context = LocalContext.current
-                        Text(
-                            "Editing needs WebView Chromium $MIN_WEBVIEW_CHROME+ (this device: ${webViewVersionLabel(context)}). Showing the file read-only — update Android System WebView to edit.",
-                            color = c.errorText,
-                            fontSize = 13.sp,
-                            modifier = Modifier.fillMaxWidth().background(c.errorBg).padding(12.dp),
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val preview by vm.preview.collectAsState()
+            val showPreview = preview.open && supported && ui.tabs.isNotEmpty()
+            val editorContent: @Composable () -> Unit = {
+                Box(Modifier.fillMaxSize()) {
+                    when {
+                        !supported -> {
+                            Column(Modifier.fillMaxSize()) {
+                                val context = LocalContext.current
+                                Text(
+                                    "Editing needs WebView Chromium $MIN_WEBVIEW_CHROME+ (this device: ${webViewVersionLabel(context)}). Showing the file read-only — update Android System WebView to edit.",
+                                    color = c.errorText,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.fillMaxWidth().background(c.errorBg).padding(12.dp),
+                                )
+                                ui.active?.let { FileViewerScreen(appVm = appVm, serverId = serverId, path = it, line = null, onBack = {}) }
+                            }
+                        }
+                        else -> EditorWebView(
+                            vm = vm,
+                            fontSizeSp = fontSp,
+                            modifier = Modifier.fillMaxSize().pinchToZoom(value = { fontSp }, onChange = { fontSp = it }),
                         )
-                        ui.active?.let { FileViewerScreen(appVm = appVm, serverId = serverId, path = it, line = null, onBack = {}) }
+                    }
+                    if (ui.tabs.isEmpty()) {
+                        Column(
+                            Modifier.fillMaxSize().background(c.bg).padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            if (ui.loading != null) {
+                                CircularProgressIndicator()
+                                Spacer(Modifier.height(12.dp))
+                                Text("Opening ${ui.loading!!.substringAfterLast('/')}…", color = c.textSecondary)
+                            } else {
+                                Text("No file open", color = c.textBody, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.height(6.dp))
+                                Text("Pick a file from the tree, or press Ctrl+P.", color = c.textSecondary, fontSize = 13.sp)
+                                Spacer(Modifier.height(12.dp))
+                                TextButton(onClick = { vm.showPalette(true) }) { Text("Go to file") }
+                            }
+                        }
+                    } else if (ui.loading != null) {
+                        CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(12.dp).size(20.dp), strokeWidth = 2.dp)
                     }
                 }
-                else -> EditorWebView(
-                    vm = vm,
-                    fontSizeSp = fontSp,
-                    modifier = Modifier.fillMaxSize().pinchToZoom(value = { fontSp }, onChange = { fontSp = it }),
-                )
             }
-            if (ui.tabs.isEmpty()) {
-                Column(
-                    Modifier.fillMaxSize().background(c.bg).padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    if (ui.loading != null) {
-                        CircularProgressIndicator()
-                        Spacer(Modifier.height(12.dp))
-                        Text("Opening ${ui.loading!!.substringAfterLast('/')}…", color = c.textSecondary)
-                    } else {
-                        Text("No file open", color = c.textBody, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(6.dp))
-                        Text("Pick a file from the tree, or press Ctrl+P.", color = c.textSecondary, fontSize = 13.sp)
-                        Spacer(Modifier.height(12.dp))
-                        TextButton(onClick = { vm.showPalette(true) }) { Text("Go to file") }
-                    }
-                }
-            } else if (ui.loading != null) {
-                CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(12.dp).size(20.dp), strokeWidth = 2.dp)
+            if (showPreview && maxWidth >= 720.dp) {
+                // Wide: editor │ preview, resizable. The editor WebView stays composed (no reload, no lost undo).
+                val previewPane = rememberPaneState("editor.preview", default = 400.dp, min = 260.dp, max = 700.dp)
+                HorizontalSplit(
+                    state = previewPane,
+                    modifier = Modifier.fillMaxSize(),
+                    sizedAtEnd = true,
+                    restMin = 320.dp,
+                    paneLabel = "preview",
+                    sized = { EditorPreviewPane(vm = vm, modifier = Modifier.fillMaxSize()) },
+                ) { editorContent() }
+            } else {
+                editorContent()
+                // Phone: the preview covers the editor; it stays composed underneath.
+                if (showPreview) EditorPreviewPane(vm = vm, modifier = Modifier.fillMaxSize())
             }
         }
         if (supported && ui.tabs.isNotEmpty() && ui.editorFocused && WindowInsets.isImeVisible) {
@@ -1004,4 +1040,58 @@ fun UnsavedLeaveDialog(count: Int, onKeepEditing: () -> Unit, onDiscard: () -> U
             }
         },
     )
+}
+
+/** App-bar toggle for the Markdown preview; only shown while a Markdown tab is active. */
+@Composable
+fun PreviewAction(vm: EditorViewModel) {
+    val ui by vm.ui.collectAsState()
+    val preview by vm.preview.collectAsState()
+    if (ui.activeTab?.language != EditorLanguage.MARKDOWN) return
+    val c = OcTheme.colors
+    IconButton(onClick = vm::togglePreview) {
+        Icon(
+            if (preview.open) Icons.Outlined.Code else Icons.Outlined.Visibility,
+            contentDescription = if (preview.open) "Hide preview" else "Show preview",
+            tint = if (preview.open) c.accent else c.textSecondary,
+        )
+    }
+}
+
+/** Live preview pane: the editor's current buffer rendered as Markdown (updates while typing). */
+@Composable
+fun EditorPreviewPane(vm: EditorViewModel, modifier: Modifier = Modifier) {
+    val preview by vm.preview.collectAsState()
+    val c = OcTheme.colors
+    Column(modifier.background(c.bg)) {
+        Row(
+            Modifier.fillMaxWidth().background(c.surface).padding(start = 14.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Visibility, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                preview.path?.substringAfterLast('/') ?: "Preview",
+                fontSize = 12.sp,
+                color = c.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text("Live", fontSize = 11.sp, color = c.accent, modifier = Modifier.padding(horizontal = 6.dp))
+            IconButton(onClick = vm::togglePreview) {
+                Icon(Icons.Outlined.Close, contentDescription = "Close preview", tint = c.textSecondary, modifier = Modifier.size(18.dp))
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
+        when {
+            preview.tooLarge -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Text("This file is too large to preview.", color = c.textSecondary, fontSize = 13.sp)
+            }
+            preview.text == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+            }
+            else -> MarkdownPreview(preview.text!!, Modifier.fillMaxSize())
+        }
+    }
 }

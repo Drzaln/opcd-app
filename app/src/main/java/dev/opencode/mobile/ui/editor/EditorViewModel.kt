@@ -14,7 +14,9 @@ import dev.opencode.mobile.data.net.SaveResult
 import dev.opencode.mobile.data.net.ServerConfig
 import dev.opencode.mobile.ui.common.DiffLine
 import dev.opencode.mobile.ui.common.DiffLines
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -82,8 +84,7 @@ data class SaveConflict(
     val diff: List<DiffLine> by lazy { DiffLines.compute(remote?.text.orEmpty(), local) }
 }
 
-data class EditorUi(
-    val tabs: List<EditorTab> = emptyList(),
+data class EditorUi(    val tabs: List<EditorTab> = emptyList(),
     val active: String? = null,
     val loading: String? = null,
     val error: String? = null,
@@ -111,6 +112,15 @@ data class EditorUi(
     val dirtyTabs: List<EditorTab> get() = tabs.filter { it.dirty }
 }
 
+/** Live Markdown preview of the active editor tab: content comes from the WebView, debounced. */
+data class EditorPreview(
+    val open: Boolean = false,
+    val path: String? = null,
+    val text: String? = null,
+    /** The document is too big to render in Compose (see [EditorViewModel.MAX_PREVIEW_CHARS]). */
+    val tooLarge: Boolean = false,
+)
+
 /** What the WebView should do next; delivered in order, buffered while the page is (re)loading. */
 sealed interface EditorCommand {
     data class Load(val path: String, val text: String, val language: EditorLanguage, val line: Int, val savedText: String?) : EditorCommand
@@ -129,6 +139,8 @@ sealed interface EditorCommand {
     data class RenameTo(val name: String) : EditorCommand
     /** Format-on-save changed the text about to be saved (request [id]). */
     data class Replace(val id: Int, val path: String, val text: String) : EditorCommand
+    /** Drop CodeMirror focus (opening the preview hides the editor; the IME must go with it). */
+    data object Blur : EditorCommand
 }
 
 /**
@@ -141,6 +153,10 @@ sealed interface EditorCommand {
  */
 internal val LSP_LANGUAGES = setOf(EditorLanguage.TYPESCRIPT, EditorLanguage.TSX, EditorLanguage.JAVASCRIPT, EditorLanguage.JSX)
 private val FORMATTABLE = setOf("ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "json", "css", "scss", "less", "md", "mdx", "yml", "yaml", "html", "vue", "graphql")
+
+/** Above this the Compose Markdown renderer would jank; the pane offers source instead. */
+private const val MAX_PREVIEW_CHARS = 200_000
+private const val PREVIEW_DEBOUNCE_MS = 350L
 
 /** `file://` URI with each segment percent-encoded the way the editor's LSP client builds them. */
 internal fun fileUri(path: String): String = "file://" + path.split('/').joinToString("/") { seg ->
@@ -159,6 +175,11 @@ class EditorViewModel(
 
     private val _ui = MutableStateFlow(EditorUi())
     val ui: StateFlow<EditorUi> = _ui
+
+    private val _preview = MutableStateFlow(EditorPreview())
+    val preview: StateFlow<EditorPreview> = _preview
+    private var pendingPreviewId = 0
+    private var previewJob: Job? = null
 
     private val commandChannel = Channel<EditorCommand>(Channel.UNLIMITED)
     val commands: Flow<EditorCommand> = commandChannel.receiveAsFlow()
@@ -308,6 +329,7 @@ class EditorViewModel(
         }
         _ui.update { it.copy(lsp = LspStatus.OFF) }
         maybeStartLsp()
+        refreshPreview(immediate = true)
     }
 
     fun open(path: String, line: Int? = null) {
@@ -334,6 +356,7 @@ class EditorViewModel(
                     app.serverStore.addRecentFile(server.id, projectDir(), file.path)
                     saveOfflineCopy(listOf(path, file.path).distinct(), file.text)
                     maybeStartLsp()
+                    refreshPreview()
                 }
                 is ReadResult.Failed -> {
                     // Can't fetch it: fall back to the copy saved on the phone (read-only), if any.
@@ -381,6 +404,44 @@ class EditorViewModel(
     fun select(path: String, line: Int = 0) {
         _ui.update { it.copy(active = path) }
         send(EditorCommand.Show(path, line))
+        refreshPreview()
+    }
+
+    /** Show or hide the live Markdown preview of the active tab. */
+    fun togglePreview() {
+        if (_preview.value.open) {
+            previewJob?.cancel()
+            pendingPreviewId = 0
+            _preview.value = EditorPreview()
+            return
+        }
+        if (_ui.value.activeTab?.language != EditorLanguage.MARKDOWN) return
+        _preview.value = EditorPreview(open = true, path = _ui.value.active)
+        // The preview covers the editor (and blurs it): don't leave the IME typing into hidden CodeMirror.
+        send(EditorCommand.Blur)
+        refreshPreview(immediate = true)
+    }
+
+    /** Ask the page for the active tab's text; the pane is debounced so typing stays smooth. */
+    private fun refreshPreview(immediate: Boolean = false) {
+        if (!_preview.value.open) return
+        val path = _ui.value.active?.takeIf { EditorLanguage.forPath(it) == EditorLanguage.MARKDOWN }
+        previewJob?.cancel()
+        if (path == null) {
+            pendingPreviewId = 0
+            _preview.value = EditorPreview()
+            return
+        }
+        if (_preview.value.path != path) {
+            _preview.value = _preview.value.copy(path = path, text = null, tooLarge = false)
+        }
+        previewJob = viewModelScope.launch {
+            if (!immediate) delay(PREVIEW_DEBOUNCE_MS)
+            if (!_preview.value.open || _ui.value.active != path) return@launch
+            val id = nextRequest++
+            pendingPreviewId = id
+            send(EditorCommand.GetText(id, path))
+        }
     }
 
     fun clearError() = _ui.update { it.copy(error = null) }
@@ -404,6 +465,7 @@ class EditorViewModel(
             ui.copy(tabs = tabs, active = active, pendingClose = null)
         }
         _ui.value.active?.let { send(EditorCommand.Show(it, 0)) }
+        refreshPreview()
     }
 
     fun closeActive() {
@@ -425,6 +487,7 @@ class EditorViewModel(
                 else tab.copy(dirty = dirty, status = if (dirty && tab.status == SaveStatus.SAVED) SaveStatus.IDLE else tab.status)
             })
         }
+        if (_preview.value.open && path == _ui.value.active) refreshPreview()
     }
 
     fun onSnapshot(path: String, text: String) {
@@ -448,9 +511,19 @@ class EditorViewModel(
     fun onCursor(line: Int, col: Int) = _ui.update { it.copy(cursor = line to col) }
 
     fun onText(id: Int, path: String, text: String) {
-        val expected = pendingSaves.remove(id) ?: return
-        if (expected != path) return
-        performSave(id, path, text, force = false)
+        val savePath = pendingSaves.remove(id)
+        if (savePath != null) {
+            if (savePath == path) performSave(id, path, text, force = false)
+            return
+        }
+        if (id != pendingPreviewId) return
+        pendingPreviewId = 0
+        if (_preview.value.path != path) return
+        if (text.length > MAX_PREVIEW_CHARS) {
+            _preview.update { it.copy(text = null, tooLarge = true) }
+        } else {
+            _preview.update { it.copy(text = text, tooLarge = false) }
+        }
     }
 
     // ---- saving ----

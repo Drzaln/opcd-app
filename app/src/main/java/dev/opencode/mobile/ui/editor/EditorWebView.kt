@@ -140,6 +140,7 @@ private fun EditorCommand.toJs(): String = when (this) {
     EditorCommand.LspStop -> "window.__ocLspStop()"
     is EditorCommand.RenameTo -> "window.__ocRenameTo(${quoteJs(name)})"
     is EditorCommand.Replace -> "window.__ocReplace($id,${quoteJs(path)},'${b64(text)}')"
+    EditorCommand.Blur -> "(function(){var a=document.activeElement;if(a&&a.blur)a.blur()})()"
 }
 
 /** Large text crosses the bridge base64-encoded (as the terminal does), so quotes/newlines/U+2028 are safe. */

@@ -18,15 +18,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.InsertDriveFile
 import dev.opencode.mobile.ui.common.Banner
 import dev.opencode.mobile.ui.common.EmptyState
 import dev.opencode.mobile.ui.common.StatusPill
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Share
@@ -68,7 +65,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.opencode.mobile.ui.common.CodeHighlighter
-import dev.opencode.mobile.ui.common.MarkdownText
+import dev.opencode.mobile.ui.common.MarkdownPreview
 import dev.opencode.mobile.ui.common.languageForPath
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -363,24 +360,6 @@ fun FileViewerScreen(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun MarkdownPreview(markdown: String) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(OcTheme.colors.bg)
-            .verticalScroll(rememberScrollState()),
-    ) {
-        SelectionContainer(Modifier.align(androidx.compose.ui.Alignment.TopCenter).widthIn(max = 760.dp)) {
-            MarkdownText(
-                markdown = markdown,
-                bodySize = 15.sp,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            )
         }
     }
 }
