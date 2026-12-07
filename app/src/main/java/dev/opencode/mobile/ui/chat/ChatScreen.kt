@@ -336,7 +336,6 @@ fun ChatScreen(
                 tokens = contextStatus.tokens,
                 percent = contextStatus.percent,
                 cost = contextStatus.cost,
-                busy = ui.busy,
             )
             slots.sessionStatus?.invoke(ui.session, ui.status)
             slots.aboveList?.invoke()
@@ -426,8 +425,8 @@ fun ChatScreen(
 }
 
 @Composable
-private fun SessionStatusStrip(tokens: Long, percent: Int?, cost: Double?, busy: Boolean) {
-    if (tokens <= 0 && cost == null && !busy) return
+private fun SessionStatusStrip(tokens: Long, percent: Int?, cost: Double?) {
+    if (tokens <= 0 && cost == null) return
     val c = OcTheme.colors
     val percentColor = when {
         (percent ?: 0) >= 90 -> c.red
@@ -443,7 +442,6 @@ private fun SessionStatusStrip(tokens: Long, percent: Int?, cost: Double?, busy:
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OcSpace.md),
     ) {
-        if (busy) StatusPill("Working", c.link)
         if (tokens > 0) {
             Text("${formatCount(tokens)} tokens", fontSize = 11.sp, color = c.textSecondary)
         }

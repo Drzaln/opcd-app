@@ -84,6 +84,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -347,10 +348,13 @@ private fun UserMessageRow(
         Modifier.fillMaxWidth().chatMeasure(),
         horizontalAlignment = Alignment.End,
     ) {
-        Column(horizontalAlignment = Alignment.End) {
+        // Fill the measure: without this the inner column wraps to the bubble width and the
+        // (centered) chat measure leaves the bubble floating in the middle on tablets.
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             if (text.isNotBlank()) {
                 Box(
                     Modifier
+                        .testTag("user_bubble")
                         .widthIn(max = 520.dp)
                         .fillMaxWidth(0.86f)
                         .combinedClickable(onClick = {}, onLongClick = { menu = true }),
