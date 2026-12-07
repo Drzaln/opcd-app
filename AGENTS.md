@@ -219,6 +219,9 @@ Single `:app` module. No DI framework.
   use placeholders like `100.x.y.z` and `<your-password>`.
 - No comments unless they explain a non-obvious decision.
 - Chat renders messages by `part.type` in `PartView` (ChatScreen.kt). Add new part types there.
+- **Redesign routes:** `git/{serverId}?path={path}` is a pushed `GitScreen` (file viewer's View
+  changes action, Diff's Git tab). The Code bottom panel uses `TerminalPanel` and `GitPane`; chat
+  runs `.2.2` extras through `ChatSlots.sessionStatus`/`sessionSheet`.
 - Chat has slash-command support: input matching `/<name> args` where `<name>` is a known `/command`
   is routed to `session/{id}/command` (with the selected agent/model); otherwise it goes to `prompt_async`.
   Agent + model selectors are persisted **per session** via `ServerStore` (`session_selected_model` /
@@ -309,6 +312,9 @@ Single `:app` module. No DI framework.
   validated by `FileOpsScripts` (`..`, separators, NUL/CR/LF, 255 chars) and every path still goes
   through `EditorFiles.resolve`. Uploads/downloads stay at `FileTransfer.MAX_BYTES` (16 MB) and
   content search keeps the helper caps (200 files / 500 matches / 8 MB / 15 s).
+- `Segmented` segments must not use `fillMaxHeight()`: in a full-height parent the row then takes
+  the whole screen (this broke Diff's Changes/Git tabs). Keep the track at a 48 dp `heightIn`; the
+  `ShellUiTest` guards it.
 - kapt: a `private` nested class inside a `private companion object` breaks stub generation
   ("duplicate class"); use top-level `internal` declarations.
 - A property named `android` (e.g. in a ViewModel) shadows the `android.*` package in that class — use

@@ -43,6 +43,7 @@ import dev.opencode.mobile.ui.common.OfflineBanner
 import dev.opencode.mobile.ui.common.ToastHost
 import dev.opencode.mobile.ui.common.rememberPaneState
 import dev.opencode.mobile.ui.diff.DiffScreen
+import dev.opencode.mobile.ui.diff.GitScreen
 import dev.opencode.mobile.ui.editor.CodeScreen
 import dev.opencode.mobile.ui.editor.EditorScreen
 import dev.opencode.mobile.ui.file.FileViewerScreen
@@ -56,7 +57,7 @@ import dev.opencode.mobile.ui.shell.AppSlots
 import dev.opencode.mobile.ui.shell.PromptsHost
 import dev.opencode.mobile.ui.shell.ProvideAppSlots
 import dev.opencode.mobile.ui.shell.ShellProvider
-import dev.opencode.mobile.ui.shell.UpdateHost
+import dev.opencode.mobile.update.UpdateDialog
 import dev.opencode.mobile.ui.terminal.TerminalScreen
 import dev.opencode.mobile.ui.theme.Motion
 import dev.opencode.mobile.ui.theme.OcTheme
@@ -130,11 +131,12 @@ class MainActivity : ComponentActivity() {
                             OfflineBanner(connection, onRetry = { appVm.refreshConnection() })
                         },
                         update = {
-                            UpdateHost(
+                            UpdateDialog(
                                 state = update,
                                 onDownload = { version -> appVm.downloadUpdate(version) },
                                 onInstall = { file -> appVm.installUpdate(file) },
                                 onDismiss = { appVm.dismissUpdate((update as? dev.opencode.mobile.update.UpdateState.Available)?.version) },
+                                onRetry = { version -> appVm.downloadUpdate(version) },
                             )
                         },
                         prompts = {
@@ -434,6 +436,7 @@ class MainActivity : ComponentActivity() {
                                                         navController.navigate(Routes.file(serverId, path, line))
                                                     }
                                                 },
+                                                onEditFile = { path -> navController.navigate(Routes.editor(serverId, path)) },
                                                 onBack = { navController.popBackStack() },
                                             )
                                         }
@@ -451,6 +454,7 @@ class MainActivity : ComponentActivity() {
                                                         path = path,
                                                         line = selectedLine,
                                                         onBack = { selectedFile = null },
+                                                        onViewChanges = { p -> navController.navigate(Routes.git(serverId, p)) },
                                                     )
                                                 },
                                             )
@@ -481,6 +485,7 @@ class MainActivity : ComponentActivity() {
                                             path = path,
                                             line = line,
                                             onBack = { navController.popBackStack() },
+                                            onViewChanges = { p -> navController.navigate(Routes.git(serverId, p)) },
                                         )
                                     }
                                     composable(
@@ -559,6 +564,27 @@ class MainActivity : ComponentActivity() {
                                             messageId = messageID,
                                             onBack = { navController.popBackStack() },
                                             onOpenFile = { path, line -> navController.navigate(Routes.editor(serverId, path, line)) },
+                                            onAskAgent = { text -> askAgent(serverId, text) },
+                                        )
+                                    }
+                                    composable(
+                                        route = Routes.GIT,
+                                        arguments = listOf(
+                                            androidx.navigation.navArgument("serverId") { type = androidx.navigation.NavType.StringType },
+                                            androidx.navigation.navArgument("path") {
+                                                type = androidx.navigation.NavType.StringType
+                                                defaultValue = ""
+                                            },
+                                        ),
+                                    ) { entry ->
+                                        val serverId = entry.arguments?.getString("serverId") ?: return@composable
+                                        val path = entry.arguments?.getString("path")?.ifBlank { null }
+                                        GitScreen(
+                                            appVm = appVm,
+                                            serverId = serverId,
+                                            onBack = { navController.popBackStack() },
+                                            initialPath = path,
+                                            onOpenFile = { p, line -> navController.navigate(Routes.editor(serverId, p, line)) },
                                             onAskAgent = { text -> askAgent(serverId, text) },
                                         )
                                     }

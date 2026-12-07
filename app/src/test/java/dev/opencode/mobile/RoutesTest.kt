@@ -25,6 +25,7 @@ class RoutesTest {
         assertFalse(Routes.isTab(Routes.files("srv", "src")))
         assertFalse(Routes.isTab(Routes.file("srv", "a.kt")))
         assertFalse(Routes.isTab(Routes.editor("srv", "a.kt")))
+        assertFalse(Routes.isTab(Routes.git("srv", "a.kt")))
         assertFalse(Routes.isTab(null))
     }
 
@@ -32,9 +33,9 @@ class RoutesTest {
     fun everyDestinationPatternIsDistinct() {
         val patterns = setOf(
             Routes.SERVERS, Routes.SETTINGS, Routes.TERMINAL, Routes.SESSIONS, Routes.CHAT,
-            Routes.FILES, Routes.FILE, Routes.DIFF, Routes.CODE, Routes.EDITOR,
+            Routes.FILES, Routes.FILE, Routes.DIFF, Routes.GIT, Routes.CODE, Routes.EDITOR,
         )
-        assertEquals(10, patterns.size)
+        assertEquals(11, patterns.size)
         assertTrue(Routes.CHAT.contains("{serverId}") && Routes.CHAT.contains("{sessionId}"))
         assertTrue(Routes.FILE.contains("{path}") && Routes.FILE.contains("{line}"))
     }
@@ -55,6 +56,8 @@ class RoutesTest {
         assertTrue(Routes.editor("srv", "a b/c.kt", 42).contains("line=42"))
         assertTrue(Routes.file("srv", "a.kt").contains("line=-1"))
         assertTrue(Routes.diff("srv", "ses").contains("messageID="))
+        assertTrue(Routes.git("srv", "a b/c.kt").contains("path=a+b%2Fc.kt"))
+        assertTrue(Routes.git("srv").contains("path="))
     }
 
     @Test

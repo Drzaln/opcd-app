@@ -338,6 +338,7 @@ fun ChatScreen(
                 cost = contextStatus.cost,
                 busy = ui.busy,
             )
+            slots.sessionStatus?.invoke(ui.session, ui.status)
             slots.aboveList?.invoke()
             val todosSlot = slots.todos
             if (todosSlot != null) todosSlot(ui.todos) else ChatTodosPanel(ui.todos)
@@ -396,16 +397,31 @@ fun ChatScreen(
         )
     }
     if (showSessionSheet) {
-        SessionActionsSheet(
-            sessionId = ui.session?.id ?: sessionId,
-            canUndoRevert = ui.session?.revert != null,
-            busy = ui.busy,
-            onDismiss = { showSessionSheet = false },
-            onSummarize = { showSessionSheet = false; showSummarize = true },
-            onViewDiff = { showSessionSheet = false; onDiff() },
-            onUndoRevert = { showSessionSheet = false; vm.unrevert() },
-            onStop = { showSessionSheet = false; vm.abort() },
-        )
+        val extraSheet = slots.sessionSheet
+        if (extraSheet != null) {
+            extraSheet(
+                serverId,
+                ui.session,
+                ui.busy,
+                { showSessionSheet = false },
+                { showSessionSheet = false; showSummarize = true },
+                { showSessionSheet = false; onDiff() },
+                { showSessionSheet = false; vm.unrevert() },
+                { showSessionSheet = false; vm.abort() },
+                { vm.refresh() },
+            )
+        } else {
+            SessionActionsSheet(
+                sessionId = ui.session?.id ?: sessionId,
+                canUndoRevert = ui.session?.revert != null,
+                busy = ui.busy,
+                onDismiss = { showSessionSheet = false },
+                onSummarize = { showSessionSheet = false; showSummarize = true },
+                onViewDiff = { showSessionSheet = false; onDiff() },
+                onUndoRevert = { showSessionSheet = false; vm.unrevert() },
+                onStop = { showSessionSheet = false; vm.abort() },
+            )
+        }
     }
 }
 

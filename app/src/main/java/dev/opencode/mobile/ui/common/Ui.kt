@@ -151,14 +151,13 @@ fun Segmented(
             val thumb by animateColorAsState(if (on) c.bg else Color.Transparent, label = "segment")
             Box(
                 Modifier
-                    .fillMaxHeight()
+                    .heightIn(min = OcSize.touch)
                     .selectable(selected = on, role = Role.RadioButton) { onSelect(i) },
                 contentAlignment = Alignment.Center,
             ) {
                 Row(
                     Modifier
-                        .fillMaxHeight()
-                        .padding(vertical = 4.dp)
+                        .heightIn(min = 40.dp)
                         .clip(RoundedCornerShape(OcRadius.control - 2.dp))
                         .background(thumb)
                         .padding(horizontal = 12.dp),

@@ -16,6 +16,7 @@ object Routes {
     const val FILES = "files/{serverId}?dir={dir}"
     const val FILE = "file/{serverId}?path={path}&line={line}"
     const val DIFF = "diff/{serverId}/{sessionId}?messageID={messageID}"
+    const val GIT = "git/{serverId}?path={path}"
     const val CODE = "code/{serverId}"
     const val EDITOR = "editor/{serverId}?path={path}&line={line}"
 
@@ -37,6 +38,8 @@ object Routes {
         "editor/$serverId?path=${java.net.URLEncoder.encode(path.orEmpty(), "UTF-8")}&line=${line ?: -1}"
     fun diff(serverId: String, sessionId: String, messageId: String? = null) =
         "diff/$serverId/$sessionId?messageID=${messageId ?: ""}"
+    fun git(serverId: String, path: String? = null) =
+        "git/$serverId?path=${java.net.URLEncoder.encode(path.orEmpty(), "UTF-8")}"
 }
 
 /**

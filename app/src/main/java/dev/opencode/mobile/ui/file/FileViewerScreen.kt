@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Difference
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Remove
@@ -166,6 +167,8 @@ fun FileViewerScreen(
     onBack: () -> Unit,
     /** Inside the wide review pane: no app bar, the pane supplies its own header. */
     embedded: Boolean = false,
+    /** Optional entry point to this file's Git working-tree diff. */
+    onViewChanges: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpenCodeApp
@@ -275,6 +278,13 @@ fun FileViewerScreen(
                         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                     },
                     actions = {
+                        if (onViewChanges != null) {
+                            OcIconButton(
+                                Icons.Filled.Difference,
+                                contentDescription = "View changes",
+                                onClick = { onViewChanges(path) },
+                            )
+                        }
                         OcIconButton(
                             Icons.Filled.Download,
                             contentDescription = "Save to Downloads",

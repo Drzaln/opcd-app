@@ -79,9 +79,10 @@ import dev.opencode.mobile.ui.common.OcSheet
 import dev.opencode.mobile.ui.common.focusRing
 import dev.opencode.mobile.ui.common.rememberPaneState
 import dev.opencode.mobile.ui.common.verticalResize
+import dev.opencode.mobile.ui.diff.GitPane
 import dev.opencode.mobile.ui.files.FilesScreen
 import dev.opencode.mobile.ui.shell.LocalShellInfo
-import dev.opencode.mobile.ui.terminal.TerminalScreen
+import dev.opencode.mobile.ui.terminal.TerminalPanel
 import dev.opencode.mobile.ui.theme.OcBreakpoints
 import dev.opencode.mobile.ui.theme.OcRadius
 import dev.opencode.mobile.ui.theme.OcSize
@@ -187,6 +188,7 @@ fun CodeScreen(
                 recentFiles = recent,
                 onViewReadOnly = onViewReadOnly,
                 title = projectName,
+                compact = true,
                 bottomBar = { AppBottomBar(AppTab.CODE, onTab) },
                 actions = {
                     OcIconButton(
@@ -412,6 +414,7 @@ private fun WideCode(
                                 showGit = false,
                                 inlineStatus = true,
                                 alwaysShowKeys = false,
+                                onAskAgent = onAskAgent,
                             )
                             if (!imeVisible) {
                                 EditorDivider()
@@ -471,17 +474,20 @@ private fun WideCode(
                                 }
                                 val panelHeight = panelPane.size.coerceAtMost(panelLimit)
                                 when (panel) {
-                                    BottomPanel.TERMINAL -> Box(Modifier.fillMaxWidth().height(panelHeight)) {
-                                        TerminalScreen(
-                                            appVm = appVm,
-                                            serverId = serverId,
-                                            onBack = {},
-                                            embedded = true,
-                                            onAskAgent = onAskAgent,
-                                            onToggleTerminal = if (paneShortcuts) ({ toggleTerminal() }) else null,
-                                        )
-                                    }
-                                    BottomPanel.GIT -> ChangesPanel(vm = vm, modifier = Modifier.fillMaxWidth().height(panelHeight))
+                                    BottomPanel.TERMINAL -> TerminalPanel(
+                                        appVm = appVm,
+                                        serverId = serverId,
+                                        modifier = Modifier.fillMaxWidth().height(panelHeight),
+                                        onAskAgent = onAskAgent,
+                                        onToggleTerminal = if (paneShortcuts) ({ toggleTerminal() }) else null,
+                                    )
+                                    BottomPanel.GIT -> GitPane(
+                                        appVm = appVm,
+                                        serverId = serverId,
+                                        modifier = Modifier.fillMaxWidth().height(panelHeight),
+                                        onOpenFile = { path, line -> vm.open(path, line) },
+                                        onAskAgent = onAskAgent,
+                                    )
                                     BottomPanel.METRO -> MetroPanel(metro = vm.metro, modifier = Modifier.fillMaxWidth().height(panelHeight))
                                     BottomPanel.ANDROID -> AndroidPanel(android = vm.android, screen = vm.screen.takeIf { screenAvailable && !threePane }, modifier = Modifier.fillMaxWidth().height(panelHeight), onAskAgent = onAskAgent)
                                     null -> Unit
@@ -508,16 +514,12 @@ private fun WideCode(
                                         isThisPhone = device?.let { isThisPhone(it) } == true,
                                         modifier = Modifier.fillMaxSize(),
                                     )
-                                } else Box(Modifier.fillMaxSize().background(c.surface), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        "Device screen: run the Mac helper with scrcpy (Android) or idb-companion (iOS simulators)",
-                                        fontSize = 12.sp,
-                                        color = c.textSecondary,
-                                        maxLines = 4,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(24.dp),
-                                    )
-                                }
+                                } else HelperRequired(
+                                    feature = HelperFeature.SCREEN,
+                                    state = helperState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    onRetry = vm.screen::retryHelper,
+                                )
                             },
                         ) { editorAndPanel() }
                     } else {

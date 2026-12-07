@@ -764,6 +764,35 @@ Foundation of the prototype redesign (`docs/ui-ux-prototype.html`); Wave 1 featu
 - **Found while verifying:** at fontScale 1.5 the Sessions FAB overlaps its empty-state button
   (sessions workstream `.1.3`). Shell checked at 411 dp phone and 960/1280 dp tablet, light/dark.
 
+### UI/UX redesign integration (`opencode-android-app-5pm.7`)
+
+All workstreams (`.1.2` servers, `.1.3` sessions, `.2.1`/`.2.2` chat, `.3.1`/`.3.2` editor/files,
+`.4` diff/Git, `.5.1` terminal, `.5.2` helper, `.5.3` settings, `.6` offline) are merged into
+`feat/ui-ux-redesign`; 296 unit tests, 0 failures (5 opt-in live tests skipped), helper `npm test`
+green.
+- **Route/entry glue:** `Routes.GIT` (`git/{serverId}?path=<file>`) → `GitScreen`; the read-only
+  viewer has a **View changes** action; the Code tab's phone tree is `FilesScreen(compact = true)`
+  (`ProjectFileTree`), with an explicit **Edit** action on the Files route; the Code bottom panel
+  uses the published `TerminalPanel` and `GitPane`; the editor's Changes sheet uses `GitPane`; chat
+  now invokes the `.2.2` `ChatSlots.sessionStatus`/`sessionSheet` extras; the app update prompt uses
+  `.6`'s `UpdateDialog` (retryable failures).
+- **Bugs found by device QA and fixed:** `Segmented` children used `fillMaxHeight()`, so any
+  segmented control inside a full-height column (Diff/Git tabs) stretched to the whole screen — the
+  track now sizes to its 48 dp row (covered by `ShellUiTest.segmentedControlKeepsOneRowHeight`). The
+  Code phone route was still rendering the standalone Files browser; it now uses the compact
+  `ProjectFileTree` (search/recent/files/expand, upload and file actions).
+- **Device matrix checked** (opencode 2.4.5 live, `make serve` on :4199): 411×914 phone, 960×600,
+  800×600, 1280×800 tablet, 914×411 landscape phone; light/dark; fontScale 1.5 on tablet. Screens:
+  Servers (add/test/live), Sessions + project/branch context, Chat grouping/tool activity/composer/
+  session sheet, Code tree/editor/status/key row, bottom Terminal + Git panels, Diff (phone + tablet,
+  Changes/Git tabs), Settings, offline banner + saved-copy note (server stopped, then reconnected),
+  helper-required device column at 1280 dp. No crashes; TalkBack selected state observed on the rail.
+  Screenshots in `docs/ui-redesign-screens/`.
+- **Still manual/deferred:** permission/question sheets were not triggered live (need a model to
+  ask); notifications/FGS/update install, real helper pairing/LSP/Metro/adb/iOS, 1.x live server,
+  file upload/download and destructive Git discard flows remain device checks for the next pass.
+  Stale chat error banners stay until Retry/dismiss after an offline reconnect (minor).
+
 ### Code editor redesign (`opencode-android-app-5pm.3.1`)
 
 - **Phone editor** (pushed route) has at most four chrome rows around the document: project top bar

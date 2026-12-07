@@ -203,6 +203,7 @@ fun EditorScreen(
             showGit = true,
             inlineStatus = false,
             alwaysShowKeys = true,
+            onAskAgent = onAskAgent,
         )
     }
 }
@@ -381,6 +382,7 @@ fun EditorPane(
     showGit: Boolean = true,
     inlineStatus: Boolean = false,
     alwaysShowKeys: Boolean = false,
+    onAskAgent: (String) -> Unit = {},
 ) {
     val uiState = vm.ui.collectAsState()
     val ui = uiState.value
@@ -509,7 +511,7 @@ fun EditorPane(
             dismissButton = { TextButton(onClick = { vm.renameTo(null) }) { Text("Cancel") } },
         )
     }
-    if (changesOpen) ChangesSheet(vm = vm, onDismiss = { changesOpen = false })
+    if (changesOpen) ChangesSheet(appVm = appVm, serverId = serverId, vm = vm, onAskAgent = onAskAgent, onDismiss = { changesOpen = false })
 }
 
 /**
@@ -779,9 +781,21 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 /** Git "Changes": changed files → diff, plus Commit… (`git add -A && git commit -m`). No push yet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChangesSheet(vm: EditorViewModel, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = OcTheme.colors.surface) {
-        ChangesPanel(vm = vm, modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 640.dp))
+fun ChangesSheet(
+    appVm: AppViewModel,
+    serverId: String,
+    vm: EditorViewModel,
+    onAskAgent: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = OcTheme.colors.popup) {
+        dev.opencode.mobile.ui.diff.GitPane(
+            appVm = appVm,
+            serverId = serverId,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp, max = 640.dp),
+            onOpenFile = { path, line -> vm.open(path, line) },
+            onAskAgent = onAskAgent,
+        )
     }
 }
 

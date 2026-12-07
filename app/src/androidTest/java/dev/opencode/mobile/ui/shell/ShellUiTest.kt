@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -119,6 +120,25 @@ class ShellUiTest {
             }
         }
         rule.onNodeWithTag("tab_settings").assertIsSelected()
+    }
+
+    @Test
+    fun segmentedControlKeepsOneRowHeight() {
+        rule.setContent {
+            OpenCodeTheme(mode = ThemeMode.DARK, reducedMotion = true) {
+                Column(Modifier.fillMaxSize()) {
+                    dev.opencode.mobile.ui.common.Segmented(
+                        labels = listOf("Changes", "Git"),
+                        selected = 0,
+                        onSelect = {},
+                    )
+                }
+            }
+        }
+        // Regression: fillMaxHeight() on the segments stretched the track to the whole screen.
+        val bounds = rule.onNodeWithText("Changes").getUnclippedBoundsInRoot()
+        val height = bounds.bottom - bounds.top
+        org.junit.Assert.assertTrue("segment height $height > 56 dp", height <= 56.dp)
     }
 
     @Test
