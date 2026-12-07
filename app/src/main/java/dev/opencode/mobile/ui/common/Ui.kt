@@ -287,20 +287,3 @@ fun Banner(
         }
     }
 }
-
-/** "Offline · showing the copy saved 3 hours ago" — when a screen fell back to its saved copy. */
-@Composable
-fun SavedCopyNote(savedAt: Long, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    val ago = android.text.format.DateUtils.getRelativeTimeSpanString(
-        savedAt,
-        System.currentTimeMillis(),
-        android.text.format.DateUtils.MINUTE_IN_MILLIS,
-    )
-    Banner(
-        "Can't reach the server · showing the copy saved $ago.",
-        error = false,
-        onAction = onRetry,
-        actionLabel = "Retry",
-        modifier = modifier,
-    )
-}
