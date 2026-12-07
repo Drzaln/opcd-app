@@ -76,9 +76,22 @@ function languageFor(name: string): Extension {
     case "yaml": return yaml()
     case "xml": return xml()
     case "kotlin": return StreamLanguage.define(kotlin)
+    case "dotenv": return dotenv
     default: return []
   }
 }
+
+// .env files have no dedicated parser here; this only supplies `#` comment tokens so
+// toggleComment (Ctrl+/ and the key-row //) works. No highlighting.
+const dotenv = StreamLanguage.define({
+  name: "dotenv",
+  startState: () => ({}),
+  token(stream) {
+    stream.skipToEnd()
+    return null
+  },
+  languageData: { commentTokens: { line: "#" } },
+})
 
 // Colors come from CSS variables that Kotlin sets from OcTheme (see __ocSetTheme), so a theme
 // switch is just a variable update — no editor reconfiguration.

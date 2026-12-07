@@ -37,11 +37,13 @@ enum class EditorLanguage(val id: String, val label: String) {
     CSS("css", "CSS"),
     YAML("yaml", "YAML"),
     XML("xml", "XML"),
+    DOTENV("dotenv", "Dotenv"),
     PLAIN("plain", "Plain text");
 
     companion object {
         fun forPath(path: String): EditorLanguage {
             val name = path.substringAfterLast('/').lowercase()
+            if (name == ".env" || name.startsWith(".env.") || name.endsWith(".env")) return DOTENV
             return when (name.substringAfterLast('.', "")) {
                 "ts", "mts", "cts" -> TYPESCRIPT
                 "tsx" -> TSX

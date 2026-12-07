@@ -187,7 +187,8 @@ Screens use standard Android navigation animations (slide in/out on push, revers
    tables, quotes, rules, links and code blocks.
 3. **Type** with the soft keyboard. The key row above it has `Tab // ⇡ ⇣ Sel+ ← → { } ( ) [ ] < > = ' " ;`
    and undo; brackets and quotes pair up, Enter keeps the indent, `//` toggles comments on the
-   selection, `⇡`/`⇣` add a cursor above/below (tap again for more) and `Sel+` selects the next
+   selection (language-aware: `#` in YAML/.env, block comments in CSS/XML/Markdown), `⇡`/`⇣` add a
+   cursor above/below (tap again for more) and `Sel+` selects the next
    occurrence of the word/selection. With a hardware keyboard: Ctrl+S save,
    Ctrl+P go to file, Ctrl+F find, Ctrl+G go to line, Ctrl+/ toggle comment, Ctrl+D select next
    occurrence, Ctrl+Alt+↑/↓ add cursor, Esc collapse to one cursor, Alt+↑/↓ move line.
