@@ -12,6 +12,7 @@ const base = `http://127.0.0.1:${port}`
 const home = mkdtempSync(join(tmpdir(), "oc-helper-home-"))
 const project = mkdtempSync(join(tmpdir(), "oc-helper-proj-"))
 let helper
+let helperLog = ""
 const fakeAdb = join(home, "fake-adb")
 
 // Stand-in adb: canned `devices -l`, connect/pair/reverse answers, and a short logcat.
@@ -115,7 +116,8 @@ before(async () => {
     stdio: ["ignore", "pipe", "pipe"],
   })
   await new Promise((resolve, reject) => {
-    helper.stdout.on("data", (d) => { if (String(d).includes("listening")) resolve() })
+    helper.stdout.on("data", (d) => { helperLog += String(d); if (String(d).includes("listening")) resolve() })
+    helper.stderr.on("data", (d) => { helperLog += String(d) })
     helper.on("exit", (c) => reject(new Error(`helper exited ${c}`)))
   })
 })
@@ -140,6 +142,9 @@ test("info + pairing", async () => {
   const devices = JSON.parse(readFileSync(join(home, ".config", "opencode-mobile-helper", "devices.json"), "utf8"))
   assert.equal(devices.length, 1)
   assert.ok(!JSON.stringify(devices).includes(token), "token stored only as a hash")
+  await new Promise((r) => setTimeout(r, 100))
+  assert.ok(!helperLog.includes(token), "the helper never prints the bearer token")
+  assert.ok(!helperLog.includes(`code ${start.code}`), "the helper never prints the pairing code")
 })
 
 function connect(auth) {
@@ -207,7 +212,42 @@ test("lsp: completions + diagnostics through the relay, and format", async () =>
   assert.equal(formatted.text, "const a = { b: 1 };\n")
   assert.deepEqual(formatted.steps, ["prettier"])
   assert.match((await rpc("format", { root: project, path: "../evil.ts", text: "x" })).error.message, /outside/)
+
+  // Reconnect: after a stop, a fresh session (what the editor does when the page reloads) works.
+  assert.ok((await rpc("lsp.stop", { session })).result.ok)
+  session = (await rpc("lsp.start", { root: project })).result.session
+  const again = await lsp("initialize", { processId: null, rootUri: `file://${project}`, capabilities: {} })
+  assert.ok(again.result.capabilities.completionProvider, "a second relay session initializes")
+  assert.ok((await rpc("lsp.stop", { session })).result.ok)
   ws.close()
+})
+
+test("pair.revoke: a phone unpairs itself and its token stops working", async () => {
+  const start = await (await post("/helper/pair/start", { device: "Second phone" })).json()
+  const res = await post("/helper/pair/wait", { requestId: start.requestId })
+  assert.equal(res.status, 200)
+  const own = (await res.json()).token
+
+  const ws = await connect(own)
+  const revoked = await new Promise((resolve) => {
+    ws.on("message", (raw) => { const m = JSON.parse(String(raw)); if (m.id === 1) resolve(m) })
+    ws.send(JSON.stringify({ id: 1, method: "pair.revoke", params: {} }))
+  })
+  assert.equal(revoked.result.removed, true)
+  ws.close()
+
+  const devices = JSON.parse(readFileSync(join(home, ".config", "opencode-mobile-helper", "devices.json"), "utf8"))
+  assert.equal(devices.length, 1, "only the first phone is still paired")
+  await assert.rejects(connect(own), /401/, "the revoked token can't reconnect")
+
+  // Re-pair: the same phone pairs again and gets a fresh token (what "Pair" does after Unpair).
+  const again = await (await post("/helper/pair/start", { device: "Second phone" })).json()
+  const againRes = await post("/helper/pair/wait", { requestId: again.requestId })
+  assert.equal(againRes.status, 200)
+  const fresh = (await againRes.json()).token
+  assert.notEqual(fresh, own)
+  const reconnected = await connect(fresh)
+  reconnected.close()
 })
 
 // A stand-in for `react-native start`: answers /status and /reload like Metro, repaints a progress

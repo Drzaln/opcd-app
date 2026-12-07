@@ -56,8 +56,10 @@ function run(cmd: string, args: string[], root: string, token: string | undefine
       if (out.length >= cap) { killed = true; child.kill("SIGTERM") }
     })
     child.on("error", () => { missing = true; clearTimeout(timer) })
-    child.on("close", (code) => {
+    child.on("close", (code, signal) => {
       clearTimeout(timer)
+      // Killed by cancelSearch (or the timeout): the result is partial, not a clean "no matches".
+      if (signal != null) killed = true
       if (token) running.delete(token)
       resolve({ out, missing, killed, code })
     })
