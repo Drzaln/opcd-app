@@ -11,12 +11,67 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
+/** One saved screen payload, keyed by what it shows (`messages:<server>:<session>`, `diff:…`, …). */
 @Entity(tableName = "cache")
 data class CacheEntry(
     @PrimaryKey val key: String,
     val json: String,
     val updatedAt: Long,
 )
+
+/** Key/size/age of a saved entry, for the size cap. Never carries the payload. */
+data class CacheEntryMeta(
+    val key: String,
+    val bytes: Long,
+    val updatedAt: Long,
+)
+
+/**
+ * The cache's rules, kept pure so they can be unit-tested without Room or a Context: 30-day age
+ * prune, a 24 MB payload cap with oldest-first eviction, and the outbox as the one exempt key (a
+ * queued prompt is user data, not a screen snapshot).
+ */
+object CachePolicy {
+    const val OUTBOX_KEY = "outbox"
+    const val MAX_BYTES = 24L * 1024 * 1024
+    const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
+
+    /** Check the payload size once per this many writes (not on every stream-driven refresh). */
+    const val TRIM_EVERY = 100
+
+    fun isExempt(key: String): Boolean = key == OUTBOX_KEY
+
+    fun expiredBefore(now: Long, maxAgeMs: Long = MAX_AGE_MS): Long = now - maxAgeMs
+
+    fun shouldTrim(writeCount: Int, every: Int = TRIM_EVERY): Boolean =
+        every > 0 && writeCount > 0 && writeCount % every == 0
+
+    /** Payload bytes (UTF-8), matching SQLite's `LENGTH(CAST(json AS BLOB))`. */
+    fun payloadBytes(json: String): Long = json.toByteArray(Charsets.UTF_8).size.toLong()
+
+    /**
+     * Keys to delete, oldest first, until the non-exempt payload fits [maxBytes]. Entries are
+     * removed whole, so a big screen payload does not leave a half copy behind.
+     */
+    fun trimKeys(
+        entries: List<CacheEntryMeta>,
+        maxBytes: Long = MAX_BYTES,
+    ): List<String> {
+        var total = entries.filterNot { isExempt(it.key) }.sumOf { it.bytes }
+        if (total <= maxBytes) return emptyList()
+        val drop = mutableListOf<String>()
+        for (entry in entries.sortedWith(compareBy({ it.updatedAt }, { it.key }))) {
+            if (total <= maxBytes) break
+            if (isExempt(entry.key)) continue
+            drop += entry.key
+            total -= entry.bytes
+        }
+        return drop
+    }
+
+    /** Deletes applied in one transaction; kept as batches so a hostile cache cannot stall SQLite. */
+    const val TRIM_BATCH = 16
+}
 
 @Dao
 interface CacheDao {
@@ -29,19 +84,18 @@ interface CacheDao {
     @Query("DELETE FROM cache")
     suspend fun clear()
 
-    /** Drops entries not refreshed since [before] (keeps the offline copy from growing forever). */
-    @Query("DELETE FROM cache WHERE updatedAt < :before AND key != 'outbox'")
-    suspend fun prune(before: Long)
+    /** Drops entries not refreshed since [before], always keeping the outbox. */
+    @Query("DELETE FROM cache WHERE updatedAt < :before AND key != :exempt")
+    suspend fun prune(before: Long, exempt: String = CachePolicy.OUTBOX_KEY)
 
-    /** Approximate on-disk payload size; used to keep the cache under a hard cap. */
+    @Query("SELECT key, LENGTH(CAST(json AS BLOB)) AS bytes, updatedAt FROM cache WHERE key != :exempt")
+    suspend fun meta(exempt: String = CachePolicy.OUTBOX_KEY): List<CacheEntryMeta>
+
+    @Query("DELETE FROM cache WHERE key IN (:keys) AND key != :exempt")
+    suspend fun delete(keys: List<String>, exempt: String = CachePolicy.OUTBOX_KEY)
+
     @Query("SELECT COALESCE(SUM(LENGTH(CAST(json AS BLOB))), 0) FROM cache")
     suspend fun sizeBytes(): Long
-
-    @Query(
-        "DELETE FROM cache WHERE key != 'outbox' AND key IN " +
-            "(SELECT key FROM cache WHERE key != 'outbox' ORDER BY updatedAt ASC LIMIT :limit)",
-    )
-    suspend fun deleteOldest(limit: Int)
 }
 
 @Database(entities = [CacheEntry::class], version = 1, exportSchema = false)
@@ -66,25 +120,32 @@ class CacheStore(context: Context) {
 
     suspend fun put(key: String, json: String) {
         runCatching { dao.put(CacheEntry(key, json, System.currentTimeMillis())) }
-        if (pruned.compareAndSet(false, true)) runCatching { dao.prune(System.currentTimeMillis() - 30L * 24 * 3600 * 1000) }
-        // The age prune alone lets a busy month pile up: diff/message snapshots can be MBs each.
-        // Check the payload size occasionally (not on every stream-driven message refresh).
-        if (writes.incrementAndGet() % 100 == 1) runCatching { trimToSize() }
-    }
-
-    private suspend fun trimToSize() {
-        var bytes = dao.sizeBytes()
-        var rounds = 0
-        while (bytes > MAX_BYTES && rounds++ < 64) {
-            dao.deleteOldest(16)
-            bytes = dao.sizeBytes()
+        if (CachePolicy.isExempt(key)) return
+        if (pruned.compareAndSet(false, true)) runCatching { pruneNow() }
+        if (CachePolicy.shouldTrim(writes.incrementAndGet())) {
+            // The once-per-process prune is not enough on a long-lived install; re-run it with the
+            // occasional size check instead of only at the first write.
+            runCatching { pruneNow() }
+            runCatching { trimToSize() }
         }
     }
 
-    private companion object {
-        /** Hard cap for the offline copy; oldest entries go first. */
-        const val MAX_BYTES = 24L * 1024 * 1024
+    /** Age prune (30 days by default); the outbox key is never removed. */
+    suspend fun pruneNow(now: Long = System.currentTimeMillis()) {
+        runCatching { dao.prune(CachePolicy.expiredBefore(now)) }
     }
+
+    /** Enforces the payload cap right now (also used by tests/diagnostics). */
+    suspend fun trimToSize() {
+        val meta = runCatching { dao.meta() }.getOrDefault(emptyList())
+        val keys = CachePolicy.trimKeys(meta)
+        if (keys.isEmpty()) return
+        for (batch in keys.chunked(CachePolicy.TRIM_BATCH)) {
+            runCatching { dao.delete(batch) }
+        }
+    }
+
+    suspend fun sizeBytes(): Long = runCatching { dao.sizeBytes() }.getOrDefault(0L)
 
     suspend fun clear() {
         runCatching { dao.clear() }
