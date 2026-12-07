@@ -63,9 +63,11 @@ test("rejects empty and oversized queries", async () => {
 test("cancel kills the in-flight search child and reports truncation", async () => {
   const bin = mkdtempSync(join(tmpdir(), "oc-search-bin-"))
   const marker = join(bin, "killed")
+  const ready = join(bin, "ready")
   const fakeRg = join(bin, "rg")
   writeFileSync(fakeRg, `#!/usr/bin/env node
 const { writeFileSync } = require("node:fs")
+writeFileSync(${JSON.stringify(ready)}, "")
 process.once("SIGTERM", () => {
   writeFileSync(${JSON.stringify(marker)}, "")
   process.removeAllListeners("SIGTERM")
@@ -79,7 +81,9 @@ setTimeout(() => {}, 10000)
   const root = fixture()
   try {
     const pendingSearch = contentSearch(root, "needle", { token: "cancel-test" })
-    await new Promise((resolve) => setTimeout(resolve, 300)) // let the fake rg install its TERM trap
+    // Wait until the fake rg is actually running (spawn can be slower than a fixed sleep).
+    for (let i = 0; i < 200 && !existsSync(ready); i++) await new Promise((resolve) => setTimeout(resolve, 25))
+    assert.ok(existsSync(ready), "the fake rg started")
     cancelSearch("cancel-test")
     const result = await pendingSearch
     assert.equal(result.engine, "rg")

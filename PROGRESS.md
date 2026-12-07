@@ -786,6 +786,10 @@ green.
   lives after those properties. Found by a clean install at fontScale 2.0.
 - **fontScale 2.0** checked on Servers (fresh install): text reflows/wraps, no clipping crash; 1.5
   checked across Sessions/Code/Settings.
+- **Helper search cancel race fixed** (found by a flaky `npm test`): a cancel that arrived before
+  the rg/git-grep/grep child was registered was lost. Tokens are now remembered and the next spawned
+  engine is killed immediately; the test waits for the fake engine to start instead of sleeping.
+  `npm test` 22/22 stable across 3 runs.
 - **Device matrix checked** (opencode 2.4.5 live, `make serve` on :4199): 411×914 phone, 960×600,
   800×600, 1280×800 tablet, 914×411 landscape phone; light/dark; fontScale 1.5 on tablet. Screens:
   Servers (add/test/live), Sessions + project/branch context, Chat grouping/tool activity/composer/

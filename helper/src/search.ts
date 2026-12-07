@@ -17,12 +17,16 @@ export interface SearchResponse {
 }
 
 const running = new Map<string, ChildProcess>()
+// Cancels can arrive before the engine process is registered (or between fallbacks). Remember the
+// token so the search stops as soon as it reaches a child instead of running to completion.
+const cancelled = new Set<string>()
 const MAX_FILES = 200
 const MAX_LINE_CHARS = 500
 
 /** Kill an in-flight search started with this token (query changed, screen left). */
 export function cancelSearch(token: string | undefined): void {
   if (!token) return
+  cancelled.add(token)
   const child = running.get(token)
   if (child) {
     child.kill("SIGTERM")
@@ -50,6 +54,10 @@ function run(cmd: string, args: string[], root: string, token: string | undefine
     let out = ""
     let killed = false
     let missing = false
+    if (token && cancelled.has(token)) {
+      killed = true
+      child.kill("SIGTERM")
+    }
     const timer = setTimeout(() => { killed = true; child.kill("SIGTERM") }, 15_000)
     child.stdout?.on("data", (chunk: Buffer) => {
       if (out.length < cap) out += chunk.toString("utf8")
@@ -60,7 +68,7 @@ function run(cmd: string, args: string[], root: string, token: string | undefine
       clearTimeout(timer)
       // Killed by cancelSearch (or the timeout): the result is partial, not a clean "no matches".
       if (signal != null) killed = true
-      if (token) running.delete(token)
+      if (token) { running.delete(token); cancelled.delete(token) }
       resolve({ out, missing, killed, code })
     })
   })
