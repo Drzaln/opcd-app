@@ -96,23 +96,6 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
         viewModelScope.launch { store.setTheme(mode.name.lowercase()) }
     }
 
-    init {
-        // AppViewModel is created by the activity, so the process is foreground until ON_STOP.
-        NotifyGate.setForeground(true)
-        watchNetwork()
-        viewModelScope.launch {
-            store.currentDirectory.collect { dir ->
-                if (_currentDirectory.value != dir) _currentDirectory.value = dir
-            }
-        }
-        // Starts the watcher only if the toggle is on and the system still allows notifications;
-        // stops it when a permission was revoked between runs.
-        refreshNotificationState()
-        watchPrompts()
-        startConnectionWatch()
-        viewModelScope.launch { activeServer.collect { app.helper.attach(it) } }
-    }
-
     val helper: StateFlow<dev.opencode.mobile.data.net.HelperState> get() = app.helper.state
 
     fun refreshHelper() = app.helper.refresh()
@@ -150,6 +133,23 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
         combine(store.notificationsEnabled, _notificationReadiness) { enabled, readiness ->
             NotificationPermission.status(enabled, readiness)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, NotificationStatus.OFF)
+
+    init {
+        // AppViewModel is created by the activity, so the process is foreground until ON_STOP.
+        NotifyGate.setForeground(true)
+        watchNetwork()
+        viewModelScope.launch {
+            store.currentDirectory.collect { dir ->
+                if (_currentDirectory.value != dir) _currentDirectory.value = dir
+            }
+        }
+        // Must run after the notification state properties above: Main.immediate can resume this
+        // before the constructor finished, and a null _notificationReadiness crashed fresh installs.
+        refreshNotificationState()
+        watchPrompts()
+        startConnectionWatch()
+        viewModelScope.launch { activeServer.collect { app.helper.attach(it) } }
+    }
 
     /**
      * Persists the intent and (re)starts the watcher only when the system allows it. Enabling

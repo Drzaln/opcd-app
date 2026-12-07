@@ -315,6 +315,9 @@ Single `:app` module. No DI framework.
 - `Segmented` segments must not use `fillMaxHeight()`: in a full-height parent the row then takes
   the whole screen (this broke Diff's Changes/Git tabs). Keep the track at a 48 dp `heightIn`; the
   `ShellUiTest` guards it.
+- **Keep `AppViewModel.init` after every property it touches.** `viewModelScope.launch` runs on
+  `Main.immediate`, so a coroutine can resume before later fields initialize; the notification
+  readiness write crashed fresh installs when init was above those properties.
 - kapt: a `private` nested class inside a `private companion object` breaks stub generation
   ("duplicate class"); use top-level `internal` declarations.
 - A property named `android` (e.g. in a ViewModel) shadows the `android.*` package in that class — use

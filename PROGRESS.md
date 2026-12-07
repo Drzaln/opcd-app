@@ -780,7 +780,12 @@ green.
   segmented control inside a full-height column (Diff/Git tabs) stretched to the whole screen — the
   track now sizes to its 48 dp row (covered by `ShellUiTest.segmentedControlKeepsOneRowHeight`). The
   Code phone route was still rendering the standalone Files browser; it now uses the compact
-  `ProjectFileTree` (search/recent/files/expand, upload and file actions).
+  `ProjectFileTree` (search/recent/files/expand, upload and file actions). **Fresh-install crash:**
+  `AppViewModel.init` ran before the `.6` notification state fields initialized; `Main.immediate`
+  could write `_notificationReadiness` (null) before the constructor finished. The init block now
+  lives after those properties. Found by a clean install at fontScale 2.0.
+- **fontScale 2.0** checked on Servers (fresh install): text reflows/wraps, no clipping crash; 1.5
+  checked across Sessions/Code/Settings.
 - **Device matrix checked** (opencode 2.4.5 live, `make serve` on :4199): 411×914 phone, 960×600,
   800×600, 1280×800 tablet, 914×411 landscape phone; light/dark; fontScale 1.5 on tablet. Screens:
   Servers (add/test/live), Sessions + project/branch context, Chat grouping/tool activity/composer/
