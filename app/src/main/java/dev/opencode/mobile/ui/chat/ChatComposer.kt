@@ -106,7 +106,7 @@ internal fun ChatComposer(
             Modifier
                 .fillMaxWidth()
                 .chatMeasure()
-                .padding(start = OcSpace.sm, end = OcSpace.sm, top = OcSpace.xs, bottom = OcSpace.sm),
+                .padding(OcSpace.sm),
         ) {
             if (queued > 0 && !busy) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = OcSpace.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -123,7 +123,8 @@ internal fun ChatComposer(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(OcRadius.composer))
                     .background(c.surface)
-                    .border(1.dp, c.control, RoundedCornerShape(OcRadius.composer)),
+                    .border(1.dp, c.control, RoundedCornerShape(OcRadius.composer))
+                    .padding(OcSpace.lg),
             ) {
                 if (attachments.isNotEmpty()) {
                     val override = slots.composerAttachments
@@ -133,13 +134,10 @@ internal fun ChatComposer(
                         AttachmentChips(attachments, onRemoveAttachment)
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(start = OcSpace.xs, end = OcSpace.lg, top = OcSpace.xs),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     if (commands.isNotEmpty() && !busy) {
                         CommandMenu(commands = commands, onPick = { name -> onValueChange("/$name ") })
-                        Spacer(Modifier.width(OcSpace.sm))
+                        Spacer(Modifier.width(OcSpace.md))
                     }
                     AttachMenu(enabled = enabled, onPickPhoto = onPickPhoto, onPickFile = onPickFile, onSketch = onSketch)
                     BasicTextField(
@@ -183,7 +181,7 @@ internal fun ChatComposer(
                         ) {
                             Icon(Icons.Filled.Stop, contentDescription = "Stop", modifier = Modifier.size(20.dp))
                         }
-                        Spacer(Modifier.width(OcSpace.sm))
+                        Spacer(Modifier.width(OcSpace.md))
                     }
                     FilledIconButton(
                         onClick = onSend,
@@ -193,8 +191,8 @@ internal fun ChatComposer(
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = c.accent,
                             contentColor = c.onAccent,
-                            disabledContainerColor = c.surfaceVariant,
-                            disabledContentColor = c.textSecondary,
+                            disabledContainerColor = c.accent,
+                            disabledContentColor = c.onAccent,
                         ),
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", modifier = Modifier.size(20.dp))
@@ -204,7 +202,7 @@ internal fun ChatComposer(
                     Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(start = 48.dp, end = OcSpace.sm, bottom = OcSpace.sm, top = OcSpace.xxs),
+                        .padding(top = OcSpace.sm),
                     horizontalArrangement = Arrangement.spacedBy(OcSpace.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -248,7 +246,7 @@ internal fun ChatComposer(
                     }
                 }
                 slots.composerFooter?.let { footer ->
-                    Box(Modifier.fillMaxWidth().padding(horizontal = OcSpace.sm, vertical = OcSpace.xs)) { footer() }
+                    Box(Modifier.fillMaxWidth().padding(top = OcSpace.sm)) { footer() }
                 }
             }
         }
@@ -262,7 +260,7 @@ private fun AttachmentChips(attachments: List<Attachment>, onRemove: (String) ->
         Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(start = OcSpace.sm, end = OcSpace.sm, top = OcSpace.sm),
+            .padding(bottom = OcSpace.sm),
         horizontalArrangement = Arrangement.spacedBy(OcSpace.xs),
     ) {
         for (attachment in attachments) {
