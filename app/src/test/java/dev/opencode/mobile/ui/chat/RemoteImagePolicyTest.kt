@@ -15,6 +15,17 @@ class RemoteImagePolicyTest {
         assertFalse(RemoteImagePolicy.isAllowed("ftp://example.com/a.png"))
         assertFalse(RemoteImagePolicy.isAllowed("https:///nohost"))
         assertFalse(RemoteImagePolicy.isAllowed(null))
+        assertTrue(RemoteImagePolicy.isAllowed("HTTPS://EXAMPLE.COM/a.png"))
+        // Never send credentials embedded in a message URL.
+        assertFalse(RemoteImagePolicy.isAllowed("https://user:pass@example.com/a.png"))
+    }
+
+    @Test
+    fun downloadedImagesExpire() {
+        val now = 10L * 24 * 3600 * 1000
+        assertTrue(RemoteImagePolicy.isExpired(0, now))
+        assertFalse(RemoteImagePolicy.isExpired(now - 3600 * 1000, now))
+        assertTrue(RemoteImagePolicy.isExpired(now - 2 * 3600 * 1000, now, maxAge = 3600 * 1000))
     }
 
     @Test

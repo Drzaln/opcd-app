@@ -14,8 +14,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Bounded remote-image loader for chat file parts: memory LRU + disk cache under `cacheDir`, both
- * capped, off the main thread, no Authorization header (an arbitrary URL must never see the server
- * credentials). Local `data:` URLs stay in ChatScreen's decoder.
+ * capped, off the main thread. It deliberately owns a bare OkHttp client with no interceptor, no
+ * Authorization header and no cookies reference: an arbitrary URL from a message must never see the
+ * opencode server's credentials. Local `data:` URLs stay in ChatTurns' decoder.
  */
 object RemoteImages {
     private val client = OkHttpClient.Builder()
@@ -32,10 +33,13 @@ object RemoteImages {
         if (!RemoteImagePolicy.isAllowed(url)) return@withContext null
         memory.get(url)?.let { return@withContext it }
         val file = cacheFile(context, url)
+        val cached = file.isFile && file.length() in 1..RemoteImagePolicy.MAX_BYTES &&
+            !RemoteImagePolicy.isExpired(file.lastModified(), System.currentTimeMillis())
         val bytes = runCatching {
-            if (file.isFile && file.length() in 1..RemoteImagePolicy.MAX_BYTES) {
+            if (cached) {
                 file.readBytes()
             } else {
+                if (file.exists()) file.delete()
                 download(url)?.also { writeCache(file, it) } ?: return@withContext null
             }
         }.getOrNull() ?: return@withContext null
@@ -45,7 +49,8 @@ object RemoteImages {
     }
 
     private fun download(url: String): ByteArray? {
-        val request = Request.Builder().url(url).build()
+        // No auth headers here on purpose (see the class comment).
+        val request = Request.Builder().url(url).header("Accept", "image/*").build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
             val finalUrl = response.request.url.toString()
@@ -79,6 +84,20 @@ object RemoteImages {
         return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }.getOrNull()
     }
 
+    /**
+     * Drops temp files, expired downloads and keeps the disk cache under its cap. Called when a
+     * chat opens (see `AttachmentCache`) so a long-lived install doesn't accumulate screenshots.
+     */
+    fun sweep(context: Context, now: Long = System.currentTimeMillis()) {
+        val dir = cacheDir(context)
+        dir.listFiles()?.forEach { file ->
+            if (file.name.endsWith(".tmp") || RemoteImagePolicy.isExpired(file.lastModified(), now)) {
+                runCatching { file.delete() }
+            }
+        }
+        prune(dir)
+    }
+
     private fun cacheDir(context: Context): File = File(context.cacheDir, "remote-images").apply { mkdirs() }
 
     private fun cacheFile(context: Context, url: String): File {
@@ -95,7 +114,7 @@ object RemoteImages {
         }
     }
 
-    /** Keeps the disk cache under its cap, oldest first. Cheap: only runs on a fresh download. */
+    /** Keeps the disk cache under its cap, oldest first. Cheap: only runs on a fresh download/sweep. */
     private fun prune(dir: File?) {
         val files = dir?.listFiles() ?: return
         var total = files.sumOf { it.length() }
