@@ -141,7 +141,7 @@ fun Segmented(
             .clip(Ui.controlShape)
             .background(c.surfaceVariant.copy(alpha = 0.6f))
             .heightIn(min = OcSize.touch)
-            .padding(horizontal = 3.dp)
+            .padding(horizontal = 4.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -178,7 +178,7 @@ fun Segmented(
                         else Text(
                             b, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = c.errorText,
                             modifier = Modifier.clip(RoundedCornerShape(OcRadius.control))
-                                .background(c.errorBg).padding(horizontal = 5.dp, vertical = 1.dp),
+                                .background(c.errorBg).padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
                 }
@@ -192,12 +192,12 @@ fun Segmented(
 fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier, dot: Boolean = true) {
     Row(
         modifier.clip(CircleShape).background(color.copy(alpha = 0.14f))
-            .padding(horizontal = OcSpace.sm, vertical = 3.dp),
+            .padding(horizontal = OcSpace.sm, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (dot) {
             Box(Modifier.size(6.dp).clip(CircleShape).background(color))
-            Spacer(Modifier.size(5.dp))
+            Spacer(Modifier.size(6.dp))
         }
         Text(text, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
     }
@@ -274,7 +274,7 @@ fun Banner(
             color = if (error) c.errorText else c.textBody,
             maxLines = 4,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(start = 10.dp, end = 4.dp),
+            modifier = Modifier.weight(1f).padding(start = 8.dp, end = 4.dp),
         )
         if (actionLabel != null && onAction != null) {
             TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 12.dp)) {

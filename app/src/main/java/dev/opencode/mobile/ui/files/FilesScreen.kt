@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -336,20 +337,25 @@ fun FilesScreen(
     }
 
     if (compact) {
-        ProjectFileTree(
-            appVm = appVm,
-            serverId = serverId,
-            dir = dir,
-            onOpenDir = onOpenDir,
-            onOpenFile = onOpenFile,
-            onViewReadOnly = onViewReadOnly,
-            onEditFile = onEditFile,
-            selectedPath = selectedPath,
-            recentFiles = recentFiles,
-            title = title,
-            actions = actions,
-            modifier = Modifier.fillMaxSize(),
-        )
+        // The compact tree is the phone Code tab: keep its bottom navigation (the early return used
+        // to skip the Scaffold below, leaving the Code tab without any way to switch tabs).
+        Column(Modifier.fillMaxSize()) {
+            ProjectFileTree(
+                appVm = appVm,
+                serverId = serverId,
+                dir = dir,
+                onOpenDir = onOpenDir,
+                onOpenFile = onOpenFile,
+                onViewReadOnly = onViewReadOnly,
+                onEditFile = onEditFile,
+                selectedPath = selectedPath,
+                recentFiles = recentFiles,
+                title = title,
+                actions = actions,
+                modifier = Modifier.weight(1f).fillMaxWidth().statusBarsPadding(),
+            )
+            bottomBar()
+        }
         return
     }
 

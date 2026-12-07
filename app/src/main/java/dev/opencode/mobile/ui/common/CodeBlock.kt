@@ -104,7 +104,7 @@ fun CodeBlock(
         Box(
             Modifier
                 .horizontalScroll(scroll)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Text(
                 text = highlighted,

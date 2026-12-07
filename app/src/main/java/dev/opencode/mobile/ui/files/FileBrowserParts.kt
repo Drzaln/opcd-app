@@ -93,7 +93,7 @@ internal fun FileBreadcrumb(
             onClick = { onOpenDir("") },
         )
         for (index in segments.indices) {
-            Text("/", color = c.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 1.dp))
+            Text("/", color = c.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 2.dp))
             BreadcrumbCrumb(
                 label = segments[index],
                 leadingHome = false,

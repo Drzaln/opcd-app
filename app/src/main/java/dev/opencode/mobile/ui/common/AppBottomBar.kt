@@ -122,7 +122,7 @@ private fun BottomTabItem(tab: AppTab, selected: Boolean, modifier: Modifier, on
                 modifier = Modifier.size(OcSize.icon),
             )
         }
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             tab.label,
             fontSize = 10.5.sp,
@@ -203,7 +203,7 @@ private fun RailItem(tab: AppTab, selected: Boolean, labels: Boolean, onClick: (
             )
         }
         if (labels) {
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 tab.label,
                 fontSize = 9.5.sp,

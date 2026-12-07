@@ -418,7 +418,7 @@ internal fun EmbeddedTabs(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        Modifier.padding(start = 10.dp).size(6.dp).clip(CircleShape)
+                        Modifier.padding(start = 8.dp).size(6.dp).clip(CircleShape)
                             .background(if (running) c.green else c.faint),
                     )
                     Text(

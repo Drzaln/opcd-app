@@ -786,6 +786,18 @@ green.
   lives after those properties. Found by a clean install at fontScale 2.0.
 - **fontScale 2.0** checked on Servers (fresh install): text reflows/wraps, no clipping crash; 1.5
   checked across Sessions/Code/Settings.
+- **Spacing convention:** all `padding`/`spacedBy`/`Spacer` values in `ui/**` normalized to the
+  2/4/6/8/12/16/24 scale (56 only for icon alignment). This also caught two phone Code bugs: the
+  compact tree's early return dropped the bottom navigation, and its header drew under the status
+  bar (Metro/Android icons weren't tappable). Both fixed and re-verified on the physical phone.
+- **Physical phone (vivo I2219, Android 16/API 36, release build)** against a temp opencode 2.4.5
+  server and the Mac helper: add/test/switch server, project selector (custom path), new session +
+  streaming reply, grouped turn/byline/usage, Code tree → editor edit/save (verified on disk), terminal
+  PTY (`pwd`), helper pairing (real Mac dialog), **TypeScript LSP ready** on a TS file, Metro panel
+  (correct "no package.json" state), adb device `I2219 · Wi-Fi` + logcat stream, screen guard for the
+  phone you're holding. Test server/project and pairing were removed afterwards; the user's `mac`
+  server and repo folder were restored. Live Metro bundling/Android build-run needed an RN project;
+  iOS live screen needed a booted simulator (helper advertises `ios`).
 - **Helper search cancel race fixed** (found by a flaky `npm test`): a cancel that arrived before
   the rg/git-grep/grep child was registered was lost. Tokens are now remembered and the next spawned
   engine is killed immediately; the test waits for the fake engine to start instead of sleeping.

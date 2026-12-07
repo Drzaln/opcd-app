@@ -664,7 +664,7 @@ private fun ConflictDialog(vm: EditorViewModel, conflict: SaveConflict) {
                     fontSize = 14.sp,
                 )
                 if (conflict.showDiff) {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text("Mac version → your version", fontSize = 12.sp, color = c.textSecondary)
                     Spacer(Modifier.height(4.dp))
                     DiffList(conflict.diff, Modifier.heightIn(max = 360.dp))
@@ -700,7 +700,7 @@ fun DiffList(lines: List<DiffLine>, modifier: Modifier = Modifier) {
                 color = fg,
                 softWrap = false,
                 maxLines = 1,
-                modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 6.dp, vertical = 1.dp),
+                modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
         if (lines.isEmpty()) item { Text("No differences", color = c.textSecondary, modifier = Modifier.padding(8.dp)) }
@@ -751,7 +751,7 @@ private fun GoToFileDialog(vm: EditorViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(Icons.Outlined.Description, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(8.dp))
                             Column {
                                 Text(path.substringAfterLast('/'), fontSize = 14.sp, color = c.textPrimary, maxLines = 1)
                                 Text(path, fontSize = 11.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.StartEllipsis)
@@ -1093,7 +1093,7 @@ fun EditorPreviewPane(vm: EditorViewModel, modifier: Modifier = Modifier) {
     val c = OcTheme.colors
     Column(modifier.background(c.bg)) {
         Row(
-            Modifier.fillMaxWidth().background(c.surface).padding(start = 14.dp, end = 2.dp),
+            Modifier.fillMaxWidth().background(c.surface).padding(start = 16.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Outlined.Visibility, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(16.dp))

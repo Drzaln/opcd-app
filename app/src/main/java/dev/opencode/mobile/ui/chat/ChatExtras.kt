@@ -211,7 +211,7 @@ private fun TodoRow(todo: Todo) {
             .semantics(mergeDescendants = true) { stateDescription = todoStatusLabel(todo.status) },
         verticalAlignment = Alignment.Top,
     ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(OcSize.iconSmall).padding(top = 1.dp))
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(OcSize.iconSmall).padding(top = 2.dp))
         Spacer(Modifier.width(OcSpace.sm))
         Text(
             todo.content,

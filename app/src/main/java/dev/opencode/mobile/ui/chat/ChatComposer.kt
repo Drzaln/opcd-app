@@ -145,7 +145,7 @@ internal fun ChatComposer(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = OcSize.touch, max = 160.dp)
-                            .padding(horizontal = OcSpace.xs, vertical = 13.dp),
+                            .padding(horizontal = OcSpace.xs, vertical = 12.dp),
                         textStyle = OcType.body().copy(fontSize = 15.sp, lineHeight = 22.sp, color = c.textPrimary),
                         maxLines = 7,
                         cursorBrush = SolidColor(c.link),
@@ -343,7 +343,7 @@ private fun SlashButton(commands: List<Command>, onPick: (String) -> Unit) {
                 .clip(RoundedCornerShape(OcRadius.control))
                 .focusRing()
                 .clickable(role = Role.Button, onClickLabel = "Slash commands") { expanded = true }
-                .padding(1.dp),
+                .padding(2.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text("/", fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = c.textSecondary)

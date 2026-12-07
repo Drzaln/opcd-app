@@ -422,7 +422,7 @@ fun LogLineRow(line: MetroLine) {
         fontSize = 11.sp,
         lineHeight = 15.sp,
         fontFamily = FontFamily.Monospace,
-        modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 12.dp, vertical = 1.dp),
+        modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 12.dp, vertical = 2.dp),
     )
 }
 
@@ -436,7 +436,7 @@ fun MetroTabBadge(ui: MetroUi) {
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             color = c.errorText,
-            modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp)).background(c.errorBg).padding(horizontal = 5.dp, vertical = 1.dp),
+            modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp)).background(c.errorBg).padding(horizontal = 6.dp, vertical = 2.dp),
         )
         ui.running -> Box(Modifier.padding(start = 6.dp).size(6.dp).clip(CircleShape).background(if (ui.state == "starting") c.warning else c.green))
     }

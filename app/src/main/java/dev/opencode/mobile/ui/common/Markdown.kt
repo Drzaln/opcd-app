@@ -202,7 +202,7 @@ fun MarkdownText(
                                 fontSize = bodySize,
                                 color = MaterialTheme.colorScheme.onSurface,
                             ),
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         )
                     }
                 }
@@ -218,7 +218,7 @@ fun MarkdownText(
                 is Block.Quote -> Row(
                     Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).padding(vertical = 4.dp),
                 ) {
-                    Spacer(Modifier.width(3.dp).fillMaxHeight().background(OcTheme.colors.border))
+                    Spacer(Modifier.width(4.dp).fillMaxHeight().background(OcTheme.colors.border))
                     Text(
                         text = renderInline(block.lines.joinToString("\n"), codeColor, linkColor),
                         style = MaterialTheme.typography.bodyMedium.copy(
@@ -226,11 +226,11 @@ fun MarkdownText(
                             fontStyle = FontStyle.Italic,
                             color = OcTheme.colors.textSecondary,
                         ),
-                        modifier = Modifier.weight(1f).padding(start = 10.dp),
+                        modifier = Modifier.weight(1f).padding(start = 8.dp),
                     )
                 }
                 Block.Rule -> Spacer(
-                    Modifier.fillMaxWidth().padding(vertical = 10.dp).height(1.dp).background(OcTheme.colors.border),
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(OcTheme.colors.border),
                 )
             }
         }

@@ -813,7 +813,7 @@ private fun DiffRowView(line: DiffLine, numberWidth: androidx.compose.ui.unit.Dp
             lineHeight = 17.sp,
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
-            modifier = Modifier.width(numberWidth).padding(vertical = 1.dp),
+            modifier = Modifier.width(numberWidth).padding(vertical = 2.dp),
         )
         Text(
             (line.newNo?.toString() ?: "").padStart(4),
@@ -822,7 +822,7 @@ private fun DiffRowView(line: DiffLine, numberWidth: androidx.compose.ui.unit.Dp
             lineHeight = 17.sp,
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
-            modifier = Modifier.width(numberWidth).padding(vertical = 1.dp),
+            modifier = Modifier.width(numberWidth).padding(vertical = 2.dp),
         )
         Text(
             when (line.kind) {
@@ -834,7 +834,7 @@ private fun DiffRowView(line: DiffLine, numberWidth: androidx.compose.ui.unit.Dp
             fontSize = 12.sp,
             lineHeight = 17.sp,
             fontFamily = FontFamily.Monospace,
-            modifier = Modifier.width(14.dp).padding(vertical = 1.dp),
+            modifier = Modifier.width(14.dp).padding(vertical = 2.dp),
         )
         Text(
             line.text.ifEmpty { " " },
@@ -842,7 +842,7 @@ private fun DiffRowView(line: DiffLine, numberWidth: androidx.compose.ui.unit.Dp
             fontSize = 12.sp,
             lineHeight = 17.sp,
             fontFamily = FontFamily.Monospace,
-            modifier = Modifier.weight(1f).padding(end = OcSpace.sm, top = 1.dp, bottom = 1.dp),
+            modifier = Modifier.weight(1f).padding(end = OcSpace.sm, top = 2.dp, bottom = 2.dp),
         )
     }
 }

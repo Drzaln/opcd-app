@@ -174,7 +174,7 @@ private fun EditorTabItem(vm: EditorViewModel, tab: EditorTab, active: Boolean) 
             )
             .focusRing(shape)
             .clickable(role = Role.Tab) { vm.select(tab.path) }
-            .padding(start = 10.dp),
+            .padding(start = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -253,7 +253,7 @@ internal fun EditorStatusLine(
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
         if (tab.language in LSP_LANGUAGES) {
             LspDot(lsp)
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(6.dp))
         }
         Text(
             editorStatusText(tab, cursor, lsp),

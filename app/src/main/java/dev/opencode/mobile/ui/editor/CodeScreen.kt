@@ -432,7 +432,7 @@ private fun WideCode(
                                         onHide = { panel = null },
                                     ),
                                 ) {
-                                    DragGrip(Modifier.align(Alignment.TopCenter).padding(top = 3.dp), active = stripDragging)
+                                    DragGrip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp), active = stripDragging)
                                     Row(
                                         Modifier.fillMaxWidth().heightIn(min = OcSize.touch).padding(horizontal = OcSpace.sm),
                                         verticalAlignment = Alignment.CenterVertically,

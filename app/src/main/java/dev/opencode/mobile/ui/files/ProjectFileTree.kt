@@ -639,7 +639,7 @@ private fun TreeRow(
                     modifier = Modifier.size(14.dp),
                 )
             } else {
-                Spacer(Modifier.size(14.dp))
+                Spacer(Modifier.size(16.dp))
             }
             Spacer(Modifier.width(4.dp))
             Icon(

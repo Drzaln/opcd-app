@@ -529,7 +529,7 @@ private fun CodeBody(
                     Modifier
                         .fillMaxWidth()
                         .background(if (isTarget) OcTheme.colors.accent.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
-                        .padding(vertical = 1.dp),
+                        .padding(vertical = 2.dp),
                 ) {
                     Text(
                         "${index + 1}",
@@ -538,7 +538,7 @@ private fun CodeBody(
                         lineHeight = (fontSp * 1.45f).sp,
                         color = OcTheme.colors.textSecondary,
                         textAlign = TextAlign.End,
-                        modifier = Modifier.width(gutter).padding(end = 10.dp),
+                        modifier = Modifier.width(gutter).padding(end = 8.dp),
                     )
                     val highlighted = remember(language, lines[index], light) {
                         CodeHighlighter.highlight(lines[index], language, light)

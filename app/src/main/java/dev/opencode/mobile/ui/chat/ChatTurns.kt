@@ -360,7 +360,7 @@ private fun UserMessageRow(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 6.dp))
                             .background(c.accent)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         SelectionContainer {
                             Text(
@@ -756,7 +756,7 @@ private fun ToolCard(part: Part) {
                 lineHeight = 17.sp,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 26.dp, end = OcSpace.xs, bottom = OcSpace.sm),
+                modifier = Modifier.padding(start = 24.dp, end = OcSpace.xs, bottom = OcSpace.sm),
             )
         }
         if (expanded) {

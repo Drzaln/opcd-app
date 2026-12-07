@@ -1064,7 +1064,7 @@ fun AndroidTabBadge(ui: AndroidUi) {
         ui.unseenErrors > 0 -> Text(
             if (ui.unseenErrors > 99) "99+" else ui.unseenErrors.toString(),
             fontSize = 10.sp, fontWeight = FontWeight.Bold, color = c.errorText,
-            modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp)).background(c.errorBg).padding(horizontal = 5.dp, vertical = 1.dp),
+            modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp)).background(c.errorBg).padding(horizontal = 6.dp, vertical = 2.dp),
         )
         ui.running -> Box(Modifier.padding(start = 6.dp).size(6.dp).clip(CircleShape).background(c.warning))
     }
