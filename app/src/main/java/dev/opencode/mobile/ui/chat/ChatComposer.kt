@@ -201,7 +201,7 @@ internal fun ChatComposer(
                     Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(start = OcSpace.xs, end = OcSpace.sm, bottom = OcSpace.sm, top = OcSpace.xxs),
+                        .padding(start = 48.dp, end = OcSpace.sm, bottom = OcSpace.sm, top = OcSpace.xxs),
                     horizontalArrangement = Arrangement.spacedBy(OcSpace.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
