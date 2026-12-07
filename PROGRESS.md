@@ -1,4 +1,4 @@
-<!-- ship: v0.1.61 (versionCode 62) -->
+<!-- ship: v0.1.62 (versionCode 63) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -337,6 +337,10 @@ V2 differences that matter (verified against 2.0.26):
   layout (1280×800 dp, both via `wm size` on the phone and Medium_Tablet, dark + light): real split
   beside the editor, typing updates the pane, Ctrl+Z reverts both. Not tested: very large Markdown
   (> 200 KB, shows the "too large" note), hardware-keyboard typing while the phone overlay is open.
+- Dark-theme fix: list rows and table headers had no explicit color and inherited Material's default
+  `LocalContentColor` (black), which vanished on the dark background in the (unwrapped) editor pane.
+  `MarkdownText` now provides `LocalContentColor = OcTheme.colors.textBody` and those blocks set
+  `onSurface` too. Re-checked on Medium_Tablet in dark mode.
 
 ## Phase 2 — optional Mac helper (slices 1–4 built: pairing + TypeScript + format on save, Metro, adb, device screen + emulators; then iOS simulators slice 1)
 

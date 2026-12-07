@@ -16,8 +16,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -160,6 +162,9 @@ fun MarkdownText(
     val blocks = remember(markdown) { parseBlocks(markdown) }
     val codeColor = MaterialTheme.colorScheme.primary
     val linkColor = MaterialTheme.colorScheme.primary
+    // Unstyled Text (list rows, table headers) inherits LocalContentColor, which defaults to black
+    // outside a Surface — the editor's preview pane isn't one, so set it explicitly.
+    CompositionLocalProvider(LocalContentColor provides OcTheme.colors.textBody) {
     Column(modifier = modifier) {
         for (block in blocks) {
             when (block) {
@@ -182,7 +187,10 @@ fun MarkdownText(
                     )
                     Text(
                         text = renderInline(block.text, codeColor, linkColor),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = bodySize),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = bodySize,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -227,6 +235,7 @@ fun MarkdownText(
             }
         }
     }
+    }
 }
 
 private fun headingSize(level: Int, body: TextUnit): TextUnit = when (level) {
@@ -247,7 +256,11 @@ private fun MarkdownTable(table: Block.Table, bodySize: TextUnit) {
             for (c in 0 until columns) {
                 Text(
                     table.header.getOrElse(c) { "" },
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = bodySize, fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = bodySize,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 6.dp),
                 )
             }
