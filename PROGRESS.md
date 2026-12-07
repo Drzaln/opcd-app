@@ -790,6 +790,42 @@ Foundation of the prototype redesign (`docs/ui-ux-prototype.html`); Wave 1 featu
 - **Tests:** `EditorLanguageTest` (detection + comment tokens), `EditorStatusTest` (status text,
   branch label), `EditorSaveTest` (SHA-256 vectors, conflict diff with a deleted Mac copy).
 
+### Files, viewer, previews & transfers (`opencode-android-app-5pm.3.2`)
+
+- **Published tree API:** `ui/files/ProjectFileTree.kt` — `ProjectFileTree(appVm, serverId, dir,
+  onOpenDir, onOpenFile(path, line), onViewReadOnly?, onEditFile?, selectedPath?, recentFiles?,
+  title?, actions?)`. It loads folders on demand from `/file` (1.x) or `/api/fs/list` (2.x), expands
+  and collapses in place, keeps folder expansion + hidden choice across rotation, has a fuzzy file
+  filter (`/find/file`/`/api/fs/find`, 200 cap) and row menus for open/edit/read-only/new
+  file/new folder/rename/delete. `FilesScreen(compact = true)` renders it, so the wide Code tab gets
+  the tree without editing `ui/editor/**`; the phone Code tab and the Files route keep the
+  drill-down browser.
+- **Folder browser (`ui/files/FilesScreen.kt`):** clickable breadcrumb, folders/files + Recent,
+  grouped search (Files = fuzzy; Content = helper grep), upload/download, hidden dotfiles toggle
+  (off by default), and new/rename/delete dialogs with inline name validation and delete confirmation.
+  Upload is multi-pick, confirms only actual overwrites, reports each failure, and is shared with the
+  tree through `ui/files/FileUploads.kt` (16 MB/file cap, progress + cancel, exact bytes).
+- **Create/rename/delete (`data/net/FileOps.kt`):** opencode has no route for these on 1.x or 2.x, so
+  `FileOps` runs one-shot PTY scripts (`mkdir -p`, `: >`, `mv`, `rm -rf`) after
+  `EditorFiles.resolve` + `FileOpsScripts` name checks (`..`, `/`, `\`, NUL/CR/LF, 255 chars). Rename
+  refuses an existing target; delete for a folder is recursive after the dialog's explicit warning.
+- **Search caps:** files 200 (client + `find/file` limit); content 500 matches / 200 files / 8 MB /
+  15 s, enforced by the helper and mirrored by `FileSearchModel` and the client timeout. A 2.x
+  server without a ready helper shows the helper-required state (never "No results"); 1.x still
+  falls back to server `find`. `FileSearchModel` groups files by folder (root first) and content by
+  path, drops blanks/duplicates and is unit-tested.
+- **Viewer (`ui/file/FileViewerScreen.kt`):** syntax-highlighted source with line target, font-size
+  controls bound to the device-wide editor size (A−/A+, 10–24 sp), save-to-Downloads (exact bytes,
+  16 MB), share, Read-only pill and source/preview toggles. `PreviewPolicy` decides Markdown/HTML/
+  image; `ImagePreview` reads bytes through `FileWriter`, downsamples to 24 MP and reports cap/decode
+  errors. HTML keeps the sandbox: no JS bridge, only `preview.local` assets from the project
+  (8 MB/asset, 10 s), external links to the browser, fullscreen with Back to exit. Markdown uses the
+  shared 760 dp renderer (headings/lists/tables/quotes/rules/links/code, images stay links).
+- **Tests:** `FileOpsScriptsTest` (names, traversal, quoted scripts/markers), `FileSearchModelTest`
+  (dedupe/caps/grouping/hidden), `PreviewPolicyTest` (kinds, caps, downsample), plus new absolute-path
+  cases in `HtmlPreviewAssetsTest`; existing `EditorFilesTest`, `FileTransferTest` and the opt-in
+  `FileWriterIntegrationTest` stay green.
+
 ### Latency and data (`opencode-android-app-859`)
 
 Measured first: on opencode 2.x the chat re-fetched the newest 50 messages after every pause in a

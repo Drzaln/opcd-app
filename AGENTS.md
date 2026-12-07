@@ -127,7 +127,8 @@ Single `:app` module. No DI framework.
   `GitRunner` (one-shot PTY git commands: branch switch/create, status, diff, commit), `PtyOneShot`
   (the shared one-shot PTY runner), `FileWriter` + `EditorFiles` (editor read/save: native
   `POST /api/experimental/fs/write` on opencode 2.2+, otherwise an atomic base64-over-PTY writer;
-  SHA-256 verified, conflict-checked, path-validated — see PROGRESS.md fact 18).
+  SHA-256 verified, conflict-checked, path-validated — see PROGRESS.md fact 18), `FileOps`
+  (create/rename/delete through one-shot PTY scripts — no server route on 1.x or 2.x).
 - `AppViewModel` (MainActivity): global state — servers list, active server, `probe()` health check.
 - Screens (nav routes in `MainActivity.Routes`): servers → sessions → chat / files / file viewer / diff,
   plus `Settings` (Appearance / Notifications / OpenCode Go / About / Security).
@@ -145,6 +146,12 @@ Single `:app` module. No DI framework.
   `AppBottomBar`/`AppNavRail` (top-level nav: **Code · Sessions · Terminal · Settings**), plus the
   redesign primitives: `OcCard`, `Segmented`, `SearchField`, `EmptyState`, `Banner`, `StatusPill`,
   `SectionHeader`, `MutedLabel`, `OcSheet`, `ToastHost`/`Toaster`, `OcIconButton`, focus ring.
+- `ui/files`: `FilesScreen` (breadcrumb + folders/files/Recent + grouped fuzzy/content search + upload),
+  `ProjectFileTree` (published reusable expand-in-place tree used by the compact Code pane; folder
+  expansion, hidden toggle, search and open/edit/read-only/new/rename/delete), `FileSearchModel`
+  (caps/grouping/hidden filtering), `FileUploads` (multi-pick, overwrite confirm, progress), and
+  `ui/file/{FileViewerScreen,HtmlPreview,ImagePreview,PreviewPolicy}` (read-only viewer, sandboxed
+  HTML, raster preview, preview-kind policy).
 - `ui/theme/Tokens.kt`: design tokens (`OcSpace`, `OcSize` — 48 dp touch, `OcRadius`, `OcBreakpoints`,
   `OcType`, `Modifier.minTouchTarget()`); use `OcTheme.colors` roles and these tokens, not raw numbers.
 - `ui/shell`: `ShellProvider` (measures the window content → `LocalShellInfo`), `AppShell` (phone bottom
@@ -294,7 +301,14 @@ Single `:app` module. No DI framework.
   8 MB/asset, 10 s), every other http(s) request 404s, external links go to the browser. The main
   document is a `data:` URL, so `shouldInterceptRequest` must return null for non-http(s) schemes
   (returning 404 broke the document itself). Fullscreen hides the app + system bars and is
-  `rememberSaveable` per path.
+  `rememberSaveable` per path. V2 listings can hand the viewer an **absolute** file path;
+  `previewAssetPath` maps the mirrored URL prefix back to `/…` so `FileWriter` can check it.
+- **Files tree/browser API:** `ProjectFileTree` is the published tree; `FilesScreen(compact = true)`
+  delegates to it (CodeScreen is unchanged). Keep its parameters compatible. Create/rename/delete
+  run through `FileOps` one-shot PTY scripts because neither API generation has a route; names are
+  validated by `FileOpsScripts` (`..`, separators, NUL/CR/LF, 255 chars) and every path still goes
+  through `EditorFiles.resolve`. Uploads/downloads stay at `FileTransfer.MAX_BYTES` (16 MB) and
+  content search keeps the helper caps (200 files / 500 matches / 8 MB / 15 s).
 - kapt: a `private` nested class inside a `private companion object` breaks stub generation
   ("duplicate class"); use top-level `internal` declarations.
 - A property named `android` (e.g. in a ViewModel) shadows the `android.*` package in that class — use
