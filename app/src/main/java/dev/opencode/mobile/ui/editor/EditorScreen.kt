@@ -584,6 +584,12 @@ private fun AccessoryKeyRow(vm: EditorViewModel) {
     val keys: List<Pair<String, () -> Unit>> = listOf(
         "Ask" to { vm.command("askAgent") },
         "Tab" to { vm.command("insertTab") },
+        "//" to { vm.command("toggleComment") },
+        "⇡" to { vm.command("addCursorAbove") },
+        "⇣" to { vm.command("addCursorBelow") },
+        "Sel+" to { vm.command("selectNextOccurrence") },
+        "←" to { vm.command("left") },
+        "→" to { vm.command("right") },
         "{ }" to { vm.insert("{}") },
         "( )" to { vm.insert("()") },
         "[ ]" to { vm.insert("[]") },
@@ -592,8 +598,6 @@ private fun AccessoryKeyRow(vm: EditorViewModel) {
         "'" to { vm.insert("'") },
         "\"" to { vm.insert("\"") },
         ";" to { vm.insert(";") },
-        "←" to { vm.command("left") },
-        "→" to { vm.command("right") },
     )
     Row(
         Modifier
@@ -606,7 +610,16 @@ private fun AccessoryKeyRow(vm: EditorViewModel) {
         for ((label, action) in keys) {
             KeyCap(
                 onClick = action,
-                description = when (label) { "←" -> "Cursor left"; "→" -> "Cursor right"; "Ask" -> "Ask agent about selection"; else -> label },
+                description = when (label) {
+                    "←" -> "Cursor left"
+                    "→" -> "Cursor right"
+                    "⇡" -> "Add cursor above"
+                    "⇣" -> "Add cursor below"
+                    "Sel+" -> "Select next occurrence"
+                    "Ask" -> "Ask agent about selection"
+                    "//" -> "Toggle comment"
+                    else -> label
+                },
             ) {
                 Text(label, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = c.textPrimary)
             }

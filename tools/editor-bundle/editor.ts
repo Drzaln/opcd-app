@@ -12,12 +12,13 @@ import {
 import {
   defaultKeymap, history, historyKeymap, indentWithTab, undo, redo, indentMore, indentLess,
   toggleComment, insertTab, cursorCharLeft, cursorCharRight, selectAll,
+  addCursorAbove, addCursorBelow, simplifySelection, copyLineDown, moveLineUp, moveLineDown,
 } from "@codemirror/commands"
 import {
   bracketMatching, indentOnInput, indentUnit, syntaxHighlighting, HighlightStyle,
   StreamLanguage, foldGutter, foldKeymap,
 } from "@codemirror/language"
-import { search, searchKeymap, openSearchPanel, gotoLine, highlightSelectionMatches } from "@codemirror/search"
+import { search, searchKeymap, openSearchPanel, gotoLine, highlightSelectionMatches, selectNextOccurrence } from "@codemirror/search"
 import { closeBrackets, closeBracketsKeymap, insertBracket } from "@codemirror/autocomplete"
 import { javascript } from "@codemirror/lang-javascript"
 import { json } from "@codemirror/lang-json"
@@ -482,6 +483,8 @@ const api: Record<string, (...args: any[]) => unknown> = {
     const commands: Record<string, (v: EditorView) => boolean> = {
       undo, redo, indentMore, indentLess, toggleComment, insertTab, selectAll,
       left: cursorCharLeft, right: cursorCharRight,
+      addCursorAbove, addCursorBelow, simplifySelection, selectNextOccurrence,
+      copyLineDown, moveLineUp, moveLineDown,
       find: openSearchPanel, goToLine: gotoLine,
       definition: jumpToDefinition, references: findReferences,
       rename: requestRename,

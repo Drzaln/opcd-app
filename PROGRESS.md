@@ -1,4 +1,4 @@
-<!-- ship: v0.1.62 (versionCode 63) -->
+<!-- ship: v0.1.63 (versionCode 64) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -292,7 +292,8 @@ V2 differences that matter (verified against 2.0.26):
 - **Bridge:** Kotlin → JS `__ocLoad(path, b64, lang, line[, savedB64])`, `__ocShow`, `__ocClose`,
   `__ocGetText(id, path)`, `__ocSaved(id, path)`, `__ocSetTheme(json)`, `__ocSetFontSize(px)`,
   `__ocSetWrap`, `__ocInsert(b64)`, `__ocCommand(name)` (undo, redo, insertTab, indentMore/Less,
-  toggleComment, find, goToLine, left, right, selectAll). JS → Kotlin (`AndroidEditor`): `onReady`,
+  toggleComment, find, goToLine, left, right, selectAll, addCursorAbove/Below, simplifySelection,
+  selectNextOccurrence, copyLineDown, moveLineUp/Down). JS → Kotlin (`AndroidEditor`): `onReady`,
   `onChange(path, dirty, hash)`, `onSaveRequested`, `onCursor(line, col)`, `onCommand("palette"|
   "closeTab")`, `onText(id, path, text)`, `onSnapshot(path, text)`, `onFocus`, `onError`. Text goes
   Kotlin → JS base64 (like the terminal); JS → Kotlin as a plain string.
@@ -316,6 +317,15 @@ V2 differences that matter (verified against 2.0.26):
   screens it renders the IDE layout and opens the file in place. Chat file links and diff file
   headers/lines open the editor at that line. The old viewer stays at `Routes.FILE` (long-press →
   View read-only).
+- **Comments & multi-cursor:** `toggleComment` is language-aware — line tokens for TS/JS/Kotlin/YAML,
+  block tokens for CSS/XML/Markdown; JSON/plain declare none, so it is a no-op there. It applies to
+  every selection range in one transaction (one undo step). Multi-selection was already enabled
+  (`allowMultipleSelections` + `rectangularSelection`); the accessory row now exposes `//`, `⇡`, `⇣`,
+  `Sel+`, and `__ocCommand` also has addCursorAbove/Below, simplifySelection, selectNextOccurrence,
+  copyLineDown and moveLineUp/Down. Hardware: Ctrl+/, Ctrl+D, Ctrl+Alt+↑/↓, Esc (collapse),
+  Alt+↑/↓ (move line), Shift+Alt+↓ (duplicate line).
+  Built + unit-tested only; hardware multi-cursor on the user's Android tablet keyboard still needs a
+  device check. (`opencode-android-app-4mf`)
 - **Git:** `/vcs` for the branch + `git status --porcelain` (PTY) for "N changed"; Changes list → per-file
   `git diff HEAD` (untracked: `--no-index /dev/null`) rendered with `DiffLines.parsePatch`; Commit… runs
   `git add -A && git commit -q -m '<quoted>'`. No push.
@@ -900,7 +910,8 @@ sessions — foreign-session events used to bleed into the open chat. ·
 switch, or create one — git runs server-side through a one-shot PTY, see integration fact 17) ·
 **code editor (Phase 1)**: Code tab (tree + recent files), CodeMirror 6 editor with tabs, dirty dots,
 undo per tab, 9 languages + plain, search/replace, go to line, soft wrap, coding key row, hardware
-shortcuts (Ctrl+S/P/F/G, Ctrl+/, Tab/Shift+Tab), Go-to-file palette, hash-verified saves (native 2.2
+shortcuts (Ctrl+S/P/F/G, Ctrl+/, Ctrl+D select next occurrence, Ctrl+Alt+↑/↓ add cursor), Tab/Shift+Tab,
+multi-cursor key row (`//`, `⇡`, `⇣`, `Sel+`), Go-to-file palette, hash-verified saves (native 2.2
 route or atomic PTY writer), conflict prompt (Reload/Overwrite/Show diff), unsaved-changes guards,
 tablet/landscape IDE layout (tree │ editor │ Terminal/Git panel, emulator slot), git branch + N changed,
 Changes sheet with diffs, Commit (see "Code editor (Phase 1)").

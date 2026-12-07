@@ -13,7 +13,7 @@ Kotlin · Jetpack Compose · Material 3 · dark theme · minSdk 26.
 
 | Area | What you get |
 |---|---|
-| Code | **CodeMirror 6 editor that saves to your Mac**: tabs with dirty dots, undo per tab, syntax highlighting (TS/TSX, JS/JSX, JSON, Kotlin + Gradle KTS, Markdown, CSS, YAML, XML), bracket matching + auto-close, auto-indent, soft wrap, find/replace, go to line, coding key row above the keyboard, hardware shortcuts (Ctrl+S/P/F/G, Ctrl+/), "Go to file" palette, recent files, **font size + pinch zoom** (10–24 sp), **live Markdown preview** (split when the editor is wide, full-area on the phone), **Ask agent about selection** prefills the chat (with file + line range), never sends by itself. Saves are verified by SHA-256; if the file changed on the Mac you get **Reload / Overwrite / Show diff** instead of a silent overwrite |
+| Code | **CodeMirror 6 editor that saves to your Mac**: tabs with dirty dots, undo per tab, syntax highlighting (TS/TSX, JS/JSX, JSON, Kotlin + Gradle KTS, Markdown, CSS, YAML, XML), bracket matching + auto-close, auto-indent, soft wrap, find/replace, go to line, coding key row above the keyboard (`//` toggle comment, `⇡`/`⇣` multi-cursor, `Sel+` next occurrence), hardware shortcuts (Ctrl+S/P/F/G, Ctrl+/, Ctrl+D, Ctrl+Alt+↑/↓), "Go to file" palette, recent files, **font size + pinch zoom** (10–24 sp), **live Markdown preview** (split when the editor is wide, full-area on the phone), **Ask agent about selection** prefills the chat (with file + line range), never sends by itself. Saves are verified by SHA-256; if the file changed on the Mac you get **Reload / Overwrite / Show diff** instead of a silent overwrite |
 | Tablet / landscape | The four tabs move to a side rail (≥ 720 dp). Sessions │ chat side by side, with the open session highlighted; the chat's **review** button opens **chat │ Changes/File** beside the conversation (resizable, back closes it). Files │ preview likewise. Code: file tree │ editor │ Terminal / Git / Metro / Android bottom panel; the Terminal panel has **PTY tabs** (+ new shell, × kill); live device screen in a right-hand column (≥ 1000 dp, with the Mac helper). Settings and the server list stay a readable centered column. **Panes resize and hide like an IDE:** drag any divider (double-tap resets), drag a pane closed to hide it, tap its edge to bring it back; Code has header toggles plus Ctrl+B (tree), Ctrl+J (panel), Ctrl+` (Terminal panel), Ctrl+Alt+B (device column) — these also work while the editor/terminal has focus, and can be turned off in Settings for tmux. Sizes are remembered per orientation |
 | Git | Branch + "N changed" in the editor, Changes list with per-file diffs and **stage / unstage / discard** (diff confirmation), **Commit…** staged files only (or Stage all first); nothing is pushed |
 | Mac helper (optional) | A small companion you run on the Mac (`helper/`, see [section 6](#6-mac-helper-optional)): **TypeScript** completions, errors, go to definition, rename, find references; **project content search** (ripgrep, case/glob, cancellable); **format on save** (Prettier/ESLint); **Metro** start/stop/reload with live logs; **Android** devices — build & run, wireless connect, logcat; a **live device screen** with touch (a lighter stream on mobile data); **start/stop the Mac's emulators** (uses `avdslim` when installed); **iOS simulators** on the Mac — start/stop (slim with `simslim`), build & run, logs, live screen with touch |
@@ -185,9 +185,12 @@ Screens use standard Android navigation animations (slide in/out on push, revers
 2. **Tap a file** to edit it. Long-press → **View read-only** if you only want to look. Markdown files
    in the read-only viewer have a **preview** toggle (eye → source icon) that renders headings, lists,
    tables, quotes, rules, links and code blocks.
-3. **Type** with the soft keyboard. The key row above it has `Tab { } ( ) [ ] < > = ' " ; ← →` and
-   undo; brackets and quotes pair up, Enter keeps the indent. With a hardware keyboard: Ctrl+S save,
-   Ctrl+P go to file, Ctrl+F find, Ctrl+G go to line, Ctrl+/ toggle comment.
+3. **Type** with the soft keyboard. The key row above it has `Tab // ⇡ ⇣ Sel+ ← → { } ( ) [ ] < > = ' " ;`
+   and undo; brackets and quotes pair up, Enter keeps the indent, `//` toggles comments on the
+   selection, `⇡`/`⇣` add a cursor above/below (tap again for more) and `Sel+` selects the next
+   occurrence of the word/selection. With a hardware keyboard: Ctrl+S save,
+   Ctrl+P go to file, Ctrl+F find, Ctrl+G go to line, Ctrl+/ toggle comment, Ctrl+D select next
+   occurrence, Ctrl+Alt+↑/↓ add cursor, Esc collapse to one cursor, Alt+↑/↓ move line.
 4. **Save** (or Ctrl+S) writes the file on the Mac and checks it arrived intact (SHA-256). The tab shows
    *Saving… → Saved*, or *Failed: reason*.
 5. If the file changed on the Mac since you opened it (often the agent), you're asked:

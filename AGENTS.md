@@ -156,7 +156,9 @@ Single `:app` module. No DI framework.
   `EditorViewModel.preview` + `togglePreview()` (eye in the app bars), text via the existing
   `GetText`/`onText` bridge round trip refreshed 350 ms after `onChange` (200 KB cap), pane splits
   beside the editor at ≥ 720 dp and overlays it otherwise (`EditorCommand.Blur` clears the IME); the
-  WebView stays composed. See PROGRESS.md "Code editor (Phase 1)" and "Phase 2 design".
+  WebView stays composed. Comment toggle and multi-cursor are CodeMirror commands driven from the
+  accessory row / `__ocCommand`; `toggleComment` uses the language's `commentTokens` (JSON/plain have
+  none, so it is a no-op). See PROGRESS.md "Code editor (Phase 1)" and "Phase 2 design".
 - `helper/` (Node/TS, optional Mac daemon): pairing + bearer tokens, a `typescript-language-server`
   relay, Prettier/ESLint format-on-save and Metro (`helper/src/metro.ts`, one process per project root,
   owned by the helper) over one WebSocket. App side: `data/net/HelperClient.kt` (`HelperManager`,
