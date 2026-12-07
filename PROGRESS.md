@@ -739,6 +739,31 @@ Asked: "make the UI UX good, functional and pretty" (whole app). Audit on the ph
     real question.
 - **Tablet layouts** were followed up in `opencode-android-app-895` (see "Tablet layouts" below).
 
+### UI/UX redesign foundation (`opencode-android-app-5pm.1.1`)
+
+Foundation of the prototype redesign (`docs/ui-ux-prototype.html`); Wave 1 feature beads build on it.
+- **Tokens** `ui/theme/Tokens.kt`: 4/8 dp rhythm, 48 dp touch targets, 82 dp rail, 760 dp readable
+  width, 720 dp chat measure, breakpoints 720/1000/1200 dp. `OcColors` gained
+  `borderSoft`/`control`/`faint`/`onAccent`/`scrim`/`focusRing`; the light palette's orange, faint and
+  line-number tones were darkened to clear 4.5:1. `OcType` roles set line heights (dynamic type safe).
+  `LocalReducedMotion` folds the system "remove animations" scale to 0 ms.
+- **Shared primitives** (`ui/common`): 48 dp bottom bar / 82 dp rail with `Role.Tab` + selected state,
+  `SearchField` (3:1 control boundary), `Segmented` (48 dp, radio group), `Banner` (live region, named
+  action and close), `EmptyState`, `OcCard`, `StatusPill`, `SectionHeader`, `MutedLabel`, `OcSheet`,
+  `ToastHost`/`Toaster`, `OcIconButton` + focus ring, and `SplitPane` nudge/custom accessibility
+  actions. `AppBottomBar`/`AppNavRail` pad their own system bars.
+- **Adaptive shell** (`ui/shell`): `ShellProvider` measures the real window content (not
+  `Configuration`) and provides `LocalShellInfo`; `AppShell` draws the rail and publishes
+  `LocalNavRail`. Routes moved to `Routes.kt` with `RouteContract.tabFor`/`tabRoute`. App-level slots
+  (`AppSlots`: connection, offline, update, prompts, toaster) are installed by `ProvideAppSlots`;
+  `MainActivity` only wires them, so feature screens never edit it.
+- **Tests:** JVM contrast/rhythm (`TokensTest`), shell sizes (`ShellInfoTest`), routes (`RoutesTest`),
+  pane math (`PaneStateTest`), toaster (`ToasterTest`); Compose UI at 390/800/1200 dp + light/dark in
+  `androidTest` (`./gradlew :app:connectedDebugAndroidTest`; API 37 emulators need Espresso 3.7+).
+  Screenshots: `docs/ui-redesign-screens/`.
+- **Found while verifying:** at fontScale 1.5 the Sessions FAB overlaps its empty-state button
+  (sessions workstream `.1.3`). Shell checked at 411 dp phone and 960/1280 dp tablet, light/dark.
+
 ### Latency and data (`opencode-android-app-859`)
 
 Measured first: on opencode 2.x the chat re-fetched the newest 50 messages after every pause in a

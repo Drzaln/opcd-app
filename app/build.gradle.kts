@@ -23,6 +23,8 @@ android {
         targetSdk = 36
         versionCode = 66
         versionName = "0.1.65"
+        // Compose UI tests for the adaptive shell (androidTest only).
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -107,4 +109,13 @@ dependencies {
     implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
+
+    // Shell UI tests (bottom bar/rail at 390/800/1200 dp, light/dark) run on a device/emulator.
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    // Newer than ui-test-junit4's transitive 3.5.0: API 37 emulators removed InputManager.getInstance.
+    androidTestImplementation(libs.androidx.espresso.core)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

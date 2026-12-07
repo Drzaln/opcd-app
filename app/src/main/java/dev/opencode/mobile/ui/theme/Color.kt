@@ -2,11 +2,18 @@ package dev.opencode.mobile.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Backgrounds / surfaces
+// Backgrounds / surfaces (docs/ui-ux-prototype.html tokens)
 val Bg = Color(0xFF0E1116)
 val Surface = Color(0xFF161B22)
 val SurfaceVariant = Color(0xFF21262D)
 val Border = Color(0xFF262C36)
+val BorderSoft = Color(0xFF30363D)
+/** 3:1 boundary for inputs/controls (the prototype's --control); [Border] is decorative only. */
+val Control = Color(0xFF646F7D)
+/** Lowest-emphasis text that still meets 4.5:1 (`--faint`). */
+val Faint = Color(0xFF8B949E)
+val Scrim = Color(0x99000000)
+val OnAccent = Color(0xFFFFFFFF)
 
 // Accent
 val Primary = Color(0xFF58A6FF)
@@ -21,7 +28,7 @@ val TextPrimary = Color(0xFFE6EDF3)
 // "Text muted" in the editor mockups; existing screens use it for labels/metadata.
 val TextSecondary = Color(0xFF9AA4B2)
 val TextBody = Color(0xFFC9D1D9)
-val LineNumber = Color(0xFF6E7681)
+val LineNumber = Color(0xFF8B949E)
 val AccentSoft = Color(0xFF10243F)
 val ErrorText = Color(0xFFFFB4AE)
 val ErrorBg = Color(0xFF3A1D20)
@@ -54,18 +61,23 @@ val LightBg = Color(0xFFFFFFFF)
 val LightSurface = Color(0xFFF6F8FA)
 val LightSurfaceVariant = Color(0xFFEFF2F5)
 val LightBorder = Color(0xFFD0D7DE)
+val LightBorderSoft = Color(0xFFD8DEE4)
+val LightControl = Color(0xFF6E7781)
+val LightFaint = Color(0xFF656E79)
+val LightScrim = Color(0x661F2328)
 val LightPrimary = Color(0xFF0969DA)
 val LightPrimaryDim = Color(0xFFDDF4FF)
 val LightGreen = Color(0xFF1A7F37)
 val LightGreenBg = Color(0xFFDAFBE1)
 val LightRed = Color(0xFFCF222E)
 val LightRedBg = Color(0xFFFFEBE9)
-val LightOrange = Color(0xFF9A6700)
+// Darker than the prototype's #9A6700 so warning text still meets 4.5:1 on --surface-3.
+val LightOrange = Color(0xFF845A00)
 val LightPurple = Color(0xFF8250DF)
 val LightTextPrimary = Color(0xFF1F2328)
 val LightTextSecondary = Color(0xFF57606A)
 val LightTextBody = Color(0xFF32383F)
-val LightLineNumber = Color(0xFF8C959F)
+val LightLineNumber = Color(0xFF6E7781)
 val LightAccentSoft = Color(0xFFDDF4FF)
 val LightErrorText = Color(0xFF82071E)
 val LightErrorBg = Color(0xFFFFEBE9)
@@ -83,7 +95,12 @@ data class OcColors(
     val bg: Color,
     val surface: Color,
     val surfaceVariant: Color,
+    /** Decorative separators/card outlines (no contrast requirement). */
     val border: Color,
+    /** Slightly lighter separator used inside popups and sheets. */
+    val borderSoft: Color,
+    /** Control boundaries (inputs, focusable outlines) — at least 3:1 against [bg]/[surface]. */
+    val control: Color,
     val primary: Color,
     val primaryDim: Color,
     val green: Color,
@@ -97,9 +114,13 @@ data class OcColors(
     val textSecondary: Color,
     /** Body copy one step below primary (mockup "text secondary"). */
     val textBody: Color,
+    /** Lowest-emphasis text: section labels, footnotes. Still 4.5:1. */
+    val faint: Color,
     val lineNumber: Color,
     /** Primary buttons. */
     val accent: Color,
+    /** Label colour on [accent] (white: 5.19:1 light, 4.63:1 dark). */
+    val onAccent: Color,
     /** Selected chip / tab / tree row / nav pill. */
     val accentSoft: Color,
     /** Links and active icons. */
@@ -112,6 +133,10 @@ data class OcColors(
     val editorActiveLine: Color,
     val popup: Color,
     val popupBorder: Color,
+    /** Sheet / dialog scrim. */
+    val scrim: Color,
+    /** 2 dp focus-visible outline (accent). */
+    val focusRing: Color,
     val syntax: SyntaxColors,
 )
 
@@ -131,6 +156,8 @@ val DarkOcColors = OcColors(
     surface = Surface,
     surfaceVariant = SurfaceVariant,
     border = Border,
+    borderSoft = BorderSoft,
+    control = Control,
     primary = Primary,
     primaryDim = PrimaryDim,
     green = Green,
@@ -142,8 +169,10 @@ val DarkOcColors = OcColors(
     textPrimary = TextPrimary,
     textSecondary = TextSecondary,
     textBody = TextBody,
+    faint = Faint,
     lineNumber = LineNumber,
     accent = PrimaryDim,
+    onAccent = OnAccent,
     accentSoft = AccentSoft,
     link = Primary,
     warning = Orange,
@@ -153,6 +182,8 @@ val DarkOcColors = OcColors(
     editorActiveLine = EditorActiveLine,
     popup = Popup,
     popupBorder = PopupBorder,
+    scrim = Scrim,
+    focusRing = Primary,
     syntax = SyntaxColors(
         keyword = CodeKeyword,
         string = CodeString,
@@ -169,6 +200,8 @@ val LightOcColors = OcColors(
     surface = LightSurface,
     surfaceVariant = LightSurfaceVariant,
     border = LightBorder,
+    borderSoft = LightBorderSoft,
+    control = LightControl,
     primary = LightPrimary,
     primaryDim = LightPrimaryDim,
     green = LightGreen,
@@ -180,8 +213,10 @@ val LightOcColors = OcColors(
     textPrimary = LightTextPrimary,
     textSecondary = LightTextSecondary,
     textBody = LightTextBody,
+    faint = LightFaint,
     lineNumber = LightLineNumber,
     accent = LightPrimary,
+    onAccent = OnAccent,
     accentSoft = LightAccentSoft,
     link = LightPrimary,
     warning = LightOrange,
@@ -191,6 +226,8 @@ val LightOcColors = OcColors(
     editorActiveLine = LightEditorActiveLine,
     popup = LightPopup,
     popupBorder = LightPopupBorder,
+    scrim = LightScrim,
+    focusRing = LightPrimary,
     syntax = SyntaxColors(
         keyword = Color(0xFFCF222E),
         string = Color(0xFF0A3069),

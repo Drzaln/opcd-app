@@ -142,7 +142,15 @@ Single `:app` module. No DI framework.
   lists, tables, quotes, rules, links; used by chat, the file viewer preview and the editor's live
   preview pane — no inline images, they render as links), `DiffLines`, `CodeBlock`,
   `AgentPrompt` (the 12k-capped "Ask agent" draft: editor/terminal/diff/logcat headers + fences),
-  `AppBottomBar`/`AppNavRail` (top-level nav: **Code · Sessions · Terminal · Settings**).
+  `AppBottomBar`/`AppNavRail` (top-level nav: **Code · Sessions · Terminal · Settings**), plus the
+  redesign primitives: `OcCard`, `Segmented`, `SearchField`, `EmptyState`, `Banner`, `StatusPill`,
+  `SectionHeader`, `MutedLabel`, `OcSheet`, `ToastHost`/`Toaster`, `OcIconButton`, focus ring.
+- `ui/theme/Tokens.kt`: design tokens (`OcSpace`, `OcSize` — 48 dp touch, `OcRadius`, `OcBreakpoints`,
+  `OcType`, `Modifier.minTouchTarget()`); use `OcTheme.colors` roles and these tokens, not raw numbers.
+- `ui/shell`: `ShellProvider` (measures the window content → `LocalShellInfo`), `AppShell` (phone bottom
+  bar / tablet rail), `AppSlots`/`ProvideAppSlots` (connection, offline, update, prompts, toast slots).
+  `Routes`/`RouteContract` live in `Routes.kt`; foundation owns `MainActivity.kt` — request routes
+  instead of editing it (see `PROGRESS.md` → "UI/UX redesign foundation").
 - `ui/chat/ReviewPane.kt`: the wide chat's right-hand pane (Changes = embedded `DiffScreen`, File =
   embedded `FileViewerScreen` + Edit). MainActivity owns the layout: opening review hides the session
   list (`sessions.list` `PaneState`), then chat │ review (`chat.review`, sizedAtEnd) each keep ≥360 dp;

@@ -1,6 +1,7 @@
 package dev.opencode.mobile.ui.common
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,25 +18,31 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.opencode.mobile.ui.theme.OcRadius
+import dev.opencode.mobile.ui.theme.OcSize
 import dev.opencode.mobile.ui.theme.OcTheme
 
 /**
- * The Code header's "Go to file" pill as a reusable editable field: quiet surface fill, rounded
- * corners, search glyph, optional shortcut hint and clear action. Used by every search/filter field
- * so Files, Sessions and the palette look alike.
+ * The shared search/filter field: quiet surface fill, 3:1 control boundary, 48 dp touch height,
+ * search glyph, optional shortcut hint and a labelled clear action. Used by every search/filter
+ * field so Files, Sessions and the palette look alike.
  */
 @Composable
 fun SearchField(
@@ -50,12 +57,20 @@ fun SearchField(
     onSearch: (() -> Unit)? = null,
 ) {
     val c = OcTheme.colors
+    val shape = RoundedCornerShape(OcRadius.control + 2.dp)
+    var focused by remember { mutableStateOf(false) }
     val fieldModifier = modifier
         .fillMaxWidth()
-        .clip(RoundedCornerShape(10.dp))
+        .clip(shape)
         .background(c.surface)
-        .heightIn(min = 40.dp)
+        .heightIn(min = OcSize.touch)
+        .border(
+            width = if (focused) 2.dp else 1.dp,
+            color = if (focused) c.focusRing else c.control,
+            shape = shape,
+        )
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .onFocusChanged { focused = it.isFocused }
         .padding(horizontal = 12.dp)
     BasicTextField(
         value = value,
@@ -73,9 +88,9 @@ fun SearchField(
                         Icons.Outlined.Search,
                         contentDescription = null,
                         tint = c.textSecondary,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(OcSize.iconSmall),
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(dev.opencode.mobile.ui.theme.OcSpace.sm))
                 }
                 Box(Modifier.weight(1f)) {
                     if (value.isEmpty()) {
@@ -85,12 +100,14 @@ fun SearchField(
                 }
                 trailingHint?.let {
                     Spacer(Modifier.width(6.dp))
-                    Text(it, fontSize = 11.sp, color = c.lineNumber)
+                    Text(it, fontSize = 11.sp, color = c.faint)
                 }
                 if (value.isNotEmpty()) {
-                    IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Filled.Close, contentDescription = "Clear", tint = c.textSecondary, modifier = Modifier.size(14.dp))
-                    }
+                    OcIconButton(
+                        Icons.Filled.Close,
+                        contentDescription = "Clear",
+                        onClick = { onValueChange("") },
+                    )
                 }
             }
         },

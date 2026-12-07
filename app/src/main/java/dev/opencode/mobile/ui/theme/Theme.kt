@@ -97,20 +97,24 @@ private val LightColors = lightColorScheme(
     surfaceTint = LightOcColors.primary,
 )
 
-// Slightly tighter, consistent type scale (024).
+// Slightly tighter, consistent type scale (024). Every role carries a line height so dynamic type
+// at 2.0× does not clip labels.
 private val Base = Typography()
 val AppTypography = Typography(
-    titleLarge = Base.titleLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
-    titleMedium = Base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-    titleSmall = Base.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-    labelLarge = Base.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-    labelMedium = Base.labelMedium.copy(letterSpacing = 0.2.sp),
+    titleLarge = Base.titleLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp, lineHeight = 28.sp),
+    titleMedium = Base.titleMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = 22.sp),
+    titleSmall = Base.titleSmall.copy(fontWeight = FontWeight.SemiBold, lineHeight = 19.sp),
+    labelLarge = Base.labelLarge.copy(fontWeight = FontWeight.SemiBold, lineHeight = 20.sp),
+    labelMedium = Base.labelMedium.copy(letterSpacing = 0.2.sp, lineHeight = 16.sp),
+    labelSmall = Base.labelSmall.copy(lineHeight = 16.sp),
     bodyMedium = Base.bodyMedium.copy(lineHeight = 21.sp),
+    bodySmall = Base.bodySmall.copy(lineHeight = 17.sp),
 )
 
 @Composable
 fun OpenCodeTheme(
     mode: ThemeMode = ThemeMode.SYSTEM,
+    reducedMotion: Boolean = rememberSystemReducedMotion(),
     content: @Composable () -> Unit,
 ) {
     val dark = when (mode) {
@@ -129,7 +133,10 @@ fun OpenCodeTheme(
             isAppearanceLightNavigationBars = !dark
         }
     }
-    CompositionLocalProvider(LocalOcColors provides ocColors) {
+    CompositionLocalProvider(
+        LocalOcColors provides ocColors,
+        LocalReducedMotion provides reducedMotion,
+    ) {
         MaterialTheme(
             colorScheme = if (dark) DarkColors else LightColors,
             typography = AppTypography,
