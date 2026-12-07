@@ -137,7 +137,6 @@ internal fun ChatComposer(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     if (commands.isNotEmpty() && !busy) {
                         CommandMenu(commands = commands, onPick = { name -> onValueChange("/$name ") })
-                        Spacer(Modifier.width(OcSpace.md))
                     }
                     AttachMenu(enabled = enabled, onPickPhoto = onPickPhoto, onPickFile = onPickFile, onSketch = onSketch)
                     BasicTextField(

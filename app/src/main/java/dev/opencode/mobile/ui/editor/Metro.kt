@@ -454,7 +454,7 @@ fun MetroAction(appVm: dev.opencode.mobile.AppViewModel, vm: EditorViewModel) {
             Icon(
                 Icons.Outlined.Subway,
                 contentDescription = "Metro",
-                tint = if (ui.unseenErrors > 0) OcTheme.colors.errorText else androidx.compose.material3.LocalContentColor.current,
+                tint = if (ui.unseenErrors > 0) OcTheme.colors.errorText else OcTheme.colors.textSecondary,
             )
             if (ui.unseenErrors > 0 || ui.running) {
                 Box(

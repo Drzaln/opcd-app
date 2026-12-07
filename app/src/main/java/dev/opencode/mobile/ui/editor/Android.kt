@@ -1046,7 +1046,7 @@ fun AndroidAction(appVm: dev.opencode.mobile.AppViewModel, vm: EditorViewModel) 
     var open by rememberSaveable { mutableStateOf(false) }
     IconButton(onClick = { open = true }) {
         Box {
-            Icon(Icons.Outlined.PhoneAndroid, contentDescription = "Android", tint = if (ui.unseenErrors > 0) OcTheme.colors.errorText else LocalContentColor.current)
+            Icon(Icons.Outlined.PhoneAndroid, contentDescription = "Android", tint = if (ui.unseenErrors > 0) OcTheme.colors.errorText else OcTheme.colors.textSecondary)
             if (ui.unseenErrors > 0 || ui.running) {
                 Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(if (ui.unseenErrors > 0) OcTheme.colors.errorText else OcTheme.colors.warning))
             }
