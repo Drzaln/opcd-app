@@ -101,29 +101,26 @@ class ServerStore(private val context: Context) {
     }
 
     val terminalProfiles: Flow<List<dev.opencode.mobile.data.model.TerminalProfile>> = context.dataStore.data.map { prefs ->
-        runCatching {
-            json.decodeFromString<List<dev.opencode.mobile.data.model.TerminalProfile>>(prefs[terminalProfilesKey] ?: "[]")
-        }.getOrDefault(emptyList())
+        dev.opencode.mobile.data.model.TerminalProfiles.decodeProfiles(prefs[terminalProfilesKey])
     }
 
     val defaultTerminalProfile: Flow<String?> = context.dataStore.data.map { it[terminalDefaultProfileKey] }
 
     suspend fun saveTerminalProfile(profile: dev.opencode.mobile.data.model.TerminalProfile) {
         context.dataStore.edit { prefs ->
-            val list = runCatching {
-                json.decodeFromString<List<dev.opencode.mobile.data.model.TerminalProfile>>(prefs[terminalProfilesKey] ?: "[]")
-            }.getOrDefault(emptyList())
-            val updated = list.filterNot { it.id == profile.id } + profile
-            prefs[terminalProfilesKey] = json.encodeToString(updated)
+            val list = dev.opencode.mobile.data.model.TerminalProfiles.decodeProfiles(prefs[terminalProfilesKey])
+            prefs[terminalProfilesKey] = dev.opencode.mobile.data.model.TerminalProfiles.encodeProfiles(
+                dev.opencode.mobile.data.model.TerminalProfiles.upsert(list, profile),
+            )
         }
     }
 
     suspend fun deleteTerminalProfile(id: String) {
         context.dataStore.edit { prefs ->
-            val list = runCatching {
-                json.decodeFromString<List<dev.opencode.mobile.data.model.TerminalProfile>>(prefs[terminalProfilesKey] ?: "[]")
-            }.getOrDefault(emptyList())
-            prefs[terminalProfilesKey] = json.encodeToString(list.filterNot { it.id == id })
+            val list = dev.opencode.mobile.data.model.TerminalProfiles.decodeProfiles(prefs[terminalProfilesKey])
+            prefs[terminalProfilesKey] = dev.opencode.mobile.data.model.TerminalProfiles.encodeProfiles(
+                dev.opencode.mobile.data.model.TerminalProfiles.without(list, id),
+            )
             if (prefs[terminalDefaultProfileKey] == id) prefs.remove(terminalDefaultProfileKey)
         }
     }
