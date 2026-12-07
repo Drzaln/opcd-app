@@ -38,6 +38,13 @@ fun queuedAfterSend(busy: Boolean, queued: Int): Int = if (busy) queued + 1 else
 fun queuedAfterFailedSend(busy: Boolean, queued: Int): Int = if (busy) (queued - 1).coerceAtLeast(0) else queued
 
 /**
+ * A status refresh/poll is authoritative: once the session is idle the server has drained its
+ * queue, so a stale optimistic count (and its "Cancel queued") must disappear even if the
+ * `session.idle` event was missed.
+ */
+fun queuedAfterStatus(statusType: String?, queued: Int): Int = if (statusType == "idle") 0 else queued
+
+/**
  * The partial command name while the composer holds `/name` (no space yet), else null. Drives the
  * inline suggestions above the composer; once arguments start, suggestions get out of the way.
  */

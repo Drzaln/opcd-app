@@ -684,6 +684,7 @@ class ChatViewModel(
                         messages = merged,
                         session = session ?: _ui.value.session,
                         status = status,
+                        queued = queuedAfterStatus(status?.type, _ui.value.queued),
                         todos = todos ?: _ui.value.todos,
                         hasMore = nextCursor != null,
                         loading = false,

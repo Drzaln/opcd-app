@@ -55,6 +55,13 @@ class ChatComposerLogicTest {
     }
 
     @Test
+    fun `an authoritative idle status clears a stale optimistic queue`() {
+        assertEquals(0, queuedAfterStatus("idle", 2))
+        assertEquals(2, queuedAfterStatus("busy", 2))
+        assertEquals(2, queuedAfterStatus(null, 2))
+    }
+
+    @Test
     fun `command suggestions appear only while the command name is being typed`() {
         assertEquals("te", commandQuery("/te"))
         assertEquals("", commandQuery("/"))
