@@ -1,0 +1,3247 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>opencode mobile — interactive UI prototype</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --page: #0b0e13;
+    --surface: #161b22;
+    --surface-2: #1c2129;
+    --surface-3: #21262d;
+    --border: #262c36;
+    --border-soft: #30363d;
+    --control: #646f7d;
+    --text: #e6edf3;
+    --body: #c9d1d9;
+    --muted: #9aa4b2;
+    --faint: #8b949e;
+    --lineno: #8b949e;
+    --accent: #58a6ff;
+    --accent-strong: #1f6feb;
+    --accent-soft: #10243f;
+    --green: #3fb950;
+    --green-soft: #14301c;
+    --orange: #d29922;
+    --red: #f85149;
+    --red-soft: #3a1b1d;
+    --purple: #bc8cff;
+    --selection: #1b2b44;
+    --line: #141c28;
+    --popup: #1c2129;
+    --kw: #ff7b72;
+    --str: #a5d6ff;
+    --num: #79c0ff;
+    --com: #8b949e;
+    --fn: #d2a8ff;
+    --type: #ffa657;
+    --shadow: 0 30px 90px rgba(0, 0, 0, .55);
+    --frame: #05070a;
+    --editor-size: 13px;
+    --editor-line: 21px;
+  }
+
+  html[data-theme="light"] {
+    --bg: #ffffff;
+    --page: #f3f5f8;
+    --surface: #f6f8fa;
+    --surface-2: #ffffff;
+    --surface-3: #eff2f5;
+    --border: #d0d7de;
+    --border-soft: #d8dee4;
+    --control: #6e7781;
+    --text: #1f2328;
+    --body: #32383f;
+    --muted: #57606a;
+    --faint: #6e7781;
+    --lineno: #6e7781;
+    --accent: #0969da;
+    --accent-strong: #0969da;
+    --accent-soft: #ddf4ff;
+    --green: #1a7f37;
+    --green-soft: #dafbe1;
+    --orange: #9a6700;
+    --red: #cf222e;
+    --red-soft: #ffebe9;
+    --purple: #8250df;
+    --selection: #cde3ff;
+    --line: #f2f7ff;
+    --popup: #ffffff;
+    --kw: #cf222e;
+    --str: #0a3069;
+    --num: #0550ae;
+    --com: #6e7781;
+    --fn: #8250df;
+    --type: #953800;
+    --shadow: 0 26px 70px rgba(31, 35, 40, .16);
+    --frame: #1f2328;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1000px 620px at 12% -12%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 65%),
+      var(--page);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  ::selection { background: var(--selection); }
+
+  svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .icon {
+    width: 18px; height: 18px; flex: 0 0 auto;
+    fill: none; stroke: currentColor; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  .icon.sm { width: 15px; height: 15px; }
+  .icon.xs { width: 12px; height: 12px; stroke-width: 2; }
+
+  /* ---------------- prototype chrome ---------------- */
+  .proto-bar {
+    height: 58px; flex: 0 0 58px; display: flex; align-items: center; justify-content: space-between;
+    gap: 18px; padding: 0 22px; border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--page) 86%, transparent);
+    backdrop-filter: blur(18px);
+    position: relative; z-index: 10;
+  }
+  .proto-brand { display: flex; align-items: center; gap: 9px; min-width: 0; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: 11.5px; }
+  .proto-logo { width: 27px; height: 27px; border-radius: 8px; display: grid; place-items: center; background: var(--accent-strong); color: #fff; }
+  .proto-logo .icon { width: 15px; height: 15px; }
+  .proto-brand .muted { color: var(--muted); }
+  .proto-meta { display: flex; align-items: center; gap: 9px; }
+  .proto-controls { display: flex; align-items: center; gap: 9px; }
+  .proto-seg { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
+  .proto-seg button {
+    height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent;
+    color: var(--muted); font-size: 11px; font-weight: 650; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .proto-seg button.active { background: var(--accent-soft); color: var(--accent); }
+  .proto-btn {
+    height: 36px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px;
+    border: 1px solid var(--border); border-radius: 9px; background: var(--surface);
+    color: var(--text); font-size: 11px; font-weight: 650;
+  }
+  .proto-btn:hover { border-color: var(--control); }
+  .proto-btn.icon-only { width: 36px; justify-content: center; padding: 0; }
+  .proto-btn .label { white-space: nowrap; }
+  .proto-hint { color: var(--faint); font-size: 10.5px; display: flex; align-items: center; gap: 6px; }
+  .proto-hint .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--green); }
+  .stage {
+    min-height: calc(100vh - 58px);
+    min-height: calc(100dvh - 58px);
+    overflow: visible; display: flex; align-items: flex-start; justify-content: center;
+    padding: 22px; position: relative;
+    background-image: radial-gradient(color-mix(in srgb, var(--border) 55%, transparent) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+
+  .device { position: relative; flex: 0 0 auto; background: var(--frame); box-shadow: var(--shadow), inset 0 0 0 1px rgba(255,255,255,.08); }
+  .device[data-device="phone"] { width: 410px; padding: 10px; border-radius: 54px; }
+  .device[data-device="phone"] .device-shell { width: 390px; height: 844px; border-radius: 44px; }
+  .device[data-device="tablet"] { width: 1104px; padding: 12px; border-radius: 25px; }
+  .device[data-device="tablet"] .device-shell { width: 1080px; height: 720px; border-radius: 15px; }
+  .device-shell { overflow: hidden; background: var(--bg); position: relative; }
+  .app { width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; position: relative; background: var(--bg); color: var(--text); }
+
+  /* ---------------- app skeleton ---------------- */
+  .statusbar {
+    flex: 0 0 32px; height: 32px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px; font-size: 11px; font-weight: 650; color: var(--text);
+    background: var(--bg); position: relative; z-index: 5;
+  }
+  .app[data-layout="tablet"] .statusbar { flex-basis: 27px; height: 27px; padding: 0 14px; font-size: 10px; }
+  .status-icons { display: flex; align-items: center; gap: 6px; }
+  .signal { display: flex; align-items: end; gap: 1.5px; height: 10px; }
+  .signal i { width: 2.5px; border-radius: 1px; background: currentColor; }
+  .signal i:nth-child(1) { height: 4px; }
+  .signal i:nth-child(2) { height: 6px; }
+  .signal i:nth-child(3) { height: 8px; }
+  .signal i:nth-child(4) { height: 10px; }
+  .battery { width: 19px; height: 9px; border: 1px solid currentColor; border-radius: 2.5px; padding: 1.5px; }
+  .battery::before { content: ""; display: block; height: 100%; width: 72%; border-radius: 1px; background: currentColor; }
+
+  .app-body { flex: 1; min-height: 0; display: flex; }
+  .page { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+
+  .rail {
+    width: 82px; flex: 0 0 82px; border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 6px 8px;
+  }
+  .rail-item {
+    width: 100%; min-height: 66px; border: 0; border-radius: 12px; background: transparent;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    color: var(--muted); font-size: 9.5px; font-weight: 600;
+  }
+  .rail-item .nav-icon { width: 38px; height: 28px; display: grid; place-items: center; border-radius: 10px; }
+  .rail-item.active { color: var(--text); }
+  .rail-item.active .nav-icon { background: var(--accent-soft); color: var(--accent); }
+  .rail-spacer { flex: 1; }
+  .rail-status { display: flex; flex-direction: column; align-items: center; gap: 5px; color: var(--green); font-size: 8.5px; padding-bottom: 5px; }
+  .rail-status .live { padding: 0; }
+
+  .bottom-nav {
+    flex: 0 0 74px; height: 74px; display: grid; grid-template-columns: repeat(4, 1fr);
+    align-items: center; padding: 3px 8px 8px; background: var(--bg); border-top: 1px solid var(--border);
+    position: relative; z-index: 6;
+  }
+  .nav-item {
+    border: 0; background: transparent; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 3px; color: var(--muted); font-size: 9.5px; font-weight: 600;
+  }
+  .nav-item .nav-icon { width: 48px; height: 30px; border-radius: 15px; display: grid; place-items: center; }
+  .nav-item.active { color: var(--text); }
+  .nav-item.active .nav-icon { background: var(--accent-soft); color: var(--accent); }
+  .homebar { width: 126px; height: 4px; border-radius: 99px; background: var(--text); opacity: .8; position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); z-index: 8; }
+
+  /* ---------------- common controls ---------------- */
+  .topbar {
+    flex: 0 0 auto; min-height: 56px; display: flex; align-items: center; gap: 7px;
+    padding: 6px 11px; background: var(--bg); position: relative; z-index: 4;
+  }
+  .topbar.compact { min-height: 50px; padding: 4px 10px; }
+  .topbar-title { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 0; }
+  .topbar-title .line1 { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .topbar-title .name { font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-title .sub { color: var(--muted); font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-title .name.small { font-size: 14px; }
+  .icon-btn {
+    width: 40px; height: 40px; flex: 0 0 auto; border: 0; border-radius: 10px; background: transparent;
+    color: var(--muted); display: grid; place-items: center; position: relative; padding: 0;
+  }
+  .icon-btn::after { content: ""; position: absolute; inset: -4px; border-radius: 13px; }
+  .icon-btn:hover { background: var(--surface); color: var(--text); }
+  .icon-btn.accent { color: var(--accent); }
+  .icon-btn.danger { color: var(--red); }
+  .live { display: inline-flex; align-items: center; gap: 4px; color: var(--green); font-size: 10px; font-weight: 700; white-space: nowrap; }
+  .live i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .live.off { color: var(--red); }
+  .live.checking { color: var(--orange); }
+
+  .divider { height: 1px; flex: 0 0 1px; background: var(--border); }
+  .vdivider { width: 1px; flex: 0 0 1px; background: var(--border); }
+
+  .search-field {
+    height: 48px; display: flex; align-items: center; gap: 9px; padding: 0 12px;
+    border: 1px solid var(--control); border-radius: 12px; background: var(--surface);
+    color: var(--muted); min-width: 0;
+  }
+  .search-field .icon { color: var(--muted); }
+  .search-field input {
+    flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent;
+    color: var(--text); font-size: 13px;
+  }
+  .search-field input::placeholder { color: var(--muted); opacity: 1; }
+
+  .live-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); font-size: 10px; font-weight: 650; white-space: nowrap; }
+  .live-pill .live { font-size: 10px; }
+
+  .pill { display: inline-flex; align-items: center; gap: 4px; height: 23px; padding: 0 8px; border-radius: 7px; background: var(--surface-3); color: var(--muted); font-size: 9.5px; font-weight: 600; white-space: nowrap; }
+  .pill.warn { background: color-mix(in srgb, var(--orange) 12%, transparent); color: var(--orange); }
+
+  /* ---------------- sessions ---------------- */
+  .sessions-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .content-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 96px; }
+  .context-bar {
+    min-height: 48px; display: flex; align-items: stretch; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--surface); margin-top: 3px; overflow: hidden;
+  }
+  .context-project, .context-branch {
+    min-width: 0; border: 0; background: transparent; color: var(--muted);
+    display: flex; align-items: center; gap: 7px; padding: 0 10px; font-size: 12px;
+  }
+  .context-project { flex: 1; text-align: left; }
+  .context-project .context-name { color: var(--text); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .context-branch { border-left: 1px solid var(--border); white-space: nowrap; }
+  .context-branch .branch { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; color: var(--body); }
+  .context-branch .changes { color: var(--orange); font-size: 10px; }
+  .context-chevron { width: 30px; display: grid; place-items: center; color: var(--muted); flex: 0 0 auto; }
+  .section-row { display: flex; align-items: center; justify-content: space-between; padding: 14px 3px 7px; color: var(--faint); font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; }
+  .section-row .count { letter-spacing: 0; text-transform: none; font-size: 10px; }
+  .session-list { display: flex; flex-direction: column; gap: 7px; }
+  .session-card {
+    border: 1px solid var(--border); border-radius: 13px; background: var(--surface);
+    padding: 10px 11px 8px; text-align: left; width: 100%; display: block; color: var(--text);
+  }
+  .session-card.selected { border-color: var(--accent); background: var(--accent-soft); }
+  .session-card:hover { border-color: var(--control); }
+  .session-top { display: flex; align-items: flex-start; gap: 8px; }
+  .session-title { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; line-height: 1.25; }
+  .session-time { color: var(--muted); font-size: 10px; white-space: nowrap; padding-top: 2px; }
+  .session-path { margin-top: 2px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .session-bottom { display: flex; align-items: center; gap: 7px; margin-top: 6px; }
+  .meta { color: var(--muted); font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: 10px; white-space: nowrap; }
+  .session-bottom .grow { flex: 1; }
+  .ghost-btn {
+    min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px;
+    background: transparent; color: var(--accent); font-size: 10.5px; font-weight: 650;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  }
+  .msg-more { width: 34px; height: 34px; border: 0; background: transparent; color: var(--muted); border-radius: 8px; display: grid; place-items: center; padding: 0; }
+  .fab {
+    position: absolute; right: 16px; bottom: 16px; z-index: 4; height: 52px; padding: 0 17px 0 13px;
+    display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 16px;
+    background: var(--accent-strong); color: #fff; font-size: 12.5px; font-weight: 750;
+    box-shadow: 0 8px 24px rgba(31, 111, 235, .34);
+  }
+  .fab .icon { width: 18px; height: 18px; }
+
+  .empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 28px; text-align: center; }
+  .empty-icon { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--accent) 11%, transparent); color: var(--accent); margin-bottom: 4px; }
+  .empty-title { font-size: 15px; font-weight: 750; }
+  .empty-body { color: var(--muted); font-size: 12px; line-height: 1.55; max-width: 360px; }
+  .empty-action { margin-top: 7px; height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--accent-strong); color: #fff; font-size: 11.5px; font-weight: 650; }
+  .list-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px; padding: 26px 12px; }
+  .list-empty .empty-icon { width: 44px; height: 44px; margin-bottom: 2px; }
+  .list-empty .empty-title { font-size: 13px; }
+  .list-empty .empty-body { font-size: 11px; max-width: 280px; }
+  .list-empty .empty-action { height: 36px; font-size: 10.5px; }
+  .editor-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 6px; padding: 24px; }
+  .editor-empty .empty-title { font-size: 13px; }
+  .editor-empty .empty-body { font-size: 11px; color: var(--muted); }
+  .editor-empty .empty-action { height: 36px; font-size: 10.5px; }
+  .content-scroll > .search-field { margin-top: 9px; }
+  .phone-code-scroll > .search-field { margin-top: 4px; }
+
+  /* ---------------- chat ---------------- */
+  .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .chat-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 8px; display: flex; flex-direction: column; gap: 11px; }
+  .chat-empty { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; max-width: 340px; padding: 24px 0; }
+  .chat-empty .empty-icon { width: 48px; height: 48px; }
+  .suggestions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 4px; }
+  .suggestion { min-height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--body); font-size: 10.5px; }
+  .msg-user { align-self: flex-end; max-width: 86%; display: flex; align-items: end; gap: 3px; }
+  .bubble-user { border-radius: 17px 17px 5px 17px; background: var(--accent-strong); color: #fff; padding: 9px 12px; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; }
+  html[data-theme="light"] .bubble-user { color: #1f2328; }
+  .msg-assistant { align-self: stretch; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  .byline { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10.5px; min-width: 0; }
+  .byline .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; }
+  .byline b { color: var(--text); font-weight: 650; }
+  .byline .model { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .byline .grow { flex: 1; }
+  .activity { border: 1px solid var(--border); border-radius: 11px; background: var(--surface); overflow: hidden; }
+  .activity-head { width: 100%; min-height: 34px; border: 0; border-bottom: 1px solid var(--border); background: transparent; display: flex; align-items: center; gap: 6px; padding: 0 9px; color: var(--muted); font-size: 10.5px; text-align: left; }
+  iframe .activity-head, .activity-head b { color: var(--body); }
+  .activity-head b { color: var(--body); font-weight: 650; }
+  .activity-head .grow { flex: 1; }
+  .step { display: flex; align-items: center; gap: 7px; padding: 6px 9px; font-size: 10.5px; border-bottom: 1px solid color-mix(in srgb, var(--border) 52%, transparent); }
+  .step:last-child { border-bottom: 0; }
+  .step .icon { color: var(--muted); }
+  .step .tool { font-weight: 700; color: var(--text); }
+  .step .subject { flex: 1; min-width: 0; color: var(--muted); font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step .ok { color: var(--green); }
+  .msg-text { color: var(--body); font-size: 12.5px; line-height: 1.55; }
+  .msg-text p { margin: 0 0 6px; }
+  .msg-text ul { margin: 0; padding-left: 16px; }
+  .msg-text li { margin: 2px 0; }
+  .msg-text code { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: .92em; background: var(--surface-3); border-radius: 4px; padding: 1px 4px; }
+  .msg-meta { color: var(--faint); font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: 9.5px; display: flex; gap: 7px; align-items: center; }
+  .msg-meta .grow { flex: 1; }
+  .working { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 10.5px; padding: 2px 0; }
+  .spinner { width: 12px; height: 12px; border: 1.5px solid var(--border-soft); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .composer-wrap { flex: 0 0 auto; padding: 6px 10px 10px; }
+  .composer { border: 1px solid var(--control); border-radius: 18px; background: var(--surface); overflow: hidden; }
+  .composer-top { display: flex; align-items: flex-end; gap: 1px; padding: 6px 6px 0 3px; }
+  .composer-top .slash { width: 40px; height: 40px; flex: 0 0 auto; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: 700 17px/1 ui-monospace, SFMono-Regular, Menlo, monospace; display: grid; place-items: center; }
+  .composer textarea {
+    flex: 1; min-width: 0; min-height: 38px; max-height: 120px; resize: none;
+    border: 0; outline: 0; background: transparent; color: var(--text);
+    font-size: 13px; line-height: 1.45; padding: 9px 3px 8px;
+  }
+  .composer textarea::placeholder { color: var(--muted); }
+  .send {
+    width: 48px; height: 48px; flex: 0 0 auto; border: 0; border-radius: 14px;
+    background: var(--accent-strong); color: #fff; display: grid; place-items: center;
+    box-shadow: 0 4px 12px rgba(31,111,235,.3);
+  }
+  .send.disabled { background: var(--surface-3); color: var(--muted); box-shadow: none; }
+  .send .icon { width: 19px; height: 19px; }
+  .composer-chips { display: flex; gap: 5px; padding: 2px 8px 8px 46px; min-width: 0; overflow: hidden; }
+  .chip {
+    height: 32px; border: 0; border-radius: 8px; background: var(--surface-3); color: var(--body);
+    display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; font-size: 10px; white-space: nowrap;
+  }
+  .chip .label { color: var(--muted); }
+  .chip b { font-weight: 650; color: var(--text); }
+  .chip .icon { color: var(--muted); }
+  .chip.model { min-width: 0; }
+  .chip.model b { overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+
+  /* ---------------- tablet sessions ---------------- */
+  .tablet-sessions { flex: 1; min-height: 0; display: flex; }
+  .list-pane { width: 420px; flex: 0 0 420px; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); position: relative; }
+  .list-pane .content-scroll { padding-bottom: 86px; }
+  .chat-host { flex: 1; min-width: 0; min-height: 0; display: flex; }
+  .chat-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .chat-column { width: 100%; max-width: 720px; margin: 0 auto; min-height: 0; flex: 1; display: flex; flex-direction: column; }
+  .chat-column .chat-scroll { padding: 12px 16px 8px; }
+  .chat-column .composer-wrap { padding: 6px 14px 12px; }
+  .review-pane { width: 370px; flex: 0 0 370px; border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+  .review-head { height: 52px; display: flex; align-items: center; gap: 7px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+  .review-head .name { font-size: 12px; font-weight: 700; flex: 1; }
+  .review-scroll { flex: 1; overflow-y: auto; padding: 8px; }
+  .review-file { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); margin-bottom: 7px; overflow: hidden; }
+  .review-file-head { height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 9px; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text); width: 100%; text-align: left; font-size: 10.5px; }
+  .review-file-head .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+  .review-file-head .stat { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; }
+  .review-file-head .stat .plus { color: var(--green); }
+  .review-file-head .stat .minus { color: var(--red); }
+  .diff-line { display: flex; gap: 7px; padding: 1px 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; line-height: 1.7; white-space: pre; }
+  .diff-line.add { background: color-mix(in srgb, var(--green) 9%, transparent); color: var(--green); }
+  .diff-line.del { background: color-mix(in srgb, var(--red) 9%, transparent); color: var(--red); }
+  .diff-line.ctx { color: var(--muted); }
+  .tablet-sessions.review-open .list-pane { display: none; }
+
+  /* ---------------- code ---------------- */
+  .code-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .code-head { min-height: 54px; flex: 0 0 54px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+  .code-head .project { font-size: 15px; font-weight: 750; white-space: nowrap; border: 0; background: transparent; color: var(--text); padding: 0; }
+  .server-inline { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 10.5px; white-space: nowrap; }
+  .branch-chip { height: 31px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 9.5px; white-space: nowrap; }
+  .branch-chip b { color: var(--body); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 500; }
+  .branch-chip .changes { color: var(--orange); }
+  .code-head .grow { flex: 1; }
+  .go-to-file { width: 208px; height: 38px; border: 1px solid var(--control); border-radius: 10px; background: var(--surface); display: flex; align-items: center; gap: 7px; padding: 0 9px; color: var(--muted); font-size: 10.5px; }
+  .go-to-file .shortcut { margin-left: auto; font-size: 9px; color: var(--faint); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .tabstrip { min-height: 38px; flex: 0 0 38px; display: flex; align-items: stretch; padding: 0 8px; border-bottom: 1px solid var(--border); min-width: 0; }
+  .file-tab { min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; white-space: nowrap; }
+  .file-tab.active { border-bottom-color: var(--accent); color: var(--text); }
+  .file-tab .name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+  .file-tab .check { color: var(--green); }
+  .file-tab .tab-mark { display: inline-flex; align-items: center; }
+  .file-tab .dirty { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--orange); }
+  .file-tab .close { color: var(--muted); display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 5px; background: transparent; padding: 0; }
+  .file-tab .close:hover { background: var(--surface-3); color: var(--text); }
+  .tabstrip .grow { flex: 1; }
+  .editor-status { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 9.5px; white-space: nowrap; padding-right: 5px; }
+  .editor-status .saved { color: var(--green); display: inline-flex; align-items: center; gap: 2px; }
+  .editor-status .saved.dirty { color: var(--orange); }
+  .code-body { flex: 1; min-height: 0; display: flex; }
+  .tree { width: 248px; flex: 0 0 248px; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); padding: 8px 7px 0; }
+  .tree-head { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 0 3px 7px; }
+  .tree-title { color: var(--muted); font-size: 9px; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; }
+  .tree-head .actions { display: flex; gap: 0; }
+  .tree-head .icon-btn { width: 30px; height: 30px; }
+  .tree .search-field { height: 36px; border-radius: 8px; margin-bottom: 6px; padding: 0 8px; }
+  .tree .search-field input { font-size: 10.5px; }
+  .tree-seg { display: flex; gap: 5px; margin-bottom: 5px; }
+  .seg-btn { min-height: 34px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--muted); font-size: 9.5px; font-weight: 650; display: inline-flex; align-items: center; gap: 4px; }
+  .seg-btn.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); color: var(--accent); }
+  .tree-scroll { flex: 1; overflow-y: auto; min-height: 0; padding-bottom: 8px; }
+  .tree-label { padding: 8px 4px 3px; color: var(--faint); font-size: 8.5px; letter-spacing: .12em; text-transform: uppercase; }
+  .tree-row { width: 100%; min-height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--body); display: flex; align-items: center; gap: 6px; padding: 0 5px; font-size: 10.5px; text-align: left; }
+  .tree-row:hover { background: var(--surface); }
+  .tree-row.selected { background: var(--selection); color: var(--text); }
+  .tree-row.selected .icon { color: var(--accent); }
+  .tree-row .icon { width: 14px; height: 14px; color: var(--muted); }
+  .tree-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree-row .chev { color: var(--faint); width: 12px; height: 12px; }
+  .tree-row .tag { color: var(--faint); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 8.5px; }
+  .tree-note { margin-top: auto; padding: 7px 4px 9px; border-top: 1px solid var(--border); color: var(--faint); font-size: 9px; line-height: 1.45; }
+  .editor-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+  .editor-toolbar { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 10px; border-bottom: 1px solid var(--border); }
+  .editor-toolbar .grow { flex: 1; }
+  .editor-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; background: var(--bg); }
+  .gutter { position: sticky; left: 0; z-index: 2; flex: 0 0 auto; min-width: 42px; padding: 10px 7px 44px; border-right: 1px solid var(--border); background: var(--bg); color: var(--lineno); font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: var(--editor-size); line-height: var(--editor-line); text-align: right; user-select: none; }
+  .gutter .active { color: var(--text); }
+  .code-layer { position: relative; flex: 1; min-width: 0; }
+  .code-highlight, .editor-input { margin: 0; padding: 10px 15px 44px; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: var(--editor-size); line-height: var(--editor-line); white-space: pre; tab-size: 4; }
+  .code-highlight { position: relative; min-height: 100%; color: var(--body); pointer-events: none; }
+  .editor-input { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: var(--accent); -webkit-text-fill-color: transparent; }
+  .editor-input::selection { background: var(--selection); color: var(--text); -webkit-text-fill-color: var(--text); }
+  .tok-kw { color: var(--kw); }
+  .tok-str { color: var(--str); }
+  .tok-num { color: var(--num); }
+  .tok-com { color: var(--com); font-style: italic; }
+  .tok-fn { color: var(--fn); }
+  .tok-type { color: var(--type); }
+  .tok-heading { color: var(--fn); font-weight: 700; }
+  .tok-link { color: var(--accent); }
+  .tok-code { color: var(--str); background: var(--surface-3); border-radius: 3px; }
+  .tok-strong { color: var(--text); font-weight: 700; }
+  .tok-prop { color: var(--num); }
+  .panel-strip { min-height: 32px; flex: 0 0 32px; border-top: 1px solid var(--border); display: flex; align-items: center; gap: 5px; padding: 0 12px; color: var(--muted); font-size: 9.5px; }
+  .panel-pill { height: 23px; padding: 0 7px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; }
+  .panel-pill.active { background: var(--surface-3); color: var(--body); }
+  .panel-strip .grow { flex: 1; }
+  .panel-strip .hint { color: var(--faint); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .bottom-panel { flex: 0 0 210px; min-height: 120px; border-top: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; }
+  .bottom-panel .panel-head { height: 30px; flex: 0 0 30px; display: flex; align-items: center; gap: 5px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+  .bottom-panel .panel-head .grow { flex: 1; }
+  .bottom-panel .panel-body { flex: 1; min-height: 0; overflow-y: auto; }
+
+  /* phone code tree */
+  .phone-code-head { padding: 7px 12px 9px; display: flex; align-items: center; gap: 8px; }
+  .phone-code-head .title { flex: 1; min-width: 0; }
+  .phone-code-head .name { font-size: 22px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 0; background: transparent; color: var(--text); padding: 0; text-align: left; max-width: 100%; }
+  .phone-code-head .sub { color: var(--muted); font-size: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .phone-code-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 24px; }
+  .phone-code-scroll .search-field { margin-top: 1px; }
+  .recent-row, .file-row { min-height: 50px; width: 100%; border: 0; border-radius: 8px; background: transparent; color: var(--text); display: flex; align-items: center; gap: 10px; padding: 0 8px; text-align: left; }
+  .recent-row:hover, .file-row:hover { background: var(--surface); }
+  .recent-row .main, .file-row .main { flex: 1; min-width: 0; }
+  .recent-row .name, .file-row .name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .recent-row .path, .file-row .path { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .recent-row .icon, .file-row .icon { color: var(--muted); }
+  .recent-row .icon.folder, .file-row .icon.folder { color: var(--accent); }
+
+  .phone-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .phone-editor .tabstrip { flex-basis: 40px; min-height: 40px; }
+  .phone-editor .editor-scroll { flex: 1; }
+  .key-row { flex: 0 0 auto; display: flex; align-items: center; gap: 5px; padding: 6px 8px; background: var(--surface); border-top: 1px solid var(--border); overflow-x: auto; }
+  .key { min-width: 44px; height: 42px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; }
+  .key:hover { border-color: var(--control); }
+  .key.action { color: var(--accent); }
+  .phone-editor-status { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 9.5px; }
+  .phone-editor-status .grow { flex: 1; }
+  .phone-editor-status .branch-link { border: 0; background: transparent; color: var(--muted); padding: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; }
+  .phone-editor-status .branch-link:hover { color: var(--text); }
+  .phone-editor-status .cursor { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .phone-editor-status .saved { color: var(--green); }
+  .phone-editor-status .saved.dirty { color: var(--orange); }
+
+  /* ---------------- terminal ---------------- */
+  .terminal-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .term-head { min-height: 54px; flex: 0 0 54px; display: flex; align-items: center; gap: 7px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+  .term-head .title { flex: 1; min-width: 0; }
+  .term-head .name { font-size: 13px; font-weight: 700; }
+  .term-head .sub { color: var(--muted); font-size: 9.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .term-screen { flex: 1; min-height: 0; overflow-y: auto; background: #05070a; color: #c9d1d9; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: 11.5px; line-height: 1.65; padding: 12px; }
+  html[data-theme="light"] .term-screen { background: #0e1116; color: #c9d1d9; }
+  .term-line { white-space: pre-wrap; word-break: break-word; }
+  .term-line.prompt { color: var(--green); }
+  .term-line.out { color: #c9d1d9; }
+  .term-line.dim { color: #8b949e; }
+  .term-line .prompt { color: var(--green); }
+  .term-line .path { color: var(--accent); }
+  .term-line .out { color: #c9d1d9; }
+  .term-line .dim { color: #8b949e; }
+  .term-input-row { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--bg); }
+  .term-input-row .prompt { color: var(--green); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  .term-input-row input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  .mini-term { margin: 0; white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; line-height: 1.6; color: #c9d1d9; background: #05070a; padding: 10px 12px; min-height: 100%; }
+
+  /* ---------------- settings ---------------- */
+  .settings-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .settings-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 32px; }
+  .settings-wrap { max-width: 760px; margin: 0 auto; }
+  .settings-section { color: var(--faint); font-size: 9px; letter-spacing: .11em; text-transform: uppercase; font-weight: 700; padding: 18px 4px 6px; }
+  .settings-card { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+  .settings-row { display: flex; align-items: center; gap: 11px; min-height: 58px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
+  .settings-row:last-child { border-bottom: 0; }
+  .settings-row .lead { width: 30px; height: 30px; border-radius: 8px; background: var(--surface-3); color: var(--muted); display: grid; place-items: center; flex: 0 0 auto; }
+  .settings-row .main { flex: 1; min-width: 0; }
+  .settings-row .name { font-size: 12.5px; font-weight: 650; }
+  .settings-row .desc { color: var(--muted); font-size: 10.5px; line-height: 1.4; margin-top: 1px; }
+  .switch { width: 38px; height: 22px; border: 0; border-radius: 99px; background: var(--surface-3); position: relative; flex: 0 0 auto; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: .15s; }
+  .switch.on { background: var(--accent-strong); }
+  .switch.on::after { left: 19px; background: #fff; }
+  .seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--surface-3); }
+  .seg button { min-height: 30px; padding: 0 11px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 10.5px; font-weight: 650; }
+  .seg button.active { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .stepper { display: flex; align-items: center; gap: 4px; }
+  .stepper button { width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 7px; background: transparent; color: var(--text); font-size: 15px; }
+  .stepper .value { min-width: 34px; text-align: center; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  .mini-link { border: 0; background: transparent; color: var(--accent); font-size: 10.5px; font-weight: 650; padding: 4px; }
+  .usage-row { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .usage-row:last-child { border-bottom: 0; }
+  .usage-top { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 10px; }
+  .usage-top b { color: var(--body); font-weight: 600; }
+  .bar { height: 5px; border-radius: 99px; background: var(--surface-3); margin-top: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+  .bar.warn i { background: var(--orange); }
+  .bar.hot i { background: var(--red); }
+
+  /* ---------------- sheets / menus ---------------- */
+  .sheet-backdrop { position: absolute; inset: 0; z-index: 30; background: rgba(0,0,0,.52); animation: fadeIn .15s ease-out; }
+  .sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 31; max-height: 86%;
+    background: var(--surface-2); border-radius: 23px 23px 0 0; border-top: 1px solid var(--border);
+    box-shadow: 0 -22px 60px rgba(0,0,0,.4); padding: 8px 16px 30px; overflow-y: auto;
+    animation: sheetUp .2s cubic-bezier(.2,.8,.2,1);
+  }
+  .app[data-layout="tablet"] .sheet { left: 50%; right: auto; bottom: 0; transform: translateX(-50%); width: 560px; border-radius: 23px; border: 1px solid var(--border); padding-bottom: 20px; animation: sheetFade .18s ease-out; }
+  @keyframes sheetUp { from { transform: translateY(30px); opacity: .6; } to { transform: translateY(0); opacity: 1; } }
+  @keyframes sheetFade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
+  .grabber { width: 34px; height: 4px; border-radius: 99px; background: var(--faint); opacity: .55; margin: 0 auto 10px; }
+  .sheet-head { display: flex; align-items: flex-start; gap: 8px; padding: 0 1px 9px; }
+  .sheet-head .titles { flex: 1; min-width: 0; }
+  .sheet-title { font-size: 18px; font-weight: 750; line-height: 1.2; }
+  .sheet-sub { color: var(--muted); font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: 9.5px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sheet .search-field { height: 46px; border-radius: 10px; background: var(--bg); margin-bottom: 3px; }
+  .sheet-list { display: flex; flex-direction: column; gap: 1px; }
+  .sheet-label { color: var(--faint); font-size: 9px; letter-spacing: .11em; text-transform: uppercase; font-weight: 700; padding: 11px 8px 3px; }
+  .sheet-row { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 9px; padding: 5px 9px; border: 0; border-radius: 10px; background: transparent; text-align: left; color: var(--text); }
+  .sheet-row:hover { background: var(--surface); }
+  .sheet-row.selected { background: var(--accent-soft); }
+  .sheet-row .row-icon { width: 28px; height: 28px; border-radius: 8px; background: var(--surface-3); color: var(--muted); display: grid; place-items: center; flex: 0 0 auto; }
+  .sheet-row.selected .row-icon { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
+  .sheet-row .main { flex: 1; min-width: 0; }
+  .sheet-row .name { font-size: 12px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sheet-row .desc { color: var(--muted); font-size: 9.5px; line-height: 1.35; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sheet-row .check { color: var(--accent); flex: 0 0 auto; }
+  .sheet-row .tag { color: var(--muted); border: 1px solid var(--border); border-radius: 5px; padding: 1px 4px; font-size: 8.5px; }
+  .sheet-divider { height: 1px; background: var(--border); margin: 6px 2px; }
+  .sheet-action { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 9px; padding: 0 9px; border: 0; border-radius: 9px; background: transparent; color: var(--accent); font-size: 11.5px; font-weight: 650; text-align: left; }
+  .sheet-action .icon { color: var(--accent); }
+  .sheet-action .grow { flex: 1; }
+  .sheet-action.danger { color: var(--red); }
+  .sheet-action.danger .icon { color: var(--red); }
+  .sheet-input { width: 100%; height: 44px; border: 1px solid var(--control); border-radius: 9px; background: var(--bg); color: var(--text); padding: 0 10px; font-size: 12px; margin: 4px 0 7px; }
+  .sheet-buttons { display: flex; gap: 7px; justify-content: flex-end; padding: 3px 0 2px; }
+  .sheet-btn { min-height: 38px; padding: 0 13px; border: 1px solid var(--border); border-radius: 9px; background: transparent; color: var(--text); font-size: 11px; font-weight: 650; }
+  .sheet-btn.primary { border-color: var(--accent-strong); background: var(--accent-strong); color: #fff; }
+
+  /* ---------------- toast ---------------- */
+  #toast {
+    position: absolute; left: 50%; bottom: 24px; transform: translate(-50%, 10px); z-index: 100;
+    max-width: min(420px, calc(100% - 36px)); padding: 9px 13px; border-radius: 9px;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+    box-shadow: 0 12px 40px rgba(0,0,0,.35); font-size: 11px;
+    opacity: 0; pointer-events: none; transition: opacity .16s, transform .16s;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .device[data-device="phone"] #toast { bottom: 160px; }
+  .device[data-device="tablet"] #toast { bottom: 148px; }
+
+  /* Full-screen app mode: no device frame, no prototype chrome. */
+  html[data-standalone="true"] body { height: 100vh; height: 100dvh; overflow: hidden; }
+  html[data-standalone="true"] .proto-bar { display: none; }
+  html[data-standalone="true"] .stage {
+    display: block; height: 100vh; height: 100dvh; min-height: 0; padding: 0; overflow: hidden;
+    background: var(--bg);
+  }
+  html[data-standalone="true"] .device,
+  html[data-standalone="true"] .device[data-device="phone"],
+  html[data-standalone="true"] .device[data-device="tablet"] {
+    width: 100vw; height: 100vh; height: 100dvh; padding: 0; border-radius: 0; box-shadow: none; background: var(--bg);
+  }
+  html[data-standalone="true"] .device-shell,
+  html[data-standalone="true"] .device[data-device="phone"] .device-shell,
+  html[data-standalone="true"] .device[data-device="tablet"] .device-shell {
+    width: 100%; height: 100%; border-radius: 0;
+  }
+  html[data-standalone="true"] .homebar { display: none; }
+  .standalone-exit {
+    display: none; position: fixed; top: 10px; right: 12px; z-index: 1100;
+    height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px;
+    background: color-mix(in srgb, var(--surface-2) 88%, transparent); color: var(--muted);
+    font-size: 10px; font-weight: 650; align-items: center; gap: 4px;
+    backdrop-filter: blur(8px);
+  }
+  html[data-standalone="true"] .standalone-exit { display: inline-flex; }
+
+  @media (max-width: 1140px) {
+    .stage { justify-content: flex-start; }
+  }
+  @media (max-width: 900px) {
+    .proto-hint { display: none; }
+    .stage { padding: 12px; }
+    .device[data-device="tablet"] { transform-origin: top left; }
+  }
+  @media (max-width: 760px) {
+    .proto-bar { padding: 0 10px; gap: 8px; }
+    .proto-brand { flex: 1; min-width: 0; font-size: 10.5px; white-space: nowrap; overflow: hidden; }
+    .proto-brand .muted { display: none; }
+    .proto-controls { gap: 5px; flex: 0 0 auto; }
+    .proto-seg { padding: 2px; }
+    .proto-seg button { height: 28px; padding: 0 8px; font-size: 10px; }
+    .proto-btn { height: 32px; padding: 0 9px; font-size: 10px; }
+    .proto-btn.icon-only { width: 32px; }
+    .full-btn { width: 32px; padding: 0; justify-content: center; }
+    .full-btn .label { display: none; }
+    #resetBtn { display: none; }
+    .stage { padding: 8px; align-items: stretch; min-height: calc(100vh - 58px); min-height: calc(100dvh - 58px); }
+    .device[data-device="phone"] { width: 100%; max-width: 410px; padding: 6px; border-radius: 32px; margin: 0 auto; }
+    .device[data-device="phone"] .device-shell { width: 100%; height: calc(100vh - 74px); height: calc(100dvh - 74px); min-height: 620px; border-radius: 26px; }
+  }
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <defs>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 4l-4 16"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m7 14 5-5 5 5"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M8 7c2 0 3 1 3 3v3c0 2 1 3 3 3h2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-diff" viewBox="0 0 24 24"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 15a3 3 0 0 1-3 3H8l-5 3V7a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3Z"/><path d="M8 9h8M8 13h5"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.1.4.53.7.96.7H21a2 2 0 1 1 0 4h-.09c-.43 0-.86.3-.96.7Z"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15h18"/></symbol>
+    <symbol id="i-device" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 5h4"/></symbol>
+    <symbol id="i-attach" viewBox="0 0 24 24"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L14 3a3.5 3.5 0 0 1 5 5l-9.5 9.5a2 2 0 0 1-3-3L15 6"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m21 3-8.2 18-2.1-7.7L3 11.2Z"/><path d="M10.7 13.3 21 3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 2.5h7l5 5v14H6Z"/><path d="M13 2.5v5h5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 6.2A10.5 10.5 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3.2 3.8M6.4 6.4C3.9 8.4 2.5 12 2.5 12s3.5 6 9.5 6a10 10 0 0 0 4.2-.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16Z"/><path d="m13.5 6.5 4 4"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.7 7.6-4.4M8.2 13.3l7.6 4.4"/></symbol>
+    <symbol id="i-fork" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="12" cy="19" r="2"/><path d="M6 7v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7M12 12v5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M15 4l3 3M18 7l2 2"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.5 3.2 7.7 7.5 9.5 4.3-1.8 7.5-5 7.5-9.5V6Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 3H3v6M15 3h6v6M9 21H3v-6M21 15v6h-6"/></symbol>
+    <symbol id="i-smartphone" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 19h4"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 8.5a15 15 0 0 1 19 0M5.5 12a10 10 0 0 1 13 0M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15.2A8.5 8.5 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"/></symbol>
+    <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="12" r="2"/><path d="M6 8v8M8 7h3a3 3 0 0 1 3 3v0M8 17h3a3 3 0 0 0 3-3v0"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z"/></symbol>
+  </defs>
+</svg>
+
+<header class="proto-bar">
+  <div class="proto-brand">
+    <span class="proto-logo"><svg class="icon"><use href="#i-code"/></svg></span>
+    <span>opencode mobile</span><span class="muted">/ interactive prototype</span>
+  </div>
+  <div class="proto-meta">
+    <span class="proto-hint"><span class="dot"></span>mock data · local state</span>
+    <div class="proto-controls">
+      <div class="proto-seg" id="deviceSwitch">
+        <button type="button" data-device="phone"><svg class="icon xs"><use href="#i-smartphone"/></svg>Phone</button>
+        <button type="button" data-device="tablet"><svg class="icon xs"><use href="#i-panel"/></svg>Tablet</button>
+      </div>
+      <button class="proto-btn full-btn" id="fullBtn" type="button" aria-label="Full screen" title="Full screen"><svg class="icon"><use href="#i-expand"/></svg><span class="label">Full screen</span></button>
+      <button class="proto-btn icon-only" id="themeToggle" type="button" aria-label="Toggle theme"><svg class="icon"><use href="#i-sun"/></svg></button>
+      <button class="proto-btn" id="resetBtn" type="button"><svg class="icon sm"><use href="#i-refresh"/></svg>Reset</button>
+    </div>
+  </div>
+</header>
+
+<main class="stage">
+  <div class="device" id="device" data-device="tablet">
+    <div class="device-shell">
+      <div class="app" id="app"></div>
+    </div>
+    <div id="toast" role="status" aria-live="polite"></div>
+<button class="standalone-exit" id="exitFull" type="button"><svg class="icon xs"><use href="#i-close"/></svg>Exit</button>
+  </div>
+</main>
+
+<script>
+/* ------------------------------------------------------------------
+   State + mock data
+   ------------------------------------------------------------------ */
+const AGENTS = ['build', 'plan', 'review'];
+const MODELS = ['DeepSeek V4.1 Flash 1017', 'Claude Sonnet 4.5', 'GPT-5.2 Codex'];
+const COMMANDS = ['review', 'init', 'goal', 'automation'];
+
+function makeFiles() {
+  const readme = [
+    '# OpenCode Mobile',
+    '',
+    'Native Android client for [opencode](https://opencode.ai).',
+    'Connect your phone to the opencode server running on your Mac.',
+    '',
+    'Write code in a real editor that saves to the Mac, read and resume',
+    'sessions, chat with live streaming, browse the project, review diffs,',
+    'commit, search the codebase, and get notified when a turn finishes.',
+    '',
+    'Kotlin · Jetpack Compose · Material 3 · dark theme · minSdk 26.',
+    '',
+    '---',
+    '',
+    '## Features',
+    '',
+    '| Area | What you get |',
+    '| --- | --- |',
+    '| Code | CodeMirror 6 editor that saves to the Mac |',
+    '| Chat | Live streaming, grouped turns, tool cards |',
+    '| Sessions | List, resume, rename, fork, share |',
+    '| Terminal | Full PTY, two renderers |',
+    '| Files | Folder browser, read-only viewer |',
+    '| Diffs | Session diff, per-message diff |',
+    '| Offline | Cached sessions, messages, diffs |',
+    '| Notifications | Background watch |',
+    '',
+    '---',
+    '',
+    '# 1. Mac side — run opencode as a server',
+    '',
+    'opencode serve --hostname 0.0.0.0 --port 4096',
+    '',
+    '# 2. Phone side — connect over Tailscale',
+    '',
+    'Add the Mac’s Tailscale address in Servers, then pick a project.',
+  ].join('\n');
+
+  const chat = [
+    'package dev.opencode.mobile.ui.chat',
+    '',
+    '@Composable',
+    'fun ChatScreen(',
+    '    serverId: String,',
+    '    sessionId: String,',
+    '    onBack: () -> Unit,',
+    ') {',
+    '    val messages = ui.messages',
+    '    val stepsOpen = remember(messages) { mutableStateOf(true) }',
+    '',
+    '    // One byline and one usage line per turn.',
+    '    Column(Modifier.fillMaxSize()) {',
+    '        MessageList(',
+    '            messages = messages,',
+    '            onSend = vm::send,',
+    '        )',
+    '        Composer(',
+    '            value = input,',
+    '            onValueChange = vm::onInput,',
+    '        )',
+    '    }',
+    '}',
+    '',
+    '// The turn footer owns tokens and cost.',
+    'fun turnFooter(message: Message) = MutedLabel(',
+    '    "in ${message.tokens.input} · out ${message.tokens.output}"',
+    ')',
+  ].join('\n');
+
+  const gradle = [
+    'plugins {',
+    '    id("com.android.application")',
+    '    kotlin("android")',
+    '}',
+    '',
+    'android {',
+    '    namespace = "dev.opencode.mobile"',
+    '    compileSdk = 36',
+    '',
+    '    defaultConfig {',
+    '        minSdk = 26',
+    '        targetSdk = 36',
+    '    }',
+    '}',
+    '',
+    'dependencies {',
+    '    implementation("androidx.compose.material3:material3")',
+    '    implementation("androidx.activity:activity-compose")',
+    '}',
+  ].join('\n');
+
+  const env = [
+    '# Server connection',
+    'OPENCODE_SERVER_HOST=0.0.0.0',
+    'OPENCODE_SERVER_PORT=4096',
+    'OPENCODE_SERVER_PASSWORD=secret',
+    '',
+    '# App defaults',
+    'OPENCODE_MODEL=deepseek-v4-flash',
+    'OPENCODE_THEME=dark',
+  ].join('\n');
+
+  const pkg = [
+    '{',
+    '  "name": "opencode-mobile-prototype",',
+    '  "private": true,',
+    '  "version": "0.1.64",',
+    '  "scripts": {',
+    '    "dev": "vite",',
+    '    "build": "vite build"',
+    '  }',
+    '}',
+  ].join('\n');
+
+  const agents = [
+    '# Project agent notes',
+    '',
+    '## Commands',
+    '',
+    '- `make serve` — local opencode test server',
+    '- `make install` — debug APK to a connected device',
+    '- `./gradlew :app:testDebugUnitTest`',
+    '',
+    '## Rules',
+    '',
+    '- Keep the editor bundle committed.',
+    '- Never hard-code hostnames or passwords.',
+  ].join('\n');
+
+  return {
+    'README.md': { lang: 'markdown', content: readme, saved: readme },
+    'ChatScreen.kt': { lang: 'kotlin', content: chat, saved: chat },
+    'build.gradle.kts': { lang: 'kotlin', content: gradle, saved: gradle },
+    '.env.example': { lang: 'dotenv', content: env, saved: env },
+    'package.json': { lang: 'json', content: pkg, saved: pkg },
+    'AGENTS.md': { lang: 'markdown', content: agents, saved: agents },
+  };
+}
+
+function makeMessages() {
+  return {
+    s1: [
+      {
+        id: 'm1', role: 'user',
+        text: 'Text at 150% clips “Live” in the editor header. Also the chat repeats the model after every tool call. Can we clean that up?',
+      },
+      {
+        id: 'm2', role: 'assistant', agent: 'build', model: 'DeepSeek V4.1 Flash 1017',
+        stepsOpen: true,
+        steps: [
+          { tool: 'shell', subject: 'git status --short', icon: 'terminal' },
+          { tool: 'read', subject: 'ChatScreen.kt · 1,296 lines', icon: 'file' },
+          { tool: 'edit', subject: 'ChatScreen.kt · +12 −7', icon: 'diff' },
+        ],
+        text: 'Fixed the two layout issues and grouped the turn metadata.',
+        bullets: [
+          'The editor title now takes the remaining width; “Live” moves into the subtitle.',
+          'One byline and one usage line per turn, not per tool step.',
+          'Tool activity collapses to a summary you can open.',
+        ],
+        meta: 'in 1,240 · out 318 · 23% ctx · $0.0042',
+        time: 'just now',
+      },
+    ],
+    s2: [
+      {
+        id: 'm1', role: 'user',
+        text: 'Why does the Mac helper drop frames when adb is also streaming the device screen?',
+      },
+      {
+        id: 'm2', role: 'assistant', agent: 'build', model: 'DeepSeek V4.1 Flash 1017',
+        stepsOpen: false,
+        steps: [
+          { tool: 'read', subject: 'helper/src/screen.ts', icon: 'file' },
+          { tool: 'shell', subject: 'npm test', icon: 'terminal' },
+        ],
+        text: 'The screen relay and adb both saturate the same USB pipe. I moved the screen relay to scrcpy’s own socket and capped the frame queue.',
+        bullets: ['No dropped frames in the last 30 s.'],
+        meta: 'in 684 · out 204 · 14% ctx · $0.0021',
+        time: '1h ago',
+      },
+    ],
+    s3: [
+      {
+        id: 'm1', role: 'user',
+        text: 'Show the markdown preview beside the editor on the tablet, not over it.',
+      },
+      {
+        id: 'm2', role: 'assistant', agent: 'build', model: 'DeepSeek V4.1 Flash 1017',
+        stepsOpen: true,
+        steps: [
+          { tool: 'read', subject: 'EditorScreen.kt', icon: 'file' },
+          { tool: 'edit', subject: 'EditorScreen.kt · +21 −4', icon: 'diff' },
+          { tool: 'shell', subject: './gradlew :app:assembleDebug', icon: 'terminal' },
+        ],
+        text: 'The preview now uses the existing resizable split at ≥ 720 dp and keeps the WebView composed.',
+        bullets: ['Typing updates the pane 350 ms after the last keystroke.'],
+        meta: 'in 902 · out 176 · 17% ctx · $0.0028',
+        time: '2h ago',
+      },
+    ],
+    s4: [
+      {
+        id: 'm1', role: 'user',
+        text: 'What should this project be called in the store listing?',
+      },
+      {
+        id: 'm2', role: 'assistant', agent: 'plan', model: 'Claude Sonnet 4.5',
+        stepsOpen: false,
+        steps: [{ tool: 'read', subject: 'README.md', icon: 'file' }],
+        text: '“opencode mobile” is clear, searchable, and already matches the brand. Keep the subtitle focused on “your Mac’s opencode server, in your pocket.”',
+        bullets: [],
+        meta: 'in 240 · out 88 · 8% ctx · $0.0007',
+        time: '3h ago',
+      },
+    ],
+    s5: [
+      {
+        id: 'm1', role: 'user',
+        text: 'Which system apps are safe to remove from the tablet?',
+      },
+      {
+        id: 'm2', role: 'assistant', agent: 'plan', model: 'GPT-5.2 Codex',
+        stepsOpen: false,
+        steps: [{ tool: 'shell', subject: 'adb shell pm list packages', icon: 'terminal' }],
+        text: 'I’d leave anything with a system signature that other apps bind to. Start with duplicate browsers and unused vendor stores, then reboot and check notifications.',
+        bullets: ['Keep the WebView package: the editor depends on it.'],
+        meta: 'in 430 · out 160 · 11% ctx · $0.0014',
+        time: '18h ago',
+      },
+    ],
+    s6: [
+      {
+        id: 'm1', role: 'user',
+        text: 'Tighten the hero section and cap the paragraph measure.',
+      },
+      {
+        id: 'm2', role: 'assistant', agent: 'build', model: 'DeepSeek V4.1 Flash 1017',
+        stepsOpen: false,
+        steps: [{ tool: 'edit', subject: 'Hero.astro · +9 −6', icon: 'diff' }],
+        text: 'The hero now uses a 68ch measure and the action row stays within the same column.',
+        bullets: [],
+        meta: 'in 512 · out 104 · 9% ctx · $0.0011',
+        time: '1d ago',
+      },
+    ],
+  };
+}
+
+/* File tree for the demo workspace. Other projects get a smaller tree. */
+const TREE = [
+  { type: 'folder', path: 'app', name: 'app', children: [{ type: 'file', path: 'ChatScreen.kt' }] },
+  { type: 'folder', path: 'docs', name: 'docs', children: [{ type: 'file', path: 'README.md' }] },
+  { type: 'folder', path: 'tools', name: 'tools', children: [] },
+  { type: 'file', path: 'AGENTS.md' },
+  { type: 'file', path: 'build.gradle.kts' },
+  { type: 'file', path: 'package.json' },
+  { type: 'file', path: '.env.example' },
+  { type: 'file', path: 'README.md' },
+];
+
+function wsFile(lang, content) {
+  return { lang, content, saved: content };
+}
+
+function projectReadme(name, blurb) {
+  return [
+    `# ${name}`,
+    '',
+    blurb,
+    '',
+    '---',
+    '',
+    '## Open in the prototype',
+    '',
+    '- The project selector switches this workspace.',
+    '- Recent folders stay at the top.',
+    '- The sheet closes after a choice.',
+  ].join('\n');
+}
+
+function makeWorkspaces() {
+  const helper = wsFile('typescript', [
+    'import { WebSocket } from "ws"',
+    'import { createServer } from "./server"',
+    '',
+    'const clients = new Set<WebSocket>()',
+    '',
+    'export function startHelper(port = 4097) {',
+    '  const server = createServer()',
+    '  server.on("connection", socket => {',
+    '    clients.add(socket)',
+    '    socket.on("close", () => clients.delete(socket))',
+    '  })',
+    '  return server.listen(port)',
+    '}',
+  ].join('\n'));
+
+  const notes = wsFile('markdown', [
+    '# Notes',
+    '',
+    '## UI pass',
+    '',
+    '- Project selector: recent folders first',
+    '- Chat: one byline and one usage line per turn',
+    '- Code: two-row toolbar, panel starts closed',
+    '',
+    '## Next',
+    '',
+    '- Run the tablet with a hardware keyboard.',
+    '- Test the project sheet with 10+ folders.',
+  ].join('\n'));
+
+  const webPkg = wsFile('json', [
+    '{',
+    '  "name": "opencode-web",',
+    '  "private": true,',
+    '  "version": "0.1.2",',
+    '  "scripts": {',
+    '    "dev": "astro dev",',
+    '    "build": "astro build"',
+    '  }',
+    '}',
+  ].join('\n'));
+
+  const tokens = wsFile('json', [
+    '{',
+    '  "color": {',
+    '    "bg": "#0E1116",',
+    '    "surface": "#161B22",',
+    '    "text": "#E6EDF3",',
+    '    "accent": "#58A6FF"',
+    '  },',
+    '  "space": { "xs": 4, "sm": 8, "md": 16, "lg": 24 },',
+    '  "radius": { "control": 8, "card": 12, "sheet": 23 }',
+    '}',
+  ].join('\n'));
+
+  const mobile = makeFiles();
+  const helperReadme = wsFile('markdown', projectReadme('mac-helper', 'The optional Node daemon: LSP relay, Prettier, Metro, adb and the device screen.'));
+  const webReadme = wsFile('markdown', projectReadme('opencode-web', 'The landing page and docs for the mobile client.'));
+  const notesReadme = wsFile('markdown', projectReadme('notes', 'A scratch workspace for product and design notes.'));
+  const designReadme = wsFile('markdown', projectReadme('design-system', 'Tokens and component specs for the Android client.'));
+  const defaultReadme = wsFile('markdown', '# Server default\n\nPick a project folder to see its files and sessions.\n');
+
+  return {
+    '~/projects/opencode-mobile': {
+      files: mobile,
+      openTabs: ['README.md'],
+      activeFile: 'README.md',
+      expanded: ['app'],
+      tree: TREE,
+    },
+    '~/projects/mac-helper': {
+      files: { 'helper.ts': helper, 'README.md': helperReadme },
+      openTabs: ['helper.ts'],
+      activeFile: 'helper.ts',
+      expanded: ['src'],
+      tree: [
+        { type: 'folder', path: 'src', name: 'src', children: [{ type: 'file', path: 'helper.ts' }] },
+        { type: 'file', path: 'README.md' },
+      ],
+    },
+    '~/projects/opencode-web': {
+      files: { 'README.md': webReadme, 'package.json': webPkg },
+      openTabs: ['README.md'],
+      activeFile: 'README.md',
+      expanded: [],
+      tree: [
+        { type: 'file', path: 'README.md' },
+        { type: 'folder', path: 'src', name: 'src', children: [{ type: 'file', path: 'package.json' }] },
+      ],
+    },
+    '~/notes': {
+      files: { 'notes.md': notes, 'README.md': notesReadme },
+      openTabs: ['notes.md'],
+      activeFile: 'notes.md',
+      expanded: [],
+      tree: [{ type: 'file', path: 'notes.md' }, { type: 'file', path: 'README.md' }],
+    },
+    '~/projects/design-system': {
+      files: { 'tokens.json': tokens, 'README.md': designReadme },
+      openTabs: ['tokens.json'],
+      activeFile: 'tokens.json',
+      expanded: [],
+      tree: [{ type: 'file', path: 'tokens.json' }, { type: 'file', path: 'README.md' }],
+    },
+    '~': {
+      files: { 'README.md': defaultReadme },
+      openTabs: ['README.md'],
+      activeFile: 'README.md',
+      expanded: [],
+      tree: [{ type: 'file', path: 'README.md' }],
+    },
+  };
+}
+
+function makeState() {
+  const workspaces = makeWorkspaces();
+  const initial = workspaces['~/projects/opencode-mobile'];
+  return {
+    workspaces,
+    device: window.innerWidth >= 1180 ? 'tablet' : 'phone',
+    standalone: false,
+    themeChoice: 'dark',
+    screen: 'sessions',
+    phoneSub: 'list',
+    currentFolder: '~/projects/opencode-mobile',
+    branch: 'main',
+    changed: 3,
+    query: '',
+    projectQuery: '',
+    fileQuery: '',
+    activeSession: 's1',
+    sessions: [
+      { id: 's1', title: 'Code editor shortcuts and multicursor', dir: '~/projects/opencode-mobile', tokens: '300k', cost: '$0.11', time: 'just now' },
+      { id: 's2', title: 'Low-latency Mac control from Android', dir: '~/projects/mac-helper', tokens: '55k', cost: '$0.01', time: '1h ago' },
+      { id: 's3', title: 'Markdown preview support', dir: '~/projects/opencode-mobile', tokens: '247k', cost: '$0.12', time: '2h ago' },
+      { id: 's4', title: 'Project identification question', dir: '~/notes', tokens: '233k', cost: '$0.09', time: '3h ago' },
+      { id: 's5', title: 'Speed up Android tablet and remove bloatware', dir: '~/projects/opencode-mobile', tokens: '965k', cost: '$0.31', time: '18h ago' },
+      { id: 's6', title: 'Landing page polish', dir: '~/projects/opencode-web', tokens: '68k', cost: '$0.01', time: '1d ago' },
+    ],
+    messages: makeMessages(),
+    projects: [
+      { path: '~/projects/opencode-mobile', recent: true },
+      { path: '~/projects/mac-helper', recent: true },
+      { path: '~/projects/opencode-web', recent: false },
+      { path: '~/notes', recent: false },
+      { path: '~/projects/design-system', recent: false },
+    ],
+    branches: ['main', 'feat/chat-grouping', 'fix/project-selector'],
+    files: initial.files,
+    openTabs: initial.openTabs,
+    activeFile: initial.activeFile,
+    expanded: initial.expanded,
+    tree: initial.tree,
+    panel: null,
+    panelTab: 'terminal',
+    reviewOpen: false,
+    sheet: null,
+    menuMessage: null,
+    menuSession: null,
+    renameValue: '',
+    showCustomPath: false,
+    customPath: '',
+    newBranch: '',
+    composer: '',
+    agent: 'build',
+    model: 'DeepSeek V4.1 Flash 1017',
+    busy: false,
+    busySession: null,
+    scrollChat: true,
+    focusComposer: false,
+    focusTerm: false,
+    focusInput: null,
+    editorFont: 13,
+    terminalFont: 12,
+    notifications: true,
+    shortcuts: true,
+    formatOnSave: true,
+    termInput: '',
+    termLog: [
+      { cls: 'dim', text: 'opencode mobile · terminal' },
+      { cls: 'out', text: 'Full PTY stream · type help for commands' },
+      { cls: 'out', text: '' },
+    ],
+    cursor: { line: 1, col: 1 },
+  };
+}
+
+let state = makeState();
+
+/* ------------------------------------------------------------------
+   Small helpers
+   ------------------------------------------------------------------ */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+function icon(name, cls = 'icon') {
+  return `<svg class="${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+}
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
+}
+
+function attr(value) { return esc(value); }
+
+function displayName(path) {
+  if (!path || path === '~') return 'Server default';
+  return path.split('/').filter(Boolean).pop() || path;
+}
+
+function resolvedTheme() {
+  if (state.themeChoice === 'system') {
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return state.themeChoice;
+}
+
+function currentSession() {
+  return state.sessions.find(s => s.id === state.activeSession) || null;
+}
+
+function visibleSessions() {
+  const q = state.query.trim().toLowerCase();
+  return state.sessions.filter(s => s.dir === state.currentFolder).filter(s => {
+    if (!q) return true;
+    return s.title.toLowerCase().includes(q) || s.dir.toLowerCase().includes(q) || s.id.includes(q);
+  });
+}
+
+function currentFile() {
+  return state.activeFile ? state.files[state.activeFile] : null;
+}
+
+function langOf(path) {
+  if (!path) return 'plain';
+  const name = path.split('/').pop().toLowerCase();
+  if (name === '.env' || name.startsWith('.env.')) return 'dotenv';
+  if (name.endsWith('.md')) return 'markdown';
+  if (name.endsWith('.kt') || name.endsWith('.kts')) return 'kotlin';
+  if (name.endsWith('.ts') || name.endsWith('.tsx') || name.endsWith('.js')) return 'typescript';
+  if (name.endsWith('.json')) return 'json';
+  if (name.endsWith('.xml')) return 'xml';
+  return 'plain';
+}
+
+function fileIcon(path) {
+  const lang = langOf(path);
+  return lang === 'markdown' ? 'file' : 'file';
+}
+
+/* ------------------------------------------------------------------
+   Syntax highlighting
+   ------------------------------------------------------------------ */
+function highlightKotlin(code) {
+  const re = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(fun|val|var|class|object|interface|if|else|when|for|while|return|import|package|private|public|internal|data|suspend|override|const|true|false|null|remember|composable)\b|\b(\d+(?:\.\d+)?)\b/g;
+  return esc(code).replace(re, (match, str, kw, num) => {
+    if (str) {
+      const cls = str.startsWith('//') || str.startsWith('/*') ? 'tok-com' : 'tok-str';
+      return `<span class="${cls}">${match}</span>`;
+    }
+    if (kw) return `<span class="tok-kw">${match}</span>`;
+    if (num) return `<span class="tok-num">${match}</span>`;
+    return match;
+  });
+}
+
+function highlightJson(code) {
+  const re = /("(?:\\.|[^"\\])*")|\b(true|false|null)\b|\b(\d+(?:\.\d+)?)\b/g;
+  return esc(code).replace(re, (match, str, bool, num) => {
+    if (str) return `<span class="tok-str">${match}</span>`;
+    if (bool) return `<span class="tok-kw">${match}</span>`;
+    return `<span class="tok-num">${match}</span>`;
+  });
+}
+
+function highlightMarkdown(code) {
+  let inFence = false;
+  return code.split('\n').map(line => {
+    if (/^```/.test(line)) { inFence = !inFence; return `<span class="tok-com">${esc(line)}</span>`; }
+    if (inFence) return `<span class="tok-code">${esc(line)}</span>`;
+    let s = esc(line);
+    if (/^#{1,6}\s/.test(line)) return `<span class="tok-heading">${s}</span>`;
+    if (/^---\s*$/.test(line)) return `<span class="tok-com">${s}</span>`;
+    s = s.replace(/(\[[^\]]+\]\([^)]+\))/g, '<span class="tok-link">$1</span>');
+    s = s.replace(/(`[^`]+`)/g, '<span class="tok-code">$1</span>');
+    s = s.replace(/(\*\*[^*]+\*\*)/g, '<span class="tok-strong">$1</span>');
+    return s;
+  }).join('\n');
+}
+
+function highlightDotenv(code) {
+  return code.split('\n').map(line => {
+    if (/^\s*#/.test(line)) return `<span class="tok-com">${esc(line)}</span>`;
+    const eq = line.indexOf('=');
+    if (eq > 0) {
+      return `<span class="tok-prop">${esc(line.slice(0, eq))}</span>${esc(line.slice(eq))}`;
+    }
+    return esc(line);
+  }).join('\n');
+}
+
+function highlight(code, lang) {
+  switch (lang) {
+    case 'kotlin': return highlightKotlin(code);
+    case 'typescript': return highlightKotlin(code);
+    case 'json': return highlightJson(code);
+    case 'markdown': return highlightMarkdown(code);
+    case 'dotenv': return highlightDotenv(code);
+    default: return esc(code);
+  }
+}
+
+function gutterHTML(content, activeLine) {
+  return content.split('\n').map((_, i) =>
+    `<div class="${i + 1 === activeLine ? 'active' : ''}">${i + 1}</div>`
+  ).join('');
+}
+
+/* ------------------------------------------------------------------
+   Render
+   ------------------------------------------------------------------ */
+function render() {
+  applyTheme();
+  document.documentElement.dataset.standalone = state.standalone ? 'true' : 'false';
+  if (state.sheet) {
+    const t = document.getElementById('toast');
+    if (t) t.classList.remove('show');
+  }
+  const device = $('#device');
+  device.dataset.device = state.device;
+  const app = $('#app');
+  app.dataset.layout = state.device;
+  app.dataset.screen = state.screen;
+  app.style.setProperty('--editor-size', `${state.editorFont}px`);
+  app.style.setProperty('--editor-line', `${state.editorFont + 8}px`);
+  app.innerHTML = state.device === 'phone' ? phoneApp() : tabletApp();
+  updateProtoChrome();
+  afterRender();
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = resolvedTheme();
+}
+
+function updateProtoChrome() {
+  $$('#deviceSwitch button').forEach(btn => btn.classList.toggle('active', btn.dataset.device === state.device));
+  const themeBtn = $('#themeToggle');
+  if (themeBtn) {
+    const dark = resolvedTheme() === 'dark';
+    themeBtn.innerHTML = icon(dark ? 'sun' : 'moon');
+    themeBtn.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
+  }
+}
+
+function afterRender() {
+  if (state.scrollChat) {
+    const chat = document.getElementById('chatScroll');
+    if (chat) chat.scrollTop = chat.scrollHeight;
+    state.scrollChat = false;
+  }
+  if (state.focusComposer) {
+    const input = document.getElementById('composerInput');
+    if (input) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+    state.focusComposer = false;
+  }
+  if (state.focusTerm) {
+    const input = document.getElementById('termInput');
+    if (input) input.focus();
+    state.focusTerm = false;
+  }
+  if (state.focusInput) {
+    const input = document.getElementById(state.focusInput);
+    if (input) {
+      input.focus();
+      if (input.select) input.select();
+    }
+    state.focusInput = null;
+  }
+  const term = document.getElementById('termScreen');
+  if (term) term.scrollTop = term.scrollHeight;
+  const panel = document.getElementById('panelBody');
+  if (panel) panel.scrollTop = panel.scrollHeight;
+  if (document.getElementById('editorInput')) updateCursor();
+}
+
+function statusbar() {
+  return `<div class="statusbar"><span>9:41</span><span class="status-icons"><span class="signal"><i></i><i></i><i></i><i></i></span>${icon('wifi', 'icon xs')}<span class="battery"></span></span></div>`;
+}
+
+function liveHTML(cls = '') {
+  return `<span class="live ${cls}"><i></i>Live</span>`;
+}
+
+function phoneApp() {
+  const chatView = state.screen === 'sessions' && state.phoneSub === 'chat';
+  const editorView = state.screen === 'code' && state.phoneSub === 'editor';
+  const nav = !chatView && !editorView;
+  return `${statusbar()}
+    <div class="app-body"><div class="page">${phonePage()}</div></div>
+    ${nav ? bottomNav() : '<div class="homebar"></div>'}
+    ${sheetHost()}`;
+}
+
+function tabletApp() {
+  return `${statusbar()}
+    <div class="app-body">
+      ${railHTML()}
+      <div class="page">${tabletPage()}</div>
+    </div>
+    <div class="homebar"></div>
+    ${sheetHost()}`;
+}
+
+function railHTML() {
+  const item = (screen, iconName, label) =>
+    `<button class="rail-item ${state.screen === screen ? 'active' : ''}" data-action="nav" data-screen="${screen}">
+      <span class="nav-icon">${icon(iconName)}</span>${label}
+    </button>`;
+  return `<aside class="rail">
+    ${item('code', 'code', 'Code')}
+    ${item('sessions', 'chat', 'Sessions')}
+    ${item('terminal', 'terminal', 'Terminal')}
+    ${item('settings', 'settings', 'Settings')}
+    <div class="rail-spacer"></div>
+    <div class="rail-status">${liveHTML()}<span>Connected</span></div>
+  </aside>`;
+}
+
+function bottomNav() {
+  const item = (screen, iconName, label) =>
+    `<button class="nav-item ${state.screen === screen ? 'active' : ''}" data-action="nav" data-screen="${screen}">
+      <span class="nav-icon">${icon(iconName)}</span>${label}
+    </button>`;
+  return `<nav class="bottom-nav">
+    ${item('code', 'code', 'Code')}
+    ${item('sessions', 'chat', 'Sessions')}
+    ${item('terminal', 'terminal', 'Terminal')}
+    ${item('settings', 'settings', 'Settings')}
+  </nav>`;
+}
+
+function phonePage() {
+  if (state.screen === 'sessions') return state.phoneSub === 'chat' ? phoneChat() : phoneSessions();
+  if (state.screen === 'code') return state.phoneSub === 'editor' ? phoneEditor() : phoneCodeTree();
+  if (state.screen === 'terminal') return terminalPage(false);
+  return settingsPage(false);
+}
+
+function tabletPage() {
+  if (state.screen === 'sessions') return tabletSessions();
+  if (state.screen === 'code') return tabletCode();
+  if (state.screen === 'terminal') return terminalPage(true);
+  return settingsPage(true);
+}
+
+/* ------------------------------------------------------------------
+   Sessions
+   ------------------------------------------------------------------ */
+function sessionsTopbar(compact = false) {
+  return `<div class="topbar ${compact ? 'compact' : ''}">
+    <button class="icon-btn" data-action="servers" aria-label="Servers">${icon('server')}</button>
+    <div class="topbar-title">
+      <div class="line1"><span class="name small">mac-studio</span>${icon('chevron', 'icon sm')}</div>
+    </div>
+    ${liveHTML()}
+    <button class="icon-btn" data-action="refresh-sessions" aria-label="Refresh">${icon('refresh')}</button>
+  </div>`;
+}
+
+function contextBar() {
+  return `<div class="context-bar">
+    <button class="context-project" data-action="open-project" aria-label="Choose project folder">
+      ${icon('folder', 'icon sm')}
+      <span class="context-name">${esc(displayName(state.currentFolder))}</span>
+    </button>
+    <button class="context-branch" data-action="open-branch" aria-label="Switch branch">
+      ${icon('branch', 'icon sm')}
+      <span class="branch">${esc(state.branch)}</span>
+      <span class="changes">${state.changed} changed</span>
+    </button>
+    <span class="context-chevron">${icon('chevron', 'icon sm')}</span>
+  </div>`;
+}
+
+function searchField(id, value, placeholder) {
+  return `<div class="search-field">
+    ${icon('search', 'icon sm')}
+    <input id="${id}" value="${attr(value)}" placeholder="${attr(placeholder)}" autocomplete="off" spellcheck="false">
+  </div>`;
+}
+
+function sessionCard(s) {
+  const selected = s.id === state.activeSession;
+  const busy = state.busySession === s.id;
+  return `<div class="session-card ${selected ? 'selected' : ''}" data-action="open-session" data-session="${s.id}" role="button" tabindex="0">
+    <div class="session-top">
+      <div class="session-title">${esc(s.title)}</div>
+      <span class="session-time">${esc(s.time)}</span>
+    </div>
+    <div class="session-path">${esc(s.dir)}</div>
+    <div class="session-bottom">
+      ${busy ? '<span class="pill warn">Working</span>' : ''}
+      <span class="meta">${esc(s.tokens)} tok · ${esc(s.cost)}</span>
+      <span class="grow"></span>
+      <button class="ghost-btn" data-action="session-diff" data-session="${s.id}">${icon('diff', 'icon xs')}Diff</button>
+      <button class="msg-more" data-action="session-menu" data-session="${s.id}" aria-label="Session actions">${icon('more')}</button>
+    </div>
+  </div>`;
+}
+
+function sessionListHTML() {
+  const sessions = visibleSessions();
+  if (!sessions.length) {
+    if (state.query.trim()) {
+      return `<div class="list-empty">
+        <div class="empty-icon">${icon('search')}</div>
+        <div class="empty-title">No matches</div>
+        <div class="empty-body">No session title contains “${esc(state.query)}”.</div>
+      </div>`;
+    }
+    return `<div class="list-empty">
+      <div class="empty-icon">${icon('chat')}</div>
+      <div class="empty-title">No sessions here yet</div>
+      <div class="empty-body">Start one to ask opencode about ${esc(displayName(state.currentFolder))}.</div>
+      <button class="empty-action" data-action="new-session">New session</button>
+    </div>`;
+  }
+  return sessions.map(sessionCard).join('');
+}
+
+function phoneSessions() {
+  const count = visibleSessions().length;
+  return `<div class="sessions-page">
+    ${sessionsTopbar()}
+    <div class="content-scroll">
+      ${contextBar()}
+      ${searchField('sessionSearch', state.query, 'Filter sessions')}
+      <div class="section-row"><span>${state.query ? 'Matches' : 'Sessions'}</span><span class="count" id="sessionCount">${count} ${count === 1 ? 'session' : 'sessions'}</span></div>
+      <div class="session-list" id="sessionList">${sessionListHTML()}</div>
+    </div>
+    <button class="fab" data-action="new-session">${icon('plus')}New session</button>
+  </div>`;
+}
+
+function tabletListPane() {
+  const count = visibleSessions().length;
+  return `<section class="list-pane">
+    ${sessionsTopbar(true)}
+    <div class="content-scroll">
+      ${contextBar()}
+      ${searchField('sessionSearch', state.query, 'Filter sessions')}
+      <div class="section-row"><span>${state.query ? 'Matches' : 'Sessions'}</span><span class="count" id="sessionCount">${count} ${count === 1 ? 'session' : 'sessions'}</span></div>
+      <div class="session-list" id="sessionList">${sessionListHTML()}</div>
+    </div>
+    <button class="fab" data-action="new-session">${icon('plus')}New session</button>
+  </section>`;
+}
+
+function tabletSessions() {
+  const s = currentSession();
+  return `<div class="tablet-sessions ${state.reviewOpen ? 'review-open' : ''}">
+    ${tabletListPane()}
+    <section class="chat-host">
+      ${s ? `<div class="chat-pane">${chatTopbar(s, true)}<div class="chat-column">${chatBody(s)}</div></div>` : emptyChatPane()}
+      ${state.reviewOpen ? reviewPaneHTML(s) : ''}
+    </section>
+  </div>`;
+}
+
+function emptyChatPane() {
+  return `<div class="empty-state">
+    <div class="empty-icon">${icon('chat')}</div>
+    <div class="empty-title">Pick a session</div>
+    <div class="empty-body">Choose a conversation from the list, or start a new one in ${esc(displayName(state.currentFolder))}.</div>
+    <button class="empty-action" data-action="new-session">New session</button>
+  </div>`;
+}
+
+/* ------------------------------------------------------------------
+   Chat
+   ------------------------------------------------------------------ */
+function chatTopbar(s, tablet) {
+  return `<div class="topbar">
+    <button class="icon-btn" data-action="${tablet ? 'close-chat' : 'back-from-chat'}" aria-label="${tablet ? 'Close session' : 'Back'}">
+      ${icon(tablet ? 'close' : 'arrow-left')}
+    </button>
+    <div class="topbar-title">
+      <div class="line1"><span class="name small">${esc(s.title)}</span></div>
+      <span class="sub">${esc(s.dir)}</span>
+    </div>
+    ${liveHTML()}
+    ${tablet ? `<button class="icon-btn ${state.reviewOpen ? 'accent' : ''}" data-action="toggle-review" aria-label="Review changes">${icon('sidebar')}</button>` : ''}
+    <button class="icon-btn" data-action="chat-menu" aria-label="Session actions">${icon('more')}</button>
+  </div>`;
+}
+
+function chatBody(s) {
+  const msgs = state.messages[s.id] || [];
+  const busy = state.busy && state.busySession === s.id;
+  return `<div class="chat">
+    <div class="chat-scroll" id="chatScroll">
+      ${msgs.length ? msgs.map(messageHTML).join('') : chatEmptyHTML()}
+      ${busy ? `<div class="working"><span class="spinner"></span>opencode is working…</div>` : ''}
+    </div>
+    ${composerHTML(busy)}
+  </div>`;
+}
+
+function phoneChat() {
+  const s = currentSession();
+  if (!s) return phoneSessions();
+  return `<div class="sessions-page">${chatTopbar(s, false)}${chatBody(s)}</div>`;
+}
+
+function chatEmptyHTML() {
+  return `<div class="chat-empty">
+    <div class="empty-icon">${icon('spark')}</div>
+    <div class="empty-title">Ask opencode anything</div>
+    <div class="empty-body">This session is empty. Try a prompt, or pick a suggestion.</div>
+    <div class="suggestions">
+      <button class="suggestion" data-action="suggestion" data-text="Review my last commit for bugs.">Review my last commit</button>
+      <button class="suggestion" data-action="suggestion" data-text="Explain this project structure.">Explain this project</button>
+      <button class="suggestion" data-action="suggestion" data-text="Run the tests and fix failures.">Run the tests</button>
+    </div>
+  </div>`;
+}
+
+function messageHTML(message) {
+  if (message.role === 'user') {
+    return `<div class="msg-user">
+      <div class="bubble-user">${esc(message.text).replace(/\n/g, '<br>')}</div>
+      <button class="msg-more" data-action="message-menu" data-message="${message.id}" aria-label="Message actions">${icon('more')}</button>
+    </div>`;
+  }
+  const steps = message.steps || [];
+  const bullets = message.bullets || [];
+  return `<div class="msg-assistant">
+    <div class="byline">
+      <span class="dot"></span><b>${esc(message.agent)}</b>
+      <span class="model">· ${esc(message.model)}</span>
+      <span class="grow"></span>
+      <button class="msg-more" data-action="message-menu" data-message="${message.id}" aria-label="Message actions">${icon('more')}</button>
+    </div>
+    ${steps.length ? activityHTML(message) : ''}
+    <div class="msg-text">
+      <p>${esc(message.text)}</p>
+      ${bullets.length ? `<ul>${bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}
+    </div>
+    ${message.meta ? `<div class="msg-meta"><span>${esc(message.meta)}</span><span class="grow"></span><span>${esc(message.time || 'just now')}</span></div>` : ''}
+  </div>`;
+}
+
+function activityHTML(message) {
+  const steps = message.steps || [];
+  const changes = steps.filter(s => s.tool === 'edit').length;
+  return `<div class="activity">
+    <button class="activity-head" data-action="toggle-steps" data-message="${message.id}" aria-expanded="${message.stepsOpen ? 'true' : 'false'}">
+      ${icon('terminal', 'icon sm')}<b>${steps.length} steps</b><span>· ${changes} file${changes === 1 ? '' : 's'} changed</span>
+      <span class="grow"></span>${icon(message.stepsOpen ? 'chevron-up' : 'chevron', 'icon sm')}
+    </button>
+    ${message.stepsOpen ? steps.map(step => `<div class="step">
+      ${icon(step.icon || 'terminal', 'icon sm')}
+      <span class="tool">${esc(step.tool)}</span>
+      <span class="subject">${esc(step.subject)}</span>
+      ${icon('check', 'icon sm ok')}
+    </div>`).join('') : ''}
+  </div>`;
+}
+
+function composerHTML(busy) {
+  const canSend = state.composer.trim() && !busy;
+  return `<div class="composer-wrap">
+    <div class="composer">
+      <div class="composer-top">
+        <button class="slash" data-action="commands-sheet" aria-label="Slash commands">/</button>
+        <button class="icon-btn" data-action="attach-sheet" aria-label="Attach">${icon('attach')}</button>
+        <textarea id="composerInput" rows="1" placeholder="${busy ? 'opencode is working… you can queue a message' : 'Message opencode'}" aria-label="Message opencode">${esc(state.composer)}</textarea>
+        <button class="send ${canSend ? '' : 'disabled'}" data-action="send" aria-label="Send">${icon('send')}</button>
+      </div>
+      <div class="composer-chips">
+        <button class="chip" data-action="agent-sheet"><span class="label">Agent</span><b>${esc(state.agent)}</b>${icon('chevron', 'icon xs')}</button>
+        <button class="chip model" data-action="model-sheet"><span class="label">Model</span><b>${esc(state.model)}</b>${icon('chevron', 'icon xs')}</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function reviewPaneHTML(s) {
+  return `<aside class="review-pane">
+    <div class="review-head">
+      <span class="name">Changes</span>
+      <span class="pill">2 files</span>
+      <button class="icon-btn" data-action="close-review" aria-label="Close review">${icon('close')}</button>
+    </div>
+    <div class="review-scroll">
+      <div class="review-file">
+        <button class="review-file-head" data-action="open-file" data-file="ChatScreen.kt">
+          ${icon('file', 'icon sm')}<span class="path">app/src/main/java/.../ChatScreen.kt</span>
+          <span class="stat"><span class="plus">+12</span> <span class="minus">−7</span></span>
+        </button>
+        <div class="diff-line ctx">@@ fun ChatScreen(</div>
+        <div class="diff-line del">−    val byline = message.info.mode</div>
+        <div class="diff-line add">+    val byline = turn.group.steps.firstOrNull()</div>
+        <div class="diff-line add">+    // one byline per turn</div>
+        <div class="diff-line ctx">     MessageList(messages, onSend = vm::send)</div>
+      </div>
+      <div class="review-file">
+        <button class="review-file-head" data-action="open-file" data-file="README.md">
+          ${icon('file', 'icon sm')}<span class="path">README.md</span>
+          <span class="stat"><span class="plus">+3</span> <span class="minus">−1</span></span>
+        </button>
+        <div class="diff-line del">−Live preview overlays the editor on tablets.</div>
+        <div class="diff-line add">+Live preview splits beside the editor at ≥ 720 dp.</div>
+        <div class="diff-line add">+The WebView stays composed while typing.</div>
+      </div>
+    </div>
+  </aside>`;
+}
+
+/* ------------------------------------------------------------------
+   Files + editor
+   ------------------------------------------------------------------ */
+function openTabsHTML() {
+  return state.openTabs.map(path => {
+    const f = state.files[path];
+    const dirty = f && f.content !== f.saved;
+    const active = path === state.activeFile;
+    return `<div class="file-tab ${active ? 'active' : ''}" data-action="select-tab" data-file="${attr(path)}" role="button" tabindex="0">
+      ${icon('file', 'icon sm')}
+      <span class="name">${esc(path.split('/').pop())}</span>
+      <span class="tab-mark">${dirty ? '<span class="dirty"></span>' : icon('check', 'icon xs check')}</span>
+      <button class="close" data-action="close-tab" data-file="${attr(path)}" aria-label="Close ${attr(path)}">${icon('close', 'icon xs')}</button>
+    </div>`;
+  }).join('');
+}
+
+function langLabel(lang) {
+  return lang === 'kotlin' ? 'Kotlin' : lang === 'typescript' ? 'TypeScript' : lang === 'markdown' ? 'Markdown' : lang === 'dotenv' ? 'Dotenv' : lang === 'json' ? 'JSON' : 'Plain';
+}
+
+function tabStripHTML(layout) {
+  const f = currentFile();
+  const lang = f ? langOf(state.activeFile) : 'plain';
+  const dirty = f && f.content !== f.saved;
+  return `<div class="tabstrip">
+    <div class="tabs-open" style="display:flex;align-items:stretch;min-width:0;overflow-x:auto">${openTabsHTML()}</div>
+    <span class="grow"></span>
+    ${layout === 'phone' ? '' : `<div class="editor-status">
+      <span>${langLabel(lang)}</span>
+      <span>·</span>
+      <span class="js-cursor">Ln ${state.cursor.line}, Col ${state.cursor.col}</span>
+      <span>·</span>
+      <span class="saved js-saved ${dirty ? 'dirty' : ''}">${dirty ? 'Edited' : 'Saved'}</span>
+    </div>`}
+  </div>`;
+}
+
+function editorHTML() {
+  const f = currentFile();
+  if (!f) {
+    return `<div class="editor-empty"><div class="empty-icon">${icon('file')}</div><div class="empty-title">No file open</div><div class="empty-body">Pick a file from the tree, or press Ctrl P.</div><button class="empty-action" data-action="open-palette">Go to file</button></div>`;
+  }
+  const lines = f.content.split('\n');
+  return `<div class="editor-scroll" id="editorScroll">
+    <div class="gutter" id="gutter">${gutterHTML(f.content, state.cursor.line)}</div>
+    <div class="code-layer">
+      <pre class="code-highlight" id="highlight" aria-hidden="true">${highlight(f.content, f.lang)}</pre>
+      <textarea class="editor-input" id="editorInput" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Editing ${attr(state.activeFile)}">${esc(f.content)}</textarea>
+    </div>
+  </div>`;
+}
+
+function phoneEditor() {
+  const f = currentFile();
+  if (!f) return phoneCodeTree();
+  const dirty = f.content !== f.saved;
+  return `<div class="phone-editor">
+    <div class="topbar">
+      <button class="icon-btn" data-action="back-to-tree" aria-label="Back to files">${icon('arrow-left')}</button>
+      <div class="topbar-title"><div class="line1"><span class="name small">${esc(displayName(state.currentFolder))}</span></div><span class="sub">mac-studio · ${liveHTML()}</span></div>
+      <button class="icon-btn ${dirty ? 'accent' : ''}" data-action="save-file" aria-label="Save file">${icon('check')}</button>
+      <button class="icon-btn" data-action="editor-menu" aria-label="Editor actions">${icon('more')}</button>
+    </div>
+    ${tabStripHTML('phone')}
+    <div class="phone-editor-status">
+      <button class="branch-link" data-action="open-branch">${esc(state.branch)} · ${state.changed} changed</button>
+      <span class="grow"></span>
+      <span>${langLabel(f.lang)}</span>
+      <span>·</span>
+      <span class="cursor js-cursor">Ln ${state.cursor.line}, Col ${state.cursor.col}</span>
+      <span>·</span>
+      <span class="saved js-saved ${dirty ? 'dirty' : ''}">${dirty ? 'Edited' : 'Saved'}</span>
+    </div>
+    ${editorHTML()}
+    ${keyRowHTML()}
+  </div>`;
+}
+
+function keyRowHTML() {
+  const keys = [
+    ['Ask', 'ask', null, 'action'],
+    ['Tab', 'tab', null, ''],
+    ['//', 'comment', null, 'action'],
+    ['⇡', 'multi-up', null, 'action'],
+    ['⇣', 'multi-down', null, 'action'],
+    ['Sel+', 'select-word', null, 'action'],
+    ['←', 'left', null, ''],
+    ['→', 'right', null, ''],
+    ['{ }', 'insert', '{}', ''],
+    ['( )', 'insert', '()', ''],
+    ['[ ]', 'insert', '[]', ''],
+    ['< >', 'insert', '<>', ''],
+    ['=', 'insert', '=', ''],
+    ["'", 'insert', "'", ''],
+    ['"', 'insert', '"', ''],
+    [';', 'insert', ';', ''],
+  ];
+  return `<div class="key-row">${keys.map(([label, key, text, cls]) =>
+    `<button class="key ${cls}" data-action="key" data-key="${key}" ${text ? `data-text="${attr(text)}"` : ''}>${esc(label)}</button>`
+  ).join('')}</div>`;
+}
+
+function tabletCode() {
+  const f = currentFile();
+  const dirty = f && f.content !== f.saved;
+  return `<div class="code-page">
+    <div class="code-head">
+      <button class="project" data-action="open-project">${esc(displayName(state.currentFolder))}</button>
+      <span class="server-inline">${liveHTML()} mac-studio</span>
+      <button class="branch-chip" data-action="open-branch">${icon('branch', 'icon xs')}<b>${esc(state.branch)}</b><span class="changes">${state.changed} changed</span></button>
+      <span class="grow"></span>
+      <button class="go-to-file" data-action="open-palette">${icon('search', 'icon sm')}<span>Go to file</span><span class="shortcut">Ctrl P</span></button>
+      <button class="icon-btn ${dirty ? 'accent' : ''}" data-action="save-file" aria-label="Save file">${icon('check')}</button>
+      <button class="icon-btn" data-action="toggle-panel" aria-label="Toggle panel">${icon('panel')}</button>
+      <button class="icon-btn" data-action="editor-menu" aria-label="Editor actions">${icon('more')}</button>
+    </div>
+    ${tabStripHTML('tablet')}
+    <div class="code-body">
+      ${tabletTreeHTML()}
+      <div class="editor-pane">${editorHTML()}</div>
+    </div>
+    <div class="panel-strip">
+      <button class="panel-pill ${state.panel === 'terminal' ? 'active' : ''}" data-action="panel-tab" data-panel="terminal">${icon('terminal', 'icon xs')}Terminal</button>
+      <button class="panel-pill ${state.panel === 'git' ? 'active' : ''}" data-action="panel-tab" data-panel="git">Git</button>
+      <span class="grow"></span>
+      <span class="hint">Ctrl \`</span>
+      <button class="icon-btn" style="width:28px;height:28px" data-action="toggle-panel" aria-label="${state.panel ? 'Hide panel' : 'Show panel'}">${icon(state.panel ? 'chevron' : 'chevron-up', 'icon sm')}</button>
+    </div>
+    ${state.panel ? panelHTML() : ''}
+  </div>`;
+}
+
+function phoneCodeTree() {
+  const count = Object.keys(state.files).length;
+  return `<div class="sessions-page">
+    <div class="phone-code-head">
+      <div class="title"><button class="name" data-action="open-project">${esc(displayName(state.currentFolder))}</button><div class="sub">Code · ${count} files · ${liveHTML()}</div></div>
+      <button class="icon-btn" data-action="upload" aria-label="Upload files">${icon('upload')}</button>
+      <button class="icon-btn" data-action="refresh-files" aria-label="Refresh">${icon('refresh')}</button>
+    </div>
+    <div class="phone-code-scroll">
+      ${searchField('fileSearch', state.fileQuery, 'Search files')}
+      <div class="tree-seg" style="margin-top:8px">
+        <button class="seg-btn active">${icon('file', 'icon xs')}Files</button>
+        <button class="seg-btn" data-action="content-search">${icon('search', 'icon xs')}Content</button>
+      </div>
+      <div class="section-row"><span>Recent</span><span class="count">${recentFiles().length} recent</span></div>
+      ${phoneRecentHTML()}
+      <div class="section-row"><span>Files</span></div>
+      <div id="phoneTree">${phoneTreeHTML()}</div>
+    </div>
+  </div>`;
+}
+
+function recentFiles() {
+  return [...new Set(['README.md', 'ChatScreen.kt', state.activeFile].filter(p => p && state.files[p]))].slice(0, 2);
+}
+
+function phoneRecentHTML() {
+  const recent = recentFiles();
+  return recent.map(path => `<button class="recent-row" data-action="open-file" data-file="${attr(path)}">
+    ${icon('file', 'icon sm')}
+    <div class="main"><div class="name">${esc(path)}</div><div class="path">${esc(state.currentFolder)}</div></div>
+  </button>`).join('');
+}
+
+function flatFiles() {
+  return Object.keys(state.files);
+}
+
+function phoneTreeHTML() {
+  const q = state.fileQuery.trim().toLowerCase();
+  if (q) {
+    return flatFiles().filter(f => f.toLowerCase().includes(q)).map(path =>
+      `<button class="file-row" data-action="open-file" data-file="${attr(path)}">${icon(fileIcon(path), 'icon sm')}<div class="main"><div class="name">${esc(path)}</div></div></button>`
+    ).join('') || `<div class="list-empty"><div class="empty-body">No files match “${esc(state.fileQuery)}”.</div></div>`;
+  }
+  return state.tree.map(node => {
+    if (node.type === 'folder') {
+      const open = state.expanded.includes(node.path);
+      const kids = open ? node.children.map(child => `<button class="file-row" data-action="open-file" data-file="${attr(child.path)}" style="padding-left:24px">${icon('file', 'icon sm')}<div class="main"><div class="name">${esc(child.path.split('/').pop())}</div></div></button>`).join('') : '';
+      return `<button class="file-row" data-action="toggle-folder" data-folder="${attr(node.path)}">${icon(open ? 'chevron-up' : 'chevron', 'icon sm')}${icon('folder', 'icon sm folder')}<div class="main"><div class="name">${esc(node.name)}</div></div></button>${kids}`;
+    }
+    return `<button class="file-row" data-action="open-file" data-file="${attr(node.path)}">${icon('file', 'icon sm')}<div class="main"><div class="name">${esc(node.path)}</div></div></button>`;
+  }).join('');
+}
+
+function tabletTreeHTML() {
+  const q = state.fileQuery.trim().toLowerCase();
+  return `<aside class="tree">
+    <div class="tree-head">
+      <span class="tree-title">Explorer</span>
+      <div class="actions">
+        <button class="icon-btn" data-action="toggle-hidden" aria-label="Show hidden files">${icon('eye-off', 'icon sm')}</button>
+        <button class="icon-btn" data-action="upload" aria-label="Upload">${icon('upload', 'icon sm')}</button>
+      </div>
+    </div>
+    ${searchField('fileSearch', state.fileQuery, 'Search files')}
+    <div class="tree-seg">
+      <button class="seg-btn active">${icon('file', 'icon xs')}Files</button>
+      <button class="seg-btn" data-action="content-search">${icon('search', 'icon xs')}Content</button>
+    </div>
+    <div class="tree-scroll" id="treeList">${tabletTreeRows(q)}</div>
+    <div class="tree-note">Hidden folders stay hidden.<br>Show them from the eye icon.</div>
+  </aside>`;
+}
+
+function tabletTreeRows(q) {
+  if (q) {
+    const files = flatFiles().filter(f => f.toLowerCase().includes(q));
+    if (!files.length) return `<div class="list-empty"><div class="empty-body">No files match.</div></div>`;
+    return `<div class="tree-label">Matches</div>` + files.map(path =>
+      `<button class="tree-row" data-action="open-file" data-file="${attr(path)}">${icon(fileIcon(path))}<span class="name">${esc(path)}</span></button>`
+    ).join('');
+  }
+  const recent = recentFiles();
+  let html = `<div class="tree-label">Recent</div>` + recent.map(path =>
+    `<button class="tree-row ${state.activeFile === path ? 'selected' : ''}" data-action="open-file" data-file="${attr(path)}">${icon(fileIcon(path))}<span class="name">${esc(path)}</span></button>`
+  ).join('');
+  html += `<div class="tree-label">Files</div>`;
+  html += state.tree.map(node => {
+    if (node.type === 'folder') {
+      const open = state.expanded.includes(node.path);
+      const kids = open ? node.children.map(child =>
+        `<button class="tree-row" data-action="open-file" data-file="${attr(child.path)}" style="padding-left:20px">${icon('file')}<span class="name">${esc(child.path)}</span></button>`
+      ).join('') : '';
+      return `<button class="tree-row" data-action="toggle-folder" data-folder="${attr(node.path)}">${icon(open ? 'chevron-up' : 'chevron', 'icon sm')}${icon('folder')}<span class="name">${esc(node.name)}</span></button>${kids}`;
+    }
+    return `<button class="tree-row ${state.activeFile === node.path ? 'selected' : ''}" data-action="open-file" data-file="${attr(node.path)}">${icon(fileIcon(node.path))}<span class="name">${esc(node.path)}</span></button>`;
+  }).join('');
+  return html;
+}
+
+function panelHTML() {
+  if (state.panel === 'git') {
+    return `<div class="bottom-panel"><div class="panel-body" id="panelBody">
+      <div class="review-file" style="margin:8px">
+        <button class="review-file-head" data-action="open-file" data-file="ChatScreen.kt">${icon('file', 'icon sm')}<span class="path">ChatScreen.kt</span><span class="stat"><span class="plus">+12</span> <span class="minus">−7</span></span></button>
+        <div class="diff-line add">+    val byline = turn.group.steps.firstOrNull()</div>
+        <div class="diff-line del">−    val byline = message.info.mode</div>
+      </div>
+      <div class="review-file" style="margin:8px">
+        <button class="review-file-head" data-action="open-file" data-file="README.md">${icon('file', 'icon sm')}<span class="path">README.md</span><span class="stat"><span class="plus">+3</span> <span class="minus">−1</span></span></button>
+        <div class="diff-line add">+Live preview splits beside the editor at ≥ 720 dp.</div>
+        <div class="diff-line del">−Live preview overlays the editor on tablets.</div>
+      </div>
+    </div></div>`;
+  }
+  return `<div class="bottom-panel">
+    <div class="panel-body" id="panelBody">
+      <pre class="mini-term">${esc(state.termLog.map(l => l.text).join('\n'))}</pre>
+    </div>
+    <div class="term-input-row" style="padding:6px 10px">
+      <span class="prompt">❯</span>
+      <input id="panelTermInput" value="${attr(state.termInput)}" placeholder="Run a command…" autocomplete="off" spellcheck="false">
+      <button class="icon-btn" style="width:30px;height:30px" data-action="run-panel-command" aria-label="Run command">${icon('send', 'icon sm')}</button>
+    </div>
+  </div>`;
+}
+
+/* ------------------------------------------------------------------
+   Terminal
+   ------------------------------------------------------------------ */
+function terminalPage(tablet) {
+  return `<div class="terminal-page">
+    <div class="term-head">
+      <div class="title"><div class="name">Terminal</div><div class="sub">${esc(state.currentFolder)} · ${esc(state.branch)}</div></div>
+      ${liveHTML()}
+      <button class="icon-btn" data-action="new-terminal" aria-label="New terminal">${icon('plus')}</button>
+      <button class="icon-btn" data-action="terminal-menu" aria-label="Terminal actions">${icon('more')}</button>
+    </div>
+    <div class="term-screen" id="termScreen">
+      ${state.termLog.map(l => `<div class="term-line ${l.cls}">${esc(l.text)}</div>`).join('')}
+    </div>
+    <div class="term-input-row">
+      <span class="prompt">❯</span>
+      <input id="termInput" value="${attr(state.termInput)}" placeholder="Type a command…" autocomplete="off" spellcheck="false">
+      <span class="hint" style="color:var(--faint);font-size:9.5px">Enter</span>
+    </div>
+  </div>`;
+}
+
+function runTerminal(cmd) {
+  const command = String(cmd ?? '').trim();
+  if (!command) return;
+  state.termInput = '';
+  state.termLog.push({ cls: 'prompt', text: `❯ ${command}` });
+  if (command === 'clear') {
+    state.termLog = [];
+  } else if (command === 'help') {
+    state.termLog.push(
+      { cls: 'out', text: 'commands: help, ls, pwd, git status, echo, clear' },
+      { cls: 'dim', text: 'This is a local mock terminal.' },
+    );
+  } else if (command === 'ls') {
+    state.termLog.push({ cls: 'out', text: 'AGENTS.md  README.md  app/  build.gradle.kts  docs/  package.json  tools/' });
+  } else if (command === 'pwd') {
+    state.termLog.push({ cls: 'out', text: state.currentFolder });
+  } else if (command === 'git status') {
+    state.termLog.push(
+      { cls: 'out', text: `On branch ${state.branch}` },
+      { cls: 'out', text: 'Changes not staged for commit:' },
+      { cls: 'out', text: '  modified:   ChatScreen.kt' },
+      { cls: 'out', text: '  modified:   README.md' },
+      { cls: 'out', text: '  modified:   .env.example' },
+    );
+  } else if (command.startsWith('echo ')) {
+    state.termLog.push({ cls: 'out', text: command.slice(5) });
+  } else {
+    state.termLog.push({ cls: 'out', text: `zsh: command not found: ${command}` });
+  }
+  state.termLog.push({ cls: 'out', text: '' });
+  state.focusTerm = true;
+  render();
+}
+
+/* ------------------------------------------------------------------
+   Settings
+   ------------------------------------------------------------------ */
+function settingsPage(tablet) {
+  const themeBtn = (value, label) =>
+    `<button class="${state.themeChoice === value ? 'active' : ''}" data-action="theme-choice" data-value="${value}">${label}</button>`;
+  return `<div class="settings-page">
+    ${tablet ? `<div class="term-head"><div class="title"><div class="name">Settings</div></div></div>` : `<div class="topbar"><div class="topbar-title"><div class="line1"><span class="name">Settings</span></div></div></div>`}
+    <div class="settings-scroll">
+      <div class="settings-wrap">
+        <div class="settings-section">Appearance</div>
+        <div class="settings-card">
+          <div class="settings-row">
+            <span class="lead">${icon('moon', 'icon sm')}</span>
+            <div class="main"><div class="name">Theme</div><div class="desc">Follow the system or force dark / light</div></div>
+            <div class="seg">${themeBtn('system', 'System')}${themeBtn('dark', 'Dark')}${themeBtn('light', 'Light')}</div>
+          </div>
+          <div class="settings-row">
+            <span class="lead">${icon('key', 'icon sm')}</span>
+            <div class="main"><div class="name">Editor pane shortcuts</div><div class="desc">Ctrl+B tree · Ctrl+J panel · Ctrl+\` terminal</div></div>
+            <button class="switch ${state.shortcuts ? 'on' : ''}" data-action="toggle-setting" data-setting="shortcuts" aria-label="Toggle pane shortcuts"></button>
+          </div>
+        </div>
+
+        <div class="settings-section">Editor</div>
+        <div class="settings-card">
+          <div class="settings-row">
+            <span class="lead">${icon('code', 'icon sm')}</span>
+            <div class="main"><div class="name">Editor font size</div><div class="desc">10–24 sp · pinch to zoom in the editor</div></div>
+            <div class="stepper"><button data-action="font" data-target="editor" data-delta="-1">−</button><span class="value">${state.editorFont}</span><button data-action="font" data-target="editor" data-delta="1">+</button></div>
+          </div>
+          <div class="settings-row">
+            <span class="lead">${icon('terminal', 'icon sm')}</span>
+            <div class="main"><div class="name">Terminal font size</div><div class="desc">10–24 sp · applies to both renderers</div></div>
+            <div class="stepper"><button data-action="font" data-target="terminal" data-delta="-1">−</button><span class="value">${state.terminalFont}</span><button data-action="font" data-target="terminal" data-delta="1">+</button></div>
+          </div>
+        </div>
+
+        <div class="settings-section">Notifications</div>
+        <div class="settings-card">
+          <div class="settings-row">
+            <span class="lead">${icon('bell', 'icon sm')}</span>
+            <div class="main"><div class="name">Notify when a turn finishes</div><div class="desc">Background connection plus a periodic fallback.</div></div>
+            <button class="switch ${state.notifications ? 'on' : ''}" data-action="toggle-setting" data-setting="notifications" aria-label="Toggle notifications"></button>
+          </div>
+        </div>
+
+        <div class="settings-section">Mac helper</div>
+        <div class="settings-card">
+          <div class="settings-row">
+            <span class="lead">${icon('device', 'icon sm')}</span>
+            <div class="main"><div class="name">Connected</div><div class="desc">mac-studio.local · helper 0.4.2 · LSP + Metro + adb</div></div>
+            <span class="pill" style="color:var(--green)">Live</span>
+            <button class="mini-link" data-action="helper-manage">Manage</button>
+          </div>
+          <div class="settings-row">
+            <span class="lead">${icon('spark', 'icon sm')}</span>
+            <div class="main"><div class="name">Format on save</div><div class="desc">Prettier, then ESLint when the project has it</div></div>
+            <button class="switch ${state.formatOnSave ? 'on' : ''}" data-action="toggle-setting" data-setting="formatOnSave" aria-label="Toggle format on save"></button>
+          </div>
+        </div>
+
+        <div class="settings-section">OpenCode Go</div>
+        <div class="settings-card">
+          <div class="usage-row"><div class="usage-top"><b>Rolling</b><span>42%</span></div><div class="bar"><i style="width:42%"></i></div></div>
+          <div class="usage-row"><div class="usage-top"><b>Weekly</b><span>71%</span></div><div class="bar warn"><i style="width:71%"></i></div></div>
+          <div class="usage-row"><div class="usage-top"><b>Monthly</b><span>23%</span></div><div class="bar"><i style="width:23%"></i></div></div>
+        </div>
+
+        <div class="settings-section">About</div>
+        <div class="settings-card">
+          <div class="settings-row">
+            <span class="lead">${icon('info', 'icon sm')}</span>
+            <div class="main"><div class="name">opencode mobile</div><div class="desc">v0.1.64 · interactive prototype · mock data only</div></div>
+            <button class="mini-link" data-action="check-update">Check for updates</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    ${!tablet ? '' : ''}
+  </div>`;
+}
+
+/* ------------------------------------------------------------------
+   Sheets
+   ------------------------------------------------------------------ */
+function sheetHost() {
+  if (!state.sheet) return '';
+  return `<div class="sheet-backdrop" data-action="close-sheet"></div><div class="sheet" role="dialog" aria-modal="true">${sheetHTML()}</div>`;
+}
+
+function sheetHead(title, sub = '') {
+  return `<div class="grabber"></div><div class="sheet-head"><div class="titles"><div class="sheet-title">${esc(title)}</div>${sub ? `<div class="sheet-sub">${esc(sub)}</div>` : ''}</div><button class="icon-btn" data-action="close-sheet" aria-label="Close">${icon('close')}</button></div>`;
+}
+
+function sheetHTML() {
+  if (state.sheet === 'project') return projectSheetHTML();
+  if (state.sheet === 'branch') return branchSheetHTML();
+  if (state.sheet === 'message') return messageSheetHTML();
+  if (state.sheet === 'session') return sessionSheetHTML();
+  if (state.sheet === 'rename') return renameSheetHTML();
+  if (state.sheet === 'delete-session') return deleteSheetHTML();
+  if (state.sheet === 'agent' || state.sheet === 'model') return chooseSheetHTML();
+  if (state.sheet === 'commands') return commandsSheetHTML();
+  if (state.sheet === 'attach') return attachSheetHTML();
+  if (state.sheet === 'chat-menu') return chatMenuSheetHTML();
+  if (state.sheet === 'editor-menu') return editorMenuSheetHTML();
+  if (state.sheet === 'palette') return paletteSheetHTML();
+  if (state.sheet === 'terminal-menu') return terminalMenuSheetHTML();
+  return '';
+}
+
+function projectSheetHTML() {
+  const current = `${displayName(state.currentFolder)} · ${state.currentFolder}`;
+  return `${sheetHead('Project folder', current)}
+    ${searchField('projectSearch', state.projectQuery, 'Filter folders')}
+    <div id="projectList">${projectListHTML()}</div>
+    ${state.showCustomPath ? `<div class="sheet-divider"></div>
+      <input class="sheet-input" id="customPath" value="${attr(state.customPath)}" placeholder="~/projects/my-project" autocomplete="off" spellcheck="false">
+      <div class="sheet-buttons"><button class="sheet-btn" data-action="cancel-custom">Cancel</button><button class="sheet-btn primary" data-action="use-custom">Open folder</button></div>` : `<div class="sheet-divider"></div>
+      <button class="sheet-action" data-action="toggle-custom">${icon('edit', 'icon sm')}Use a custom path<span class="grow"></span>${icon('chevron', 'icon sm')}</button>`}`;
+}
+
+function projectListHTML() {
+  const q = state.projectQuery.trim().toLowerCase();
+  const filtered = state.projects.filter(p => p.path.toLowerCase().includes(q) || displayName(p.path).toLowerCase().includes(q));
+  const recent = filtered.filter(p => p.recent);
+  const rest = filtered.filter(p => !p.recent);
+  const row = (p) => `<button class="sheet-row ${state.currentFolder === p.path ? 'selected' : ''}" data-action="select-project" data-path="${attr(p.path)}">
+    <span class="row-icon">${icon('folder', 'icon sm')}</span>
+    <div class="main"><div class="name">${esc(displayName(p.path))}</div><div class="desc">${esc(p.path)}</div></div>
+    ${state.currentFolder === p.path ? icon('check', 'icon sm check') : ''}
+  </button>`;
+  if (!filtered.length) {
+    return `<div class="list-empty"><div class="empty-body">No folders match “${esc(state.projectQuery)}”.</div></div>`;
+  }
+  return `${recent.length ? `<div class="sheet-label">Recent</div><div class="sheet-list">${recent.map(row).join('')}</div>` : ''}
+    ${rest.length ? `<div class="sheet-label">All projects</div><div class="sheet-list">${rest.map(row).join('')}</div>` : ''}
+    <div class="sheet-divider"></div>
+    <button class="sheet-row ${state.currentFolder === '~' ? 'selected' : ''}" data-action="select-project" data-path="~">
+      <span class="row-icon">${icon('server', 'icon sm')}</span>
+      <div class="main"><div class="name">Server default</div><div class="desc">Use the folder opencode started in</div></div>
+      ${state.currentFolder === '~' ? icon('check', 'icon sm check') : ''}
+    </button>`;
+}
+
+function branchSheetHTML() {
+  return `${sheetHead('Switch branch', `${displayName(state.currentFolder)} · current ${state.branch}`)}
+    <div class="sheet-list">${state.branches.map(b => `<button class="sheet-row ${b === state.branch ? 'selected' : ''}" data-action="select-branch" data-branch="${attr(b)}">
+      <span class="row-icon">${icon('branch', 'icon sm')}</span>
+      <div class="main"><div class="name">${esc(b)}</div></div>
+      ${b === state.branch ? icon('check', 'icon sm check') : ''}
+    </button>`).join('')}</div>
+    <div class="sheet-divider"></div>
+    <input class="sheet-input" id="newBranch" value="${attr(state.newBranch)}" placeholder="feat/new-branch" autocomplete="off" spellcheck="false">
+    <div class="sheet-buttons"><button class="sheet-btn primary" data-action="create-branch">${icon('plus', 'icon xs')} Create branch</button></div>`;
+}
+
+function messageSheetHTML() {
+  const msg = currentMessage();
+  return `${sheetHead('Message actions', msg ? msg.role === 'user' ? 'Your message' : 'Assistant turn' : '')}
+    <button class="sheet-action" data-action="copy-message">${icon('copy', 'icon sm')}Copy<span class="grow"></span></button>
+    <button class="sheet-action" data-action="share-message">${icon('share', 'icon sm')}Share<span class="grow"></span></button>
+    <div class="sheet-divider"></div>
+    <button class="sheet-action" data-action="fork-message">${icon('fork', 'icon sm')}Fork from here<span class="grow"></span></button>
+    <button class="sheet-action" data-action="revert-message">${icon('arrow-left', 'icon sm')}Revert to here<span class="grow"></span></button>
+    <button class="sheet-action danger" data-action="delete-message">${icon('trash', 'icon sm')}Delete message<span class="grow"></span></button>`;
+}
+
+function sessionSheetHTML() {
+  const s = state.sessions.find(x => x.id === state.menuSession);
+  return `${sheetHead(s ? s.title : 'Session', s ? `${s.dir} · ${s.time}` : '')}
+    <button class="sheet-action" data-action="rename-session">${icon('edit', 'icon sm')}Rename<span class="grow"></span></button>
+    <button class="sheet-action" data-action="fork-session">${icon('fork', 'icon sm')}Fork session<span class="grow"></span></button>
+    <button class="sheet-action" data-action="share-session">${icon('share', 'icon sm')}Copy share link<span class="grow"></span></button>
+    <div class="sheet-divider"></div>
+    <button class="sheet-action danger" data-action="ask-delete-session">${icon('trash', 'icon sm')}Delete session<span class="grow"></span></button>`;
+}
+
+function renameSheetHTML() {
+  return `${sheetHead('Rename session')}
+    <input class="sheet-input" id="renameInput" value="${attr(state.renameValue)}" placeholder="Session title" autocomplete="off">
+    <div class="sheet-buttons"><button class="sheet-btn" data-action="close-sheet">Cancel</button><button class="sheet-btn primary" data-action="save-rename">Save</button></div>`;
+}
+
+function deleteSheetHTML() {
+  const s = state.sessions.find(x => x.id === state.menuSession);
+  return `${sheetHead('Delete session?', s ? s.title : '')}
+    <div class="sheet-body-copy" style="color:var(--muted);font-size:11.5px;line-height:1.55;padding:3px 2px 12px">This removes the session from opencode. It can’t be undone.</div>
+    <div class="sheet-buttons"><button class="sheet-btn" data-action="close-sheet">Cancel</button><button class="sheet-btn primary" style="background:var(--red);border-color:var(--red)" data-action="delete-session">Delete</button></div>`;
+}
+
+function chooseSheetHTML() {
+  const agent = state.sheet === 'agent';
+  const options = agent ? AGENTS : MODELS;
+  const selected = agent ? state.agent : state.model;
+  return `${sheetHead(agent ? 'Agent' : 'Model', agent ? 'The session’s default agent' : 'Used for the next turns')}
+    <div class="sheet-list">${options.map(o => `<button class="sheet-row ${selected === o ? 'selected' : ''}" data-action="${agent ? 'choose-agent' : 'choose-model'}" data-value="${attr(o)}">
+      <span class="row-icon">${icon(agent ? 'spark' : 'code', 'icon sm')}</span>
+      <div class="main"><div class="name">${esc(o)}</div>${!agent && o === state.model ? '<div class="desc">Default for new sessions</div>' : ''}</div>
+      ${selected === o ? icon('check', 'icon sm check') : ''}
+    </button>`).join('')}</div>`;
+}
+
+function commandsSheetHTML() {
+  return `${sheetHead('Slash commands', 'Insert a command into the composer')}
+    <div class="sheet-list">${COMMANDS.map(c => `<button class="sheet-row" data-action="choose-command" data-value="${attr(c)}">
+      <span class="row-icon">${icon('terminal', 'icon sm')}</span>
+      <div class="main"><div class="name">/${esc(c)}</div><div class="desc">${c === 'review' ? 'Review uncommitted changes' : c === 'init' ? 'Guided AGENTS.md setup' : c === 'goal' ? 'Keep working until an objective is met' : 'Create or manage automations'}</div></div>
+    </button>`).join('')}</div>`;
+}
+
+function attachSheetHTML() {
+  return `${sheetHead('Attach')}
+    <button class="sheet-action" data-action="attach-pick" data-kind="Photo">${icon('file', 'icon sm')}Photo<span class="grow"></span></button>
+    <button class="sheet-action" data-action="attach-pick" data-kind="File">${icon('file', 'icon sm')}File<span class="grow"></span></button>
+    <button class="sheet-action" data-action="attach-pick" data-kind="Sketch">${icon('edit', 'icon sm')}Sketch<span class="grow"></span></button>`;
+}
+
+function chatMenuSheetHTML() {
+  return `${sheetHead('Session actions')}
+    <button class="sheet-action" data-action="summarize-session">${icon('spark', 'icon sm')}Summarize session<span class="grow"></span></button>
+    <button class="sheet-action" data-action="view-diff">${icon('diff', 'icon sm')}View diff<span class="grow"></span></button>
+    <button class="sheet-action" data-action="copy-session-id">${icon('copy', 'icon sm')}Copy session ID<span class="grow"></span></button>`;
+}
+
+function editorMenuSheetHTML() {
+  return `${sheetHead('Editor')}
+    <button class="sheet-action" data-action="save-file">${icon('check', 'icon sm')}Save file<span class="grow"></span></button>
+    <button class="sheet-action" data-action="open-palette">${icon('search', 'icon sm')}Go to file<span class="grow"></span></button>
+    <button class="sheet-action" data-action="close-active-tab">${icon('close', 'icon sm')}Close tab<span class="grow"></span></button>
+    <button class="sheet-action" data-action="dictate">${icon('eye', 'icon sm')}View read-only<span class="grow"></span></button>`;
+}
+
+function paletteSheetHTML() {
+  return `${sheetHead('Go to file', 'Ctrl P')}
+    ${searchField('paletteSearch', state.fileQuery, 'Search files')}
+    <div id="paletteList">${paletteListHTML()}</div>`;
+}
+
+function paletteListHTML() {
+  const q = state.fileQuery.trim().toLowerCase();
+  const files = Object.keys(state.files).filter(f => f.toLowerCase().includes(q));
+  if (!files.length) return `<div class="list-empty"><div class="empty-body">No files match.</div></div>`;
+  return files.map(path => `<button class="sheet-row" data-action="open-file" data-file="${attr(path)}">
+    <span class="row-icon">${icon('file', 'icon sm')}</span><div class="main"><div class="name">${esc(path)}</div><div class="desc">${langOf(path)}</div></div>
+  </button>`).join('');
+}
+
+function terminalMenuSheetHTML() {
+  return `${sheetHead('Terminal')}
+    <button class="sheet-action" data-action="new-terminal">${icon('plus', 'icon sm')}New terminal<span class="grow"></span></button>
+    <button class="sheet-action" data-action="clear-terminal">${icon('trash', 'icon sm')}Clear scrollback<span class="grow"></span></button>`;
+}
+
+/* ------------------------------------------------------------------
+   Editor helpers
+   ------------------------------------------------------------------ */
+function updateCursor() {
+  const ta = document.getElementById('editorInput');
+  if (!ta) return;
+  const pos = ta.selectionStart || 0;
+  const before = ta.value.slice(0, pos);
+  const line = before.split('\n').length;
+  const col = pos - before.lastIndexOf('\n');
+  state.cursor = { line, col };
+  $$('.js-cursor').forEach(el => { el.textContent = `Ln ${line}, Col ${col}`; });
+  const gutter = document.getElementById('gutter');
+  if (gutter) $$('#gutter > div').forEach((el, i) => el.classList.toggle('active', i + 1 === line));
+}
+
+function onEditorChanged() {
+  const f = currentFile();
+  const ta = document.getElementById('editorInput');
+  if (!f || !ta) return;
+  f.content = ta.value;
+  const pre = document.getElementById('highlight');
+  if (pre) pre.innerHTML = highlight(f.content, f.lang);
+  const gutter = document.getElementById('gutter');
+  if (gutter) gutter.innerHTML = gutterHTML(f.content, state.cursor.line);
+  updateCursor();
+  updateDirtyUI();
+}
+
+function updateDirtyUI() {
+  const f = currentFile();
+  if (!f) return;
+  const dirty = f.content !== f.saved;
+  $$('.js-saved').forEach(el => {
+    el.textContent = dirty ? 'Edited' : 'Saved';
+    el.classList.toggle('dirty', dirty);
+  });
+  const tab = document.querySelector('.file-tab.active .tab-mark');
+  if (tab) tab.innerHTML = dirty ? '<span class="dirty"></span>' : icon('check', 'icon xs check');
+  const save = document.querySelector('[data-action="save-file"]');
+  if (save) save.classList.toggle('accent', dirty);
+}
+
+function saveFile() {
+  const path = state.activeFile;
+  const f = currentFile();
+  if (!f) return;
+  f.saved = f.content;
+  updateDirtyUI();
+  toast(`Saved ${path} to the Mac · SHA-256 verified`);
+}
+
+function openFile(path) {
+  if (!state.files[path]) { toast('File not found in this prototype.'); return; }
+  if (!state.openTabs.includes(path)) state.openTabs.push(path);
+  state.activeFile = path;
+  state.screen = 'code';
+  state.reviewOpen = false;
+  if (state.device === 'phone') state.phoneSub = 'editor';
+  state.sheet = null;
+  state.scrollChat = false;
+  state.cursor = { line: 1, col: 1 };
+  render();
+}
+
+function closeTab(path) {
+  state.openTabs = state.openTabs.filter(p => p !== path);
+  if (state.activeFile === path) {
+    state.activeFile = state.openTabs[state.openTabs.length - 1] || null;
+  }
+  if (state.device === 'phone' && !state.activeFile) state.phoneSub = 'tree';
+  state.cursor = { line: 1, col: 1 };
+  render();
+}
+
+function selectTab(path) {
+  if (!state.openTabs.includes(path)) return;
+  state.activeFile = path;
+  state.cursor = { line: 1, col: 1 };
+  render();
+}
+
+function insertAtCaret(text, caretOffset = text.length) {
+  const ta = document.getElementById('editorInput');
+  if (!ta) return;
+  const start = ta.selectionStart;
+  const end = ta.selectionEnd;
+  ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
+  const pos = start + caretOffset;
+  ta.focus();
+  ta.setSelectionRange(pos, pos);
+  onEditorChanged();
+}
+
+function commentSelection() {
+  const ta = document.getElementById('editorInput');
+  const f = currentFile();
+  if (!ta || !f) return;
+  const lang = f.lang;
+  if (lang === 'json') { toast('JSON has no comments.'); return; }
+  let start = ta.selectionStart;
+  let end = ta.selectionEnd;
+  if (start === end) {
+    const lineStart = ta.value.lastIndexOf('\n', start - 1) + 1;
+    const lineEnd = ta.value.indexOf('\n', end);
+    start = lineStart;
+    end = lineEnd === -1 ? ta.value.length : lineEnd;
+  }
+  const text = ta.value;
+  const before = text.slice(0, start);
+  const block = text.slice(start, end);
+  const after = text.slice(end);
+
+  if (lang === 'markdown' || lang === 'xml') {
+    const wrapped = /^<!--[\s\S]*-->$/.test(block.trim());
+    const next = wrapped
+      ? block.replace(/^\s*<!--\s?/, '').replace(/\s?-->\s*$/, '')
+      : `<!-- ${block} -->`;
+    ta.value = before + next + after;
+    const caret = start + next.length;
+    ta.focus();
+    ta.setSelectionRange(caret, caret);
+    onEditorChanged();
+    return;
+  }
+
+  const token = lang === 'dotenv' ? '#' : '//';
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  const lineEndRaw = text.indexOf('\n', end);
+  const lineEnd = lineEndRaw === -1 ? text.length : lineEndRaw;
+  const lines = text.slice(lineStart, lineEnd).split('\n');
+  const nonEmpty = lines.filter(l => l.trim());
+  const allCommented = nonEmpty.length > 0 && nonEmpty.every(l => new RegExp(`^\\s*${token}`).test(l));
+  const next = lines.map(line => {
+    if (!line.trim()) return line;
+    if (allCommented) return line.replace(new RegExp(`^(\\s*)${token} ?`), '$1');
+    if (new RegExp(`^\\s*${token}`).test(line)) return line;
+    return line.replace(/^(\s*)/, `$1${token} `);
+  }).join('\n');
+  ta.value = text.slice(0, lineStart) + next + text.slice(lineEnd);
+  ta.focus();
+  ta.setSelectionRange(lineStart, lineStart + next.length);
+  onEditorChanged();
+}
+
+function selectWord() {
+  const ta = document.getElementById('editorInput');
+  if (!ta) return;
+  const text = ta.value;
+  let start = ta.selectionStart;
+  while (start > 0 && /[\w$]/.test(text[start - 1])) start--;
+  let end = ta.selectionEnd;
+  while (end < text.length && /[\w$]/.test(text[end])) end++;
+  if (start === end) { toast('Put the cursor on a word first.'); return; }
+  ta.focus();
+  ta.setSelectionRange(start, end);
+  updateCursor();
+}
+
+/* ------------------------------------------------------------------
+   Chat actions
+   ------------------------------------------------------------------ */
+function currentMessage() {
+  const s = currentSession();
+  if (!s) return null;
+  return (state.messages[s.id] || []).find(m => m.id === state.menuMessage) || null;
+}
+
+function messageText(msg) {
+  if (!msg) return '';
+  return [msg.text || '', ...(msg.bullets || [])].filter(Boolean).join('\n');
+}
+
+async function copyText(text, label = 'Copied') {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch {}
+    ta.remove();
+  }
+  toast(label);
+}
+
+function sendMessage() {
+  const s = currentSession();
+  const text = state.composer.trim();
+  if (!s || !text || state.busy) return;
+  const msgs = state.messages[s.id] || (state.messages[s.id] = []);
+  msgs.push({ id: `m${Date.now()}`, role: 'user', text });
+  state.composer = '';
+  state.busy = true;
+  state.busySession = s.id;
+  state.scrollChat = true;
+  state.focusComposer = true;
+  render();
+
+  window.setTimeout(() => {
+    const reply = text.toLowerCase().includes('ship')
+      ? 'Shipped. The release build passed and the tag is pushed.'
+      : 'Done — I updated the grouped turn layout and kept the composer measure capped.';
+    const bullets = text.toLowerCase().includes('ship')
+      ? ['Commit 6ca1509 · tag v0.1.64 pushed', 'CI builds the release APK']
+      : ['One byline and one usage line per turn', 'Tool activity is collapsed by default'];
+    msgs.push({
+      id: `m${Date.now() + 1}`, role: 'assistant', agent: state.agent, model: state.model,
+      stepsOpen: true,
+      steps: [
+        { tool: 'shell', subject: './gradlew :app:assembleDebug', icon: 'terminal' },
+        { tool: 'edit', subject: 'ChatScreen.kt · +12 −7', icon: 'diff' },
+        { tool: 'read', subject: 'README.md', icon: 'file' },
+      ],
+      text: reply,
+      bullets,
+      meta: 'in 842 · out 196 · 18% ctx · $0.0031',
+      time: 'just now',
+    });
+    state.busy = false;
+    state.busySession = null;
+    state.scrollChat = true;
+    render();
+  }, 900);
+}
+
+function toggleSteps(id) {
+  const s = currentSession();
+  const msg = s && (state.messages[s.id] || []).find(m => m.id === id);
+  if (!msg) return;
+  msg.stepsOpen = !msg.stepsOpen;
+  state.scrollChat = false;
+  render();
+}
+
+function selectFolder(path) {
+  state.workspaces[state.currentFolder] = {
+    files: state.files,
+    openTabs: state.openTabs,
+    activeFile: state.activeFile,
+    expanded: state.expanded,
+    tree: state.tree,
+  };
+  const ws = state.workspaces[path] || state.workspaces['~'];
+  state.workspaces[path] = ws;
+  state.files = ws.files;
+  state.openTabs = ws.openTabs;
+  state.activeFile = ws.activeFile;
+  state.expanded = ws.expanded;
+  state.tree = ws.tree;
+  state.currentFolder = path;
+  state.query = '';
+  state.fileQuery = '';
+  state.sheet = null;
+  state.reviewOpen = false;
+  state.cursor = { line: 1, col: 1 };
+  const first = state.sessions.find(s => s.dir === path);
+  state.activeSession = first ? first.id : null;
+  state.phoneSub = 'list';
+  state.scrollChat = true;
+  render();
+}
+
+function newSession() {
+  const id = `s${Date.now()}`;
+  const session = {
+    id, title: 'New session', dir: state.currentFolder,
+    tokens: '0', cost: '$0.00', time: 'just now',
+  };
+  state.sessions.unshift(session);
+  state.messages[id] = [];
+  state.activeSession = id;
+  state.screen = 'sessions';
+  state.reviewOpen = false;
+  state.scrollChat = true;
+  state.focusComposer = true;
+  if (state.device === 'phone') state.phoneSub = 'chat';
+  render();
+}
+
+function forkSessionFrom(session, upto) {
+  const id = `s${Date.now()}`;
+  const src = state.messages[session.id] || [];
+  const messages = src.slice(0, upto == null ? src.length : upto + 1).map(m => ({ ...m }));
+  state.sessions.unshift({
+    id, title: `${session.title} (fork)`, dir: session.dir,
+    tokens: '0', cost: '$0.00', time: 'just now',
+  });
+  state.messages[id] = messages;
+  state.activeSession = id;
+  state.screen = 'sessions';
+  state.phoneSub = 'chat';
+  state.scrollChat = true;
+  state.sheet = null;
+  render();
+  toast('Session forked');
+}
+
+/* ------------------------------------------------------------------
+   Event handling
+   ------------------------------------------------------------------ */
+function closeSheet() {
+  state.sheet = null;
+  state.menuMessage = null;
+  state.menuSession = null;
+  render();
+}
+
+document.addEventListener('click', (event) => {
+  const target = event.target.closest('[data-action]');
+  if (!target) return;
+  const action = target.dataset.action;
+
+  switch (action) {
+    case 'nav':
+      state.screen = target.dataset.screen;
+      state.sheet = null;
+      state.reviewOpen = false;
+      if (state.screen === 'code') state.phoneSub = 'tree';
+      if (state.screen === 'sessions') state.phoneSub = 'list';
+      render();
+      break;
+    case 'open-session': {
+      const id = target.dataset.session;
+      state.activeSession = id;
+      state.reviewOpen = false;
+      state.scrollChat = true;
+      state.focusComposer = false;
+      if (state.device === 'phone') { state.screen = 'sessions'; state.phoneSub = 'chat'; }
+      render();
+      break;
+    }
+    case 'new-session': newSession(); break;
+    case 'back-from-chat':
+      state.phoneSub = 'list';
+      render();
+      break;
+    case 'close-chat':
+      state.activeSession = null;
+      state.reviewOpen = false;
+      render();
+      break;
+    case 'open-project':
+      state.sheet = 'project';
+      state.projectQuery = '';
+      state.showCustomPath = false;
+      state.customPath = '';
+      render();
+      break;
+    case 'open-branch':
+      state.sheet = 'branch';
+      state.newBranch = '';
+      render();
+      break;
+    case 'close-sheet': closeSheet(); break;
+    case 'select-project':
+      selectFolder(target.dataset.path);
+      break;
+    case 'toggle-custom':
+      state.showCustomPath = true;
+      state.customPath = state.currentFolder === '~' ? '' : state.currentFolder;
+      state.focusInput = 'customPath';
+      render();
+      break;
+    case 'cancel-custom':
+      state.showCustomPath = false;
+      render();
+      break;
+    case 'use-custom': {
+      const input = document.getElementById('customPath');
+      const value = (input ? input.value : state.customPath).trim();
+      if (!value) { toast('Enter an absolute path first.'); return; }
+      selectFolder(value.startsWith('/') || value.startsWith('~') ? value : `~/${value}`);
+      break;
+    }
+    case 'select-branch':
+      state.branch = target.dataset.branch;
+      state.sheet = null;
+      render();
+      break;
+    case 'create-branch': {
+      const input = document.getElementById('newBranch');
+      const value = (input ? input.value : '').trim();
+      if (!value) { toast('Name the branch first.'); return; }
+      if (!state.branches.includes(value)) state.branches.push(value);
+      state.branch = value;
+      state.sheet = null;
+      render();
+      toast(`Created ${value}`);
+      break;
+    }
+    case 'theme-choice':
+      state.themeChoice = target.dataset.value;
+      render();
+      break;
+    case 'toggle-setting': {
+      const key = target.dataset.setting;
+      state[key] = !state[key];
+      render();
+      break;
+    }
+    case 'font': {
+      const targetKey = target.dataset.target === 'editor' ? 'editorFont' : 'terminalFont';
+      const delta = Number(target.dataset.delta);
+      state[targetKey] = Math.min(24, Math.max(10, state[targetKey] + delta));
+      render();
+      break;
+    }
+    case 'session-menu':
+      state.sheet = 'session';
+      state.menuSession = target.dataset.session;
+      render();
+      break;
+    case 'session-diff':
+      if (state.device === 'tablet') {
+        state.activeSession = target.dataset.session;
+        state.screen = 'sessions';
+        state.reviewOpen = true;
+        render();
+      } else {
+        state.activeSession = target.dataset.session;
+        state.screen = 'sessions';
+        state.phoneSub = 'chat';
+        toast('Review opens as a pane on tablets.');
+        render();
+      }
+      break;
+    case 'rename-session': {
+      const s = state.sessions.find(x => x.id === state.menuSession);
+      state.sheet = 'rename';
+      state.renameValue = s ? s.title : '';
+      state.focusInput = 'renameInput';
+      render();
+      break;
+    }
+    case 'save-rename': {
+      const input = document.getElementById('renameInput');
+      const s = state.sessions.find(x => x.id === state.menuSession);
+      if (s && input && input.value.trim()) s.title = input.value.trim();
+      state.sheet = null;
+      render();
+      toast('Session renamed');
+      break;
+    }
+    case 'fork-session': {
+      const s = state.sessions.find(x => x.id === state.menuSession);
+      if (s) forkSessionFrom(s, null);
+      break;
+    }
+    case 'share-session':
+      state.sheet = null;
+      render();
+      copyText(`https://opencode.ai/session/${state.menuSession || 'demo'}`, 'Share link copied');
+      break;
+    case 'ask-delete-session':
+      state.sheet = 'delete-session';
+      render();
+      break;
+    case 'delete-session': {
+      state.sessions = state.sessions.filter(s => s.id !== state.menuSession);
+      if (state.activeSession === state.menuSession) {
+        state.activeSession = visibleSessions()[0]?.id || null;
+        if (state.device === 'phone') state.phoneSub = 'list';
+      }
+      state.sheet = null;
+      state.menuSession = null;
+      render();
+      toast('Session deleted');
+      break;
+    }
+    case 'message-menu':
+      state.sheet = 'message';
+      state.menuMessage = target.dataset.message;
+      render();
+      break;
+    case 'toggle-steps':
+      toggleSteps(target.dataset.message);
+      break;
+    case 'copy-message': {
+      const msg = currentMessage();
+      const text = messageText(msg);
+      state.sheet = null;
+      render();
+      copyText(text, 'Message copied');
+      break;
+    }
+    case 'share-message': {
+      const msg = currentMessage();
+      const text = messageText(msg);
+      state.sheet = null;
+      render();
+      copyText(text, 'Message copied to share');
+      break;
+    }
+    case 'fork-message': {
+      const s = currentSession();
+      if (!s) return;
+      const msgs = state.messages[s.id] || [];
+      const idx = msgs.findIndex(m => m.id === state.menuMessage);
+      if (idx >= 0) forkSessionFrom(s, idx);
+      break;
+    }
+    case 'revert-message': {
+      const s = currentSession();
+      if (!s) return;
+      const msgs = state.messages[s.id] || [];
+      const idx = msgs.findIndex(m => m.id === state.menuMessage);
+      if (idx >= 0) state.messages[s.id] = msgs.slice(0, idx + 1);
+      state.sheet = null;
+      state.scrollChat = true;
+      render();
+      toast('Reverted to this message');
+      break;
+    }
+    case 'delete-message': {
+      const s = currentSession();
+      if (!s) return;
+      state.messages[s.id] = (state.messages[s.id] || []).filter(m => m.id !== state.menuMessage);
+      state.sheet = null;
+      render();
+      toast('Message deleted');
+      break;
+    }
+    case 'send': sendMessage(); break;
+    case 'commands-sheet':
+      state.sheet = 'commands';
+      render();
+      break;
+    case 'choose-command':
+      state.composer = `/${target.dataset.value} `;
+      state.sheet = null;
+      state.focusComposer = true;
+      render();
+      break;
+    case 'agent-sheet':
+      state.sheet = 'agent';
+      render();
+      break;
+    case 'model-sheet':
+      state.sheet = 'model';
+      render();
+      break;
+    case 'choose-agent':
+      state.agent = target.dataset.value;
+      state.sheet = null;
+      state.focusComposer = true;
+      render();
+      break;
+    case 'choose-model':
+      state.model = target.dataset.value;
+      state.sheet = null;
+      state.focusComposer = true;
+      render();
+      break;
+    case 'attach-sheet':
+      state.sheet = 'attach';
+      render();
+      break;
+    case 'attach-pick':
+      state.sheet = null;
+      render();
+      toast(`${target.dataset.kind} attachment added (mock).`);
+      break;
+    case 'suggestion':
+      state.composer = target.dataset.text || '';
+      state.focusComposer = true;
+      render();
+      break;
+    case 'chat-menu':
+      state.sheet = 'chat-menu';
+      render();
+      break;
+    case 'summarize-session':
+      state.sheet = null;
+      render();
+      toast('Session summarized (mock).');
+      break;
+    case 'view-diff':
+      state.sheet = null;
+      if (state.device === 'tablet' && state.activeSession) {
+        state.screen = 'sessions';
+        state.reviewOpen = true;
+        render();
+      } else {
+        render();
+        toast('Diff opens as a review pane on tablets.');
+      }
+      break;
+    case 'copy-session-id':
+      state.sheet = null;
+      render();
+      copyText(state.activeSession || 'demo-session', 'Session ID copied');
+      break;
+    case 'toggle-review':
+      state.reviewOpen = !state.reviewOpen;
+      render();
+      break;
+    case 'close-review':
+      state.reviewOpen = false;
+      render();
+      break;
+    case 'open-file':
+      openFile(target.dataset.file || target.dataset.path);
+      break;
+    case 'select-tab':
+      selectTab(target.dataset.file);
+      break;
+    case 'close-tab':
+      closeTab(target.dataset.file);
+      break;
+    case 'close-active-tab':
+      state.sheet = null;
+      if (state.activeFile) closeTab(state.activeFile);
+      break;
+    case 'save-file':
+      if (state.sheet) { state.sheet = null; render(); }
+      saveFile();
+      break;
+    case 'toggle-folder': {
+      const path = target.dataset.folder;
+      state.expanded = state.expanded.includes(path)
+        ? state.expanded.filter(p => p !== path)
+        : [...state.expanded, path];
+      render();
+      break;
+    }
+    case 'editor-menu':
+      state.sheet = 'editor-menu';
+      render();
+      break;
+    case 'open-palette':
+      state.sheet = 'palette';
+      state.fileQuery = '';
+      render();
+      break;
+    case 'toggle-panel':
+      state.panel = state.panel ? null : state.panelTab || 'terminal';
+      render();
+      break;
+    case 'panel-tab':
+      state.panel = target.dataset.panel;
+      state.panelTab = target.dataset.panel;
+      render();
+      break;
+    case 'run-panel-command': {
+      const input = document.getElementById('panelTermInput');
+      if (input && input.value.trim()) runTerminal(input.value);
+      break;
+    }
+    case 'key': {
+      const key = target.dataset.key;
+      if (key === 'comment') { commentSelection(); return; }
+      if (key === 'tab') { insertAtCaret('  ', 2); return; }
+      if (key === 'left' || key === 'right') {
+        const ta = document.getElementById('editorInput');
+        if (!ta) return;
+        const pos = Math.max(0, Math.min(ta.value.length, ta.selectionStart + (key === 'left' ? -1 : 1)));
+        ta.focus(); ta.setSelectionRange(pos, pos); updateCursor();
+        return;
+      }
+      if (key === 'multi-up' || key === 'multi-down') { toast('Multi-cursor is bound to Ctrl+Alt+↑/↓ in the editor.'); return; }
+      if (key === 'select-word') { selectWord(); return; }
+      if (key === 'ask') { toast('Ask agent uses the current selection (mock).'); return; }
+      if (key === 'insert') {
+        const text = target.dataset.text || '';
+        const half = text.length === 2 ? 1 : text.length;
+        insertAtCaret(text, half);
+      }
+      break;
+    }
+    case 'open-palette-file':
+      openFile(target.dataset.file);
+      break;
+    case 'servers':
+      toast('One server in this prototype: mac-studio.');
+      break;
+    case 'refresh-sessions':
+      render();
+      toast('Sessions refreshed');
+      break;
+    case 'refresh-files':
+      toast('Files refreshed');
+      break;
+    case 'upload':
+      toast('File upload is not part of this prototype.');
+      break;
+    case 'content-search':
+      toast('Content search needs the Mac helper.');
+      break;
+    case 'toggle-hidden':
+      toast('Hidden folders are toggled in the real app.');
+      break;
+    case 'helper-manage':
+      toast('Mac helper settings (mock).');
+      break;
+    case 'helper-format':
+      toast('Format on save toggled (mock).');
+      break;
+    case 'check-update':
+      toast('You’re up to date in the prototype.');
+      break;
+    case 'dictate':
+      state.sheet = null;
+      render();
+      toast('Read-only view opens outside the prototype.');
+      break;
+    case 'new-terminal':
+      state.sheet = null;
+      state.termLog.push({ cls: 'dim', text: `New PTY attached · ${state.currentFolder}` }, { cls: 'out', text: '' });
+      state.focusTerm = true;
+      render();
+      toast('New terminal attached');
+      break;
+    case 'terminal-menu':
+      state.sheet = 'terminal-menu';
+      render();
+      break;
+    case 'clear-terminal':
+      state.termLog = [];
+      state.sheet = null;
+      render();
+      break;
+    case 'noop':
+      break;
+  }
+});
+
+document.addEventListener('input', (event) => {
+  const target = event.target;
+  if (target.id === 'sessionSearch') {
+    state.query = target.value;
+    const list = document.getElementById('sessionList');
+    if (list) list.innerHTML = sessionListHTML();
+    const count = visibleSessions().length;
+    const label = document.getElementById('sessionCount');
+    if (label) label.textContent = `${count} ${count === 1 ? 'session' : 'sessions'}`;
+  } else if (target.id === 'projectSearch') {
+    state.projectQuery = target.value;
+    const list = document.getElementById('projectList');
+    if (list) list.innerHTML = projectListHTML();
+  } else if (target.id === 'paletteSearch') {
+    state.fileQuery = target.value;
+    const list = document.getElementById('paletteList');
+    if (list) list.innerHTML = paletteListHTML();
+  } else if (target.id === 'fileSearch') {
+    state.fileQuery = target.value;
+    const phone = document.getElementById('phoneTree');
+    const tablet = document.getElementById('treeList');
+    if (phone) phone.innerHTML = phoneTreeHTML();
+    if (tablet) tablet.innerHTML = tabletTreeRows(state.fileQuery.trim().toLowerCase());
+  } else if (target.id === 'customPath') {
+    state.customPath = target.value;
+  } else if (target.id === 'newBranch') {
+    state.newBranch = target.value;
+  } else if (target.id === 'renameInput') {
+    state.renameValue = target.value;
+  } else if (target.id === 'composerInput') {
+    state.composer = target.value;
+    autoGrow(target);
+    const send = document.querySelector('[data-action="send"]');
+    if (send) send.classList.toggle('disabled', !state.composer.trim() || state.busy);
+  } else if (target.id === 'editorInput') {
+    onEditorChanged();
+  } else if (target.id === 'termInput' || target.id === 'panelTermInput') {
+    state.termInput = target.value;
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  const target = event.target;
+  const mod = event.ctrlKey || event.metaKey;
+  if (mod && event.key.toLowerCase() === 'p') {
+    event.preventDefault();
+    state.sheet = 'palette';
+    state.fileQuery = '';
+    render();
+    return;
+  }
+  if (mod && event.key.toLowerCase() === 's') {
+    event.preventDefault();
+    if (state.activeFile) saveFile();
+    return;
+  }
+  if (mod && event.key === '/') {
+    if (document.getElementById('editorInput')) {
+      event.preventDefault();
+      commentSelection();
+    }
+    return;
+  }
+  if (event.key === 'Escape') {
+    if (state.sheet) { closeSheet(); return; }
+  }
+  if (target.id === 'composerInput' && event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    sendMessage();
+    return;
+  }
+  if (target.id === 'termInput' && event.key === 'Enter') {
+    event.preventDefault();
+    runTerminal(target.value);
+    return;
+  }
+  if (target.id === 'panelTermInput' && event.key === 'Enter') {
+    event.preventDefault();
+    runTerminal(target.value);
+    return;
+  }
+  if (target.id === 'editorInput' && event.key === 'Tab') {
+    event.preventDefault();
+    insertAtCaret('  ', 2);
+    return;
+  }
+  const ta = document.getElementById('editorInput');
+  if (ta && target === ta && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+    window.setTimeout(updateCursor, 0);
+  }
+});
+
+document.addEventListener('keyup', (event) => {
+  if (event.target.id === 'editorInput') updateCursor();
+});
+document.addEventListener('click', (event) => {
+  if (event.target.id === 'editorInput') updateCursor();
+  if (event.target.id === 'customPath' || event.target.id === 'renameInput') return;
+});
+document.addEventListener('scroll', (event) => {
+  if (event.target.id === 'chatScroll') { /* user is reading; follow-tail stays off */ }
+}, true);
+
+function autoGrow(el) {
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(120, el.scrollHeight)}px`;
+}
+
+/* ------------------------------------------------------------------
+   Prototype shell
+   ------------------------------------------------------------------ */
+function toast(message) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.add('show');
+  window.clearTimeout(toast._timer);
+  toast._timer = window.setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+document.getElementById('deviceSwitch').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-device]');
+  if (!btn) return;
+  const next = btn.dataset.device;
+  if (next === state.device) return;
+  state.device = next;
+  state.sheet = null;
+  if (next === 'phone') {
+    if (state.screen === 'sessions') state.phoneSub = 'list';
+    if (state.screen === 'code') state.phoneSub = 'tree';
+  }
+  render();
+});
+
+document.getElementById('themeToggle').addEventListener('click', () => {
+  state.themeChoice = resolvedTheme() === 'dark' ? 'light' : 'dark';
+  render();
+});
+
+document.getElementById('fullBtn').addEventListener('click', () => {
+  state.standalone = true;
+  state.device = window.innerWidth >= 760 ? 'tablet' : 'phone';
+  state.sheet = null;
+  render();
+});
+
+document.getElementById('exitFull').addEventListener('click', () => {
+  state.standalone = false;
+  render();
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  const device = state.device;
+  const theme = state.themeChoice;
+  const standalone = state.standalone;
+  state = makeState();
+  state.device = device;
+  state.themeChoice = theme;
+  state.standalone = standalone;
+  render();
+  toast('Prototype reset');
+});
+
+/* ------------------------------------------------------------------
+   Start
+   ------------------------------------------------------------------ */
+const params = new URLSearchParams(location.search);
+const embedded = window.self !== window.top || /\bwv\b/.test(navigator.userAgent) || /WebView/i.test(navigator.userAgent);
+if (params.get('standalone') === '1' || embedded) {
+  state.standalone = true;
+  state.device = window.innerWidth >= 760 ? 'tablet' : 'phone';
+}
+render();
+
+</script>
+</body>
+</html>
