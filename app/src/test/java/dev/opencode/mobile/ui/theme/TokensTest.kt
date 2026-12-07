@@ -49,8 +49,12 @@ class TokensTest {
                 assertText(c, "$label link", c.link, bg)
             }
             assertText(c, "$label faint on surfaceVariant", c.faint, c.surfaceVariant)
+            assertText(c, "$label textPrimary on accentsoft", c.textPrimary, c.accentSoft)
+            assertText(c, "$label textBody on accentsoft", c.textBody, c.accentSoft)
             assertText(c, "$label textSecondary on accentsoft", c.textSecondary, c.accentSoft)
+            assertText(c, "$label faint on accentsoft", c.faint, c.accentSoft)
             assertText(c, "$label link on accentsoft", c.link, c.accentSoft)
+            assertText(c, "$label warning on accentsoft", c.warning, c.accentSoft)
             assertText(c, "$label lineNumbers", c.lineNumber, c.bg)
             assertText(c, "$label error text", c.errorText, c.errorBg)
             assertText(c, "$label green on greenBg", c.green, c.greenBg)
