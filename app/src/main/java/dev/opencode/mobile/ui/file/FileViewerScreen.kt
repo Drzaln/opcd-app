@@ -1,14 +1,11 @@
 package dev.opencode.mobile.ui.file
 
-import androidx.compose.ui.graphics.luminance
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.filled.Download
-import dev.opencode.mobile.ui.theme.OcTheme
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,23 +13,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.InsertDriveFile
-import dev.opencode.mobile.ui.common.Banner
-import dev.opencode.mobile.ui.common.EmptyState
-import dev.opencode.mobile.ui.common.StatusPill
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,14 +45,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -67,15 +73,25 @@ import dev.opencode.mobile.data.model.FileContent
 import dev.opencode.mobile.data.net.FileTransfer
 import dev.opencode.mobile.data.net.FileWriter
 import dev.opencode.mobile.data.net.ServerConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import dev.opencode.mobile.ui.common.Banner
 import dev.opencode.mobile.ui.common.CodeHighlighter
+import dev.opencode.mobile.ui.common.EmptyState
+import dev.opencode.mobile.ui.common.FontScale
 import dev.opencode.mobile.ui.common.MarkdownPreview
+import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.SavedCopyNote
+import dev.opencode.mobile.ui.common.StatusPill
 import dev.opencode.mobile.ui.common.languageForPath
+import dev.opencode.mobile.ui.common.shareText
+import dev.opencode.mobile.ui.theme.OcSize
+import dev.opencode.mobile.ui.theme.OcSpace
+import dev.opencode.mobile.ui.theme.OcTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.max
 
 class FileViewModel(
     app: OpenCodeApp,
@@ -107,6 +123,14 @@ class FileViewModel(
     fun refresh() {
         viewModelScope.launch {
             _ui.value = _ui.value.copy(loading = true, error = null)
+            if (PreviewPolicy.kindFor(path) == PreviewKind.IMAGE) {
+                // ImagePreview reads the bytes once itself; /file/content would load them a second time.
+                _ui.value = UiState(
+                    content = FileContent(type = "binary", mimeType = previewMimeType(path)),
+                    loading = false,
+                )
+                return@launch
+            }
             try {
                 val content = api.fileContent(path, projectDir())
                 _ui.value = _ui.value.copy(content = content, loading = false, savedAt = null)
@@ -118,13 +142,20 @@ class FileViewModel(
                 val saved = cache.getEntry(cacheKey())?.let { entry ->
                     runCatching { json.decodeFromString(FileContent.serializer(), entry.json) }.getOrNull()?.let { it to entry.updatedAt }
                 }
-                _ui.value = if (saved != null) _ui.value.copy(content = saved.first, loading = false, savedAt = saved.second, error = null)
-                else _ui.value.copy(loading = false, error = e.message ?: "Failed to read file")
+                _ui.value = if (saved != null) {
+                    _ui.value.copy(content = saved.first, loading = false, savedAt = saved.second, error = null)
+                } else {
+                    _ui.value.copy(loading = false, error = e.message ?: "Failed to read file")
+                }
             }
         }
     }
 }
 
+/**
+ * Read-only viewer: syntax-highlighted text with a line target, a device-wide text size control,
+ * and previews for Markdown, sandboxed HTML and raster images. Preview state is remembered per path.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileViewerScreen(
@@ -142,7 +173,7 @@ fun FileViewerScreen(
     val server = remember(servers, serverId) { servers.firstOrNull { it.id == serverId } }
 
     if (server == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             EmptyState(Icons.Filled.ErrorOutline, "Server not found", body = "It may have been removed.", action = "Back", onAction = onBack)
         }
         return
@@ -159,10 +190,13 @@ fun FileViewerScreen(
     val writer = remember(server) { FileWriter(server, app.repository.apiFor(server)) }
     var downloading by remember { mutableStateOf(false) }
     var downloadError by remember { mutableStateOf<String?>(null) }
-    val isMarkdown = remember(path) { languageForPath(path) == "markdown" }
-    val isHtml = remember(path) { path.substringAfterLast('.').lowercase() in setOf("html", "htm") }
-    var preview by rememberSaveable(path) { mutableStateOf(false) }
+    val previewKind = remember(path) { PreviewPolicy.kindFor(path) }
+    val isMarkdown = previewKind == PreviewKind.MARKDOWN
+    val isHtml = previewKind == PreviewKind.HTML
+    val isImage = previewKind == PreviewKind.IMAGE
+    var preview by rememberSaveable(path) { mutableStateOf(isImage) }
     var previewFullscreen by rememberSaveable(path) { mutableStateOf(false) }
+    val fontSp by app.serverStore.editorFontSize.collectAsState(initial = FontScale.DEFAULT_EDITOR)
     val rootView = LocalView.current
     DisposableEffect(previewFullscreen) {
         val window = (context as? android.app.Activity)?.window
@@ -181,7 +215,8 @@ fun FileViewerScreen(
         scope.launch {
             downloading = true
             val result = withContext(Dispatchers.IO) { writer.readBytes(path, appVm.currentDirectory.value) }
-            var savedBytes: Long = 0
+            var savedOk = false
+            var savedSize = 0L
             when (result) {
                 is FileWriter.BytesResult.Ok -> {
                     val written = withContext(Dispatchers.IO) {
@@ -191,65 +226,76 @@ fun FileViewerScreen(
                             } ?: error("Could not open the destination")
                         }
                     }
-                    if (written.isSuccess) savedBytes = result.bytes.size.toLong() else downloadError = written.exceptionOrNull()?.message
+                    if (written.isSuccess) {
+                        savedOk = true
+                        savedSize = result.bytes.size.toLong()
+                    } else {
+                        downloadError = written.exceptionOrNull()?.message
+                    }
                 }
                 is FileWriter.BytesResult.Failed -> downloadError = result.reason
             }
             downloading = false
-            if (savedBytes > 0) {
-                android.widget.Toast.makeText(context, "Saved ${FileTransfer.sizeLabel(savedBytes)}", android.widget.Toast.LENGTH_SHORT).show()
+            if (savedOk) {
+                android.widget.Toast.makeText(context, "Saved ${FileTransfer.sizeLabel(savedSize)}", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
+    }
+    fun changeFont(delta: Float) {
+        scope.launch { app.serverStore.setEditorFontSize(FontScale.clamp(fontSp + delta)) }
     }
 
     Scaffold(
         contentWindowInsets = if (embedded || previewFullscreen) androidx.compose.foundation.layout.WindowInsets(0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
         topBar = {
-            if (!embedded && !previewFullscreen) TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            path.substringAfterLast('/'),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = OcTheme.colors.textPrimary,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
-                        val dir = path.substringBeforeLast('/', "")
-                        if (dir.isNotEmpty()) Text(
-                            dir,
-                            fontSize = 11.sp,
-                            color = OcTheme.colors.textSecondary,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.StartEllipsis,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-                },
-                actions = {
-                    if (!embedded) {
-                        IconButton(onClick = { saveLauncher.launch(path.substringAfterLast('/')) }, enabled = !downloading) {
-                            if (downloading) {
-                                androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Filled.Download, contentDescription = "Save to Downloads")
+            if (!embedded && !previewFullscreen) {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                path.substringAfterLast('/'),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = OcTheme.colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val dir = path.substringBeforeLast('/', "")
+                            if (dir.isNotEmpty()) {
+                                Text(
+                                    dir,
+                                    fontSize = 11.sp,
+                                    color = OcTheme.colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.StartEllipsis,
+                                )
                             }
                         }
-                    }
-                    val text = ui.content?.takeIf { it.type != "binary" }?.content
-                    if (!text.isNullOrBlank()) {
-                        IconButton(onClick = {
-                            val fenced = "```" + (languageForPath(path) ?: "") + "\n" + text + "\n```"
-                            dev.opencode.mobile.ui.common.shareText(context, fenced, path)
-                        }) { Icon(Icons.Filled.Share, contentDescription = "Share file") }
-                    }
-                },
-                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-                    containerColor = OcTheme.colors.surface,
-                ),
-            )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    },
+                    actions = {
+                        OcIconButton(
+                            Icons.Filled.Download,
+                            contentDescription = "Save to Downloads",
+                            enabled = !downloading,
+                            onClick = { saveLauncher.launch(path.substringAfterLast('/')) },
+                        )
+                        val text = ui.content?.takeIf { it.type != "binary" }?.content
+                        if (!text.isNullOrBlank()) {
+                            OcIconButton(
+                                Icons.Filled.Share,
+                                contentDescription = "Share file",
+                                onClick = {
+                                    val fenced = "```" + (languageForPath(path) ?: "") + "\n" + text + "\n```"
+                                    shareText(context, fenced, path)
+                                },
+                            )
+                        }
+                    },
+                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = OcTheme.colors.surface),
+                )
+            }
         },
         floatingActionButton = {
             if (previewFullscreen) {
@@ -264,149 +310,238 @@ fun FileViewerScreen(
             val content = ui.content
             val error = ui.error
             if (content == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    if (error != null) EmptyState(
-                        Icons.Filled.ErrorOutline, "Couldn't open this file", body = error,
-                        action = "Try again", onAction = vm::refresh, tint = OcTheme.colors.red,
-                    ) else if (ui.loading) androidx.compose.material3.CircularProgressIndicator(
-                        color = OcTheme.colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(28.dp),
-                    )
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (error != null) {
+                        EmptyState(
+                            Icons.Filled.ErrorOutline,
+                            "Couldn't open this file",
+                            body = error,
+                            action = "Try again",
+                            onAction = vm::refresh,
+                            tint = OcTheme.colors.red,
+                        )
+                    } else if (ui.loading) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            color = OcTheme.colors.accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
                 }
             }
             if (content != null) {
                 if (error != null) Banner(error, error = true, onDismiss = vm::refresh)
-                ui.savedAt?.let { dev.opencode.mobile.ui.common.SavedCopyNote(it, onRetry = vm::refresh) }
-                if (content.type == "binary") {
-                    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                ui.savedAt?.let { SavedCopyNote(it, onRetry = vm::refresh) }
+                val text = content.content
+                val binary = content.type == "binary"
+                if (binary && !isImage) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         EmptyState(
-                            Icons.Filled.InsertDriveFile, "No preview for this file",
+                            Icons.AutoMirrored.Filled.InsertDriveFile,
+                            "No preview for this file",
                             body = "It's a binary file (${content.mimeType ?: "unknown type"}).",
                             tint = OcTheme.colors.textSecondary,
                         )
                     }
                 } else {
-                    val code = content.content
-                    val lines = remember(code) { code.split('\n').map { it.replace("\t", "    ") } }
+                    val lines = remember(text) { text.split('\n').map { it.replace("\t", "    ") } }
                     val lineCount = lines.size
                     val language = languageForPath(path)
                     val light = OcTheme.colors.bg.luminance() > 0.5f
-                    Row(
-                        Modifier.fillMaxWidth().background(OcTheme.colors.surface).padding(horizontal = 16.dp, vertical = 6.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        StatusPill(language ?: "plain text", OcTheme.colors.link, dot = false)
-                        Spacer(Modifier.width(10.dp))
-                        Text(if (lineCount == 1) "1 line" else "$lineCount lines", color = OcTheme.colors.textSecondary, fontSize = 12.sp)
-                        Spacer(Modifier.weight(1f))
-                        if (isMarkdown || isHtml) {
-                            IconButton(onClick = {
-                                preview = !preview
-                                if (!preview) previewFullscreen = false
-                            }) {
-                                Icon(
-                                    if (preview) Icons.Outlined.Code else Icons.Outlined.Visibility,
-                                    contentDescription = if (preview) "Show source" else "Show preview",
-                                    tint = if (preview) OcTheme.colors.accent else OcTheme.colors.textSecondary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        if (preview && !embedded && (isMarkdown || isHtml)) {
-                            IconButton(onClick = { previewFullscreen = !previewFullscreen }) {
-                                Icon(
-                                    if (previewFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
-                                    contentDescription = if (previewFullscreen) "Exit fullscreen" else "Fullscreen preview",
-                                    tint = OcTheme.colors.textSecondary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        Text("Read only", color = OcTheme.colors.textSecondary, fontSize = 12.sp)
-                    }
-                    androidx.compose.material3.HorizontalDivider(color = OcTheme.colors.border)
-                    if (isHtml && preview) {
-                        HtmlPreview(
-                            html = code,
+                    ViewerStatusBar(
+                        language = language,
+                        lineCount = lineCount,
+                        fontSp = fontSp,
+                        previewKind = previewKind,
+                        preview = preview,
+                        fullscreen = previewFullscreen,
+                        showFullscreen = !embedded && previewKind != null,
+                        onChangeFont = ::changeFont,
+                        onTogglePreview = {
+                            preview = !preview
+                            if (!preview) previewFullscreen = false
+                        },
+                        onToggleFullscreen = { previewFullscreen = !previewFullscreen },
+                    )
+                    HorizontalDivider(color = OcTheme.colors.border)
+                    when {
+                        isHtml && preview -> HtmlPreview(
+                            html = text,
                             basePath = path,
                             server = server,
                             projectDir = { appVm.currentDirectory.value },
                             modifier = Modifier.fillMaxSize(),
                         )
-                    } else if (isMarkdown && preview) {
-                        MarkdownPreview(code)
-                    } else {
-                        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-                        LaunchedEffect(code, line, lineCount) {
-                            val target = (line ?: return@LaunchedEffect) - 1
-                            if (target in 0 until lineCount) listState.scrollToItem(target)
-                        }
-                        // One horizontal scroll for the whole code area: share a single ScrollState via a
-                        // fixed content width (per-line scroll states would fight each other).
-                        val gutter = 52.dp
-                        val density = androidx.compose.ui.platform.LocalDensity.current
-                        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-                        val monoStyle = androidx.compose.ui.text.TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
+                        isMarkdown && preview -> MarkdownPreview(text)
+                        isImage && preview -> ImagePreview(
+                            path = path,
+                            server = server,
+                            projectDir = { appVm.currentDirectory.value },
+                            modifier = Modifier.fillMaxSize(),
                         )
-                        val charWidthPx = remember(measurer) {
-                            measurer.measure(androidx.compose.ui.text.AnnotatedString("M"), monoStyle, softWrap = false)
-                                .size.width.toFloat()
+                        isImage -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            EmptyState(
+                                Icons.Outlined.Visibility,
+                                "Image preview hidden",
+                                body = "Toggle the eye to show it.",
+                                action = "Show image",
+                                onAction = { preview = true },
+                                tint = OcTheme.colors.textSecondary,
+                            )
                         }
-                        val maxChars = remember(lines) { lines.maxOfOrNull { it.length } ?: 1 }
-                        val contentWidth = with(density) { (charWidthPx * maxChars).toDp() } + gutter + 24.dp
-                        val hScroll = rememberScrollState()
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(OcTheme.colors.bg)
-                                .horizontalScroll(hScroll),
-                        ) {
-                            androidx.compose.foundation.lazy.LazyColumn(
-                                state = listState,
-                                modifier = Modifier.width(contentWidth).fillMaxHeight(),
-                            ) {
-                                items(
-                                    count = lineCount,
-                                    key = { it },
-                                ) { index ->
-                                    val isTarget = line != null && index == line - 1
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .background(
-                                                if (isTarget) OcTheme.colors.accent.copy(alpha = 0.16f)
-                                                else androidx.compose.ui.graphics.Color.Transparent,
-                                            )
-                                            .padding(vertical = 1.dp),
-                                    ) {
-                                        Text(
-                                            "${index + 1}",
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 12.sp,
-                                            lineHeight = 19.sp,
-                                            color = OcTheme.colors.textSecondary,
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                                            modifier = Modifier.width(gutter).padding(end = 10.dp),
-                                        )
-                                        val highlighted = remember(language, lines[index], light) {
-                                            CodeHighlighter.highlight(lines[index], language, light)
-                                        }
-                                        Text(
-                                            text = highlighted,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 13.sp,
-                                            lineHeight = 19.sp,
-                                            color = OcTheme.colors.textBody,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(end = 16.dp),
-                                        )
-                                    }
-                                }
-                            }
+                        text.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            EmptyState(
+                                Icons.AutoMirrored.Filled.InsertDriveFile,
+                                "This file is empty",
+                                body = path.substringAfterLast('/'),
+                                tint = OcTheme.colors.textSecondary,
+                            )
                         }
+                        else -> CodeBody(
+                            lines = lines,
+                            line = line,
+                            language = language,
+                            light = light,
+                            fontSp = fontSp,
+                        )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewerStatusBar(
+    language: String?,
+    lineCount: Int,
+    fontSp: Float,
+    previewKind: PreviewKind?,
+    preview: Boolean,
+    fullscreen: Boolean,
+    showFullscreen: Boolean,
+    onChangeFont: (Float) -> Unit,
+    onTogglePreview: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+) {
+    val c = OcTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(c.surface)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = OcSpace.sm, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        StatusPill(language ?: "plain text", c.link, dot = false)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            if (previewKind == PreviewKind.IMAGE && preview) "Image" else if (lineCount == 1) "1 line" else "$lineCount lines",
+            color = c.textSecondary,
+            fontSize = 11.sp,
+        )
+        Spacer(Modifier.width(OcSpace.sm))
+        OcIconButton(
+            Icons.Filled.Remove,
+            contentDescription = "Smaller text",
+            enabled = fontSp > FontScale.MIN,
+            onClick = { onChangeFont(-1f) },
+            tint = c.textSecondary,
+        )
+        Text("${fontSp.toInt()}", color = c.textSecondary, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.width(20.dp))
+        OcIconButton(
+            Icons.Filled.Add,
+            contentDescription = "Larger text",
+            enabled = fontSp < FontScale.MAX,
+            onClick = { onChangeFont(1f) },
+            tint = c.textSecondary,
+        )
+        if (previewKind != null) {
+            OcIconButton(
+                if (preview) Icons.Outlined.Code else Icons.Outlined.Visibility,
+                contentDescription = when {
+                    preview -> "Show source"
+                    previewKind == PreviewKind.IMAGE -> "Show image"
+                    previewKind == PreviewKind.HTML -> "Show HTML preview"
+                    else -> "Show Markdown preview"
+                },
+                onClick = onTogglePreview,
+                tint = if (preview) c.link else c.textSecondary,
+            )
+        }
+        if (showFullscreen && preview) {
+            OcIconButton(
+                if (fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                contentDescription = if (fullscreen) "Exit fullscreen" else "Fullscreen preview",
+                onClick = onToggleFullscreen,
+                tint = c.textSecondary,
+            )
+        }
+        Text("Read only", color = c.textSecondary, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
+    }
+}
+
+@Composable
+private fun CodeBody(
+    lines: List<String>,
+    line: Int?,
+    language: String?,
+    light: Boolean,
+    fontSp: Float,
+) {
+    val lineCount = lines.size
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(line, lineCount) {
+        val target = (line ?: return@LaunchedEffect) - 1
+        if (target in 0 until lineCount) listState.scrollToItem(target)
+    }
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val monoStyle = remember(fontSp) {
+        TextStyle(fontFamily = FontFamily.Monospace, fontSize = fontSp.sp, lineHeight = (fontSp * 1.45f).sp)
+    }
+    val charWidthPx = remember(measurer, monoStyle) {
+        measurer.measure(androidx.compose.ui.text.AnnotatedString("M"), monoStyle, softWrap = false).size.width.toFloat()
+    }
+    val maxChars = remember(lines) { lines.maxOfOrNull { it.length } ?: 1 }
+    val gutter = max(52f, fontSp * 4.2f).dp
+    val contentWidth = with(density) { (charWidthPx * maxChars).toDp() } + gutter + 24.dp
+    val hScroll = rememberScrollState()
+    Box(Modifier.fillMaxSize().background(OcTheme.colors.bg).horizontalScroll(hScroll)) {
+        androidx.compose.foundation.lazy.LazyColumn(
+            state = listState,
+            modifier = Modifier.width(contentWidth).fillMaxHeight(),
+        ) {
+            items(count = lineCount, key = { it }) { index ->
+                val isTarget = line != null && index == line - 1
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(if (isTarget) OcTheme.colors.accent.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
+                        .padding(vertical = 1.dp),
+                ) {
+                    Text(
+                        "${index + 1}",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = (fontSp * 0.92f).sp,
+                        lineHeight = (fontSp * 1.45f).sp,
+                        color = OcTheme.colors.textSecondary,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.width(gutter).padding(end = 10.dp),
+                    )
+                    val highlighted = remember(language, lines[index], light) {
+                        CodeHighlighter.highlight(lines[index], language, light)
+                    }
+                    Text(
+                        text = highlighted,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = fontSp.sp,
+                        lineHeight = (fontSp * 1.45f).sp,
+                        color = OcTheme.colors.textBody,
+                        softWrap = false,
+                        modifier = Modifier.padding(end = 16.dp),
+                    )
                 }
             }
         }

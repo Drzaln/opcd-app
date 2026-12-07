@@ -36,6 +36,18 @@ class HtmlPreviewAssetsTest {
     }
 
     @Test
+    fun absoluteViewerPathsResolveAgainstTheProjectRoot() {
+        assertEquals("docs/site.css", previewAssetPath("/docs/site.css", "/Users/me/proj"))
+        assertEquals("img/logo.png", previewAssetPath("/img/logo.png", "/Users/me/proj"))
+        assertEquals(
+            "/Users/me/proj/docs/site.css",
+            previewAssetPath("/Users/me/proj/docs/site.css", "/Users/me/proj"),
+        )
+        assertNull(previewAssetPath("/Users/me/proj/../secret.txt", "/Users/me/proj"))
+        assertNull(previewAssetPath("/", "/Users/me/proj"))
+    }
+
+    @Test
     fun onlyTextAssetsGetAnEncoding() {
         assertEquals("UTF-8", previewEncoding("index.html"))
         assertEquals("UTF-8", previewEncoding("app.js"))

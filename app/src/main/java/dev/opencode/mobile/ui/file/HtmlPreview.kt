@@ -22,8 +22,8 @@ import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayInputStream
 
 private const val PREVIEW_HOST = "preview.local"
-private const val MAX_ASSET_BYTES = 8L * 1024 * 1024
-private const val ASSET_TIMEOUT_MS = 10_000L
+private const val MAX_ASSET_BYTES = PreviewPolicy.MAX_ASSET_BYTES
+private const val ASSET_TIMEOUT_MS = PreviewPolicy.ASSET_TIMEOUT_MS
 
 /**
  * Read-only HTML preview in a sandboxed WebView.
@@ -102,6 +102,17 @@ internal fun relativePreviewPath(urlPath: String): String? {
     return segments.joinToString("/")
 }
 
+/**
+ * Resolves a fake-host URL path against the project. The preview base URL mirrors the HTML file's
+ * folder; when the viewer was opened with an absolute path (V2 listings), the URL carries the
+ * absolute prefix too, so hand [FileWriter] an absolute path it can accept.
+ */
+internal fun previewAssetPath(urlPath: String, projectRoot: String?): String? {
+    val relative = relativePreviewPath(urlPath) ?: return null
+    val root = projectRoot?.trimEnd('/')?.trimStart('/')?.takeIf { it.isNotBlank() } ?: return relative
+    return if (relative == root || relative.startsWith("$root/")) "/$relative" else relative
+}
+
 internal fun previewMimeType(path: String): String = when (path.substringAfterLast('.', "").lowercase()) {
     "html", "htm" -> "text/html"
     "css" -> "text/css"
@@ -149,7 +160,7 @@ private class PreviewClient(
         }
         if (url.scheme != "https") return null
         if (request.method != "GET") return blocked()
-        val path = relativePreviewPath(url.path ?: "") ?: return blocked()
+        val path = previewAssetPath(url.path ?: "", projectDir()) ?: return blocked()
         if (path == "favicon.ico") return empty(204, "No Content")
         val result = runCatching {
             runBlocking {
