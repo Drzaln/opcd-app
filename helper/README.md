@@ -90,7 +90,11 @@ emulator are found in `~/Library/Android/sdk` either way. Pairing dialogs still 
 
 - Every WebSocket needs `Authorization: Bearer <token>`. Tokens are 32 random bytes, issued only after
   you press Allow on the Mac, and stored hashed (SHA-256) in
-  `~/.config/opencode-mobile-helper/devices.json` (mode 600).
+  `~/.config/opencode-mobile-helper/devices.json` (mode 600). Neither the token nor the pairing code
+  is written to the helper's log; the code only appears in the Mac dialog (or the terminal prompt).
+- **Unpair** in the app sends `pair.revoke` over the authenticated socket, so the Mac's device list
+  drops the phone as well. Revoking from the Mac (`revoke <id|name>`) makes the app's next connection
+  401 and it asks to pair again.
 - Only one pairing request can wait at a time, so nobody on the network can stack up dialogs.
 - A paired phone can start a language server, run Prettier/ESLint, and start Metro (the project's own
   `expo` / `react-native` CLI from `node_modules/.bin`, else `npx --no-install`) in folders it names
@@ -112,6 +116,7 @@ WS   /helper/ws   Authorization: Bearer <token>
 lsp.start {root} → {session}         spawns typescript-language-server --stdio in root
 lsp.send  {session, message}         raw JSON-RPC to the server
 lsp.stop  {session}
+pair.revoke → {removed}              the calling phone unpairs itself (its token is deleted here)
 format    {root, path, text} → {text, changed, steps[], warnings[]}
 search.content {root, query, glob?, caseSensitive?, maxResults?, token} → {engine, matches:[{file,line,column?,text}], truncated, files}
 search.cancel  {token}             kills the in-flight rg/git-grep/grep child
@@ -216,7 +221,8 @@ The project's own TypeScript is used when it has one; otherwise the bundled Type
 ## Tests
 
 ```bash
-npm test   # pairing, auth refusal, LSP completions/diagnostics/definition through the relay, format,
+npm test   # pairing (+ unpair/revoke and re-pair), auth refusal, LSP completions/diagnostics/definition
+           # and a second relay session, format, content search (rg/git grep/grep, caps, cancellation),
            # Metro detect/start/logs/reload/stop against a stand-in `react-native start`,
            # adb devices/connect/pair, QR pairing, build & run and logcat against a fake adb + gradlew,
            # emulators (fake emulator + avdslim), iOS simulators (fake xcrun + simslim + idb_companion),

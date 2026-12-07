@@ -10,7 +10,8 @@ export type Approval = "allow" | "deny" | "timeout"
  * OC_HELPER_AUTO_APPROVE=1 is honoured only for loopback-only test runs (see server.ts).
  */
 export function confirmPairing(device: string, code: string, autoApprove: boolean): Promise<Approval> {
-  console.log(`\n  Pairing request from "${device}" — code ${code}\n`)
+  // No code in the log: it is only shown on the phone and in the dialog (or the terminal prompt).
+  console.log(`\n  Pairing request from "${device}"\n`)
   if (autoApprove) return Promise.resolve("allow")
   return new Promise((resolve) => {
     const text = `Allow "${device.replace(/["\\]/g, "")}" to use this Mac's OpenCode helper?\n\nCode on the phone: ${code}`

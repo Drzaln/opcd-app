@@ -1,10 +1,10 @@
-// Project content search: ripgrep/git grep/grep fallbacks, caps, case/glob options.
+// Project content search: ripgrep/git grep/grep fallbacks, caps, case/glob options, cancellation.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { contentSearch } from "../dist/test/search.js"
+import { cancelSearch, contentSearch } from "../dist/test/search.js"
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "oc-search-"))
@@ -57,5 +57,39 @@ test("rejects empty and oversized queries", async () => {
     await assert.rejects(() => contentSearch(root, "x".repeat(501)))
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("cancel kills the in-flight search child and reports truncation", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "oc-search-bin-"))
+  const marker = join(bin, "killed")
+  const fakeRg = join(bin, "rg")
+  writeFileSync(fakeRg, `#!/usr/bin/env node
+const { writeFileSync } = require("node:fs")
+process.once("SIGTERM", () => {
+  writeFileSync(${JSON.stringify(marker)}, "")
+  process.removeAllListeners("SIGTERM")
+  process.kill(process.pid, "SIGTERM")
+})
+setTimeout(() => {}, 10000)
+`)
+  chmodSync(fakeRg, 0o755)
+  const oldPath = process.env.PATH
+  process.env.PATH = `${bin}:${oldPath}`
+  const root = fixture()
+  try {
+    const pendingSearch = contentSearch(root, "needle", { token: "cancel-test" })
+    await new Promise((resolve) => setTimeout(resolve, 300)) // let the fake rg install its TERM trap
+    cancelSearch("cancel-test")
+    const result = await pendingSearch
+    assert.equal(result.engine, "rg")
+    assert.equal(result.matches.length, 0)
+    assert.equal(result.truncated, true)
+    for (let i = 0; i < 20 && !existsSync(marker); i++) await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.ok(existsSync(marker), "the rg process was terminated")
+  } finally {
+    process.env.PATH = oldPath
+    rmSync(root, { recursive: true, force: true })
+    rmSync(bin, { recursive: true, force: true })
   }
 })

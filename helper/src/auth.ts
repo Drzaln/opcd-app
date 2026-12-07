@@ -65,6 +65,15 @@ export function revoke(idOrName: string, file = devicesFile): number {
   return devices.length - kept.length
 }
 
+/** A paired phone unpairing itself from the app (`pair.revoke` over its authenticated socket). */
+export function revokeDevice(id: string, file = devicesFile): boolean {
+  const devices = loadDevices(file)
+  const kept = devices.filter((d) => d.id !== id)
+  if (kept.length === devices.length) return false
+  saveDevices(kept, file)
+  return true
+}
+
 /** A 4-digit code shown on the phone and in the Mac's confirmation dialog. */
 export function pairingCode(): string {
   return String(randomInt(0, 10000)).padStart(4, "0")
