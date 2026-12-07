@@ -408,7 +408,7 @@ fun ProjectFileTree(
                                         Text(
                                             node.name,
                                             color = OcTheme.colors.textPrimary,
-                                            fontSize = 12.sp,
+                                            fontSize = 14.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -651,7 +651,7 @@ private fun TreeRow(
             Spacer(Modifier.width(OcSpace.sm))
             Text(
                 node.name,
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 fontWeight = if (isDir) FontWeight.Medium else FontWeight.Normal,
                 color = if (node.ignored) c.textSecondary else if (selected) c.textPrimary else c.textBody,
                 maxLines = 1,
