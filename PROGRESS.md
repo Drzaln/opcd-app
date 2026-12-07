@@ -1,4 +1,4 @@
-<!-- ship: v0.1.67 (versionCode 68) -->
+<!-- ship: v0.1.68 (versionCode 69) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -820,6 +820,8 @@ green.
   header icons use `textSecondary` instead of black; Code tree text matches the Files browser
   (14 sp); spacing normalized to 2/4/6/8/12/16/24 (symmetric session-card and composer padding,
   blue send); real-phone helper QA (pairing, LSP, adb/logcat, Metro state, terminal, save).
+- **v0.1.68:** the tablet explorer pane no longer applies a second status-bar inset under the
+  already-inset Code header (the phone still applies its own).
 
 ### Code editor redesign (`opencode-android-app-5pm.3.1`)
 
