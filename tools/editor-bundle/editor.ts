@@ -30,7 +30,7 @@ import { kotlin } from "@codemirror/legacy-modes/mode/clike"
 import { tags as t } from "@lezer/highlight"
 import {
   LSPClient, LSPPlugin, Workspace, languageServerExtensions, jumpToDefinition,
-  findReferences, formatDocument, type WorkspaceFile,
+  findReferences, formatDocument, showSignatureHelp, type WorkspaceFile,
 } from "@codemirror/lsp-client"
 import { lintGutter, openLintPanel } from "@codemirror/lint"
 
@@ -195,10 +195,49 @@ function detectIndent(text: string): string {
 
 // ---- language server (TypeScript via the optional Mac helper) ----
 
+const LANGUAGE_LABEL: Record<string, string> = {
+  typescript: "TypeScript", tsx: "TSX", javascript: "JavaScript", jsx: "JSX", json: "JSON",
+  kotlin: "Kotlin", markdown: "Markdown", css: "CSS", yaml: "YAML", xml: "XML",
+  dotenv: "Dotenv", plain: "Plain text",
+}
+
+function languageLabel(lang: string | undefined): string {
+  return LANGUAGE_LABEL[lang ?? "plain"] ?? "This language"
+}
+
+/** toggleComment silently does nothing for JSON/plain; tell the user why (key row and Mod-/). */
+function toggleCommentWithFeedback(v: EditorView): boolean {
+  const tokens = v.state.languageDataAt<unknown>("commentTokens", v.state.selection.main.head, 1)
+  if (tokens.length === 0) {
+    const lang = current ? tabs.get(current)?.lang : undefined
+    bridge.onInfo(`${languageLabel(lang)} files don't support comments`)
+    return true
+  }
+  return toggleComment(v)
+}
+
+/** Wrap an LSP-only command so an absent helper gets an explanation instead of a dead menu item. */
+function requireLsp(what: string, run: (v: EditorView) => boolean) {
+  return (v: EditorView) => {
+    if (!LSPPlugin.get(v)) {
+      bridge.onInfo(`${what} needs the Mac helper (Settings → Mac helper)`)
+      return true
+    }
+    return run(v)
+  }
+}
+
 /** Rename asks Kotlin for the new name (a native dialog); __ocRenameTo then applies it everywhere. */
 function requestRename(v: EditorView): boolean {
+  if (!LSPPlugin.get(v)) {
+    bridge.onInfo("Rename needs the Mac helper (Settings → Mac helper)")
+    return true
+  }
   const word = v.state.wordAt(v.state.selection.main.head)
-  if (!word || !LSPPlugin.get(v)) return false
+  if (!word) {
+    bridge.onInfo("Put the cursor on a symbol to rename")
+    return true
+  }
   bridge.onRenameRequest(v.state.sliceDoc(word.from, word.to))
   return true
 }
@@ -314,6 +353,7 @@ function extensions(lang: string, text: string, path = ""): Extension[] {
       { key: "Mod-p", preventDefault: true, run: () => { bridge.onCommand("palette"); return true } },
       { key: "Mod-g", preventDefault: true, run: gotoLine },
       { key: "Mod-w", preventDefault: true, run: () => { bridge.onCommand("closeTab"); return true } },
+      { key: "Mod-/", preventDefault: true, run: toggleCommentWithFeedback },
       // IDE layout toggles (tablet Code tab): file tree, bottom panel, terminal panel, device column.
       { key: "Mod-b", preventDefault: true, run: () => { if (!paneShortcuts) return false; bridge.onCommand("toggleTree"); return true } },
       { key: "Mod-j", preventDefault: true, run: () => { if (!paneShortcuts) return false; bridge.onCommand("togglePanel"); return true } },
@@ -494,20 +534,27 @@ const api: Record<string, (...args: any[]) => unknown> = {
   },
   __ocCommand(name: string) {
     const commands: Record<string, (v: EditorView) => boolean> = {
-      undo, redo, indentMore, indentLess, toggleComment, insertTab, selectAll,
+      undo, redo, indentMore, indentLess, insertTab, selectAll,
+      toggleComment: toggleCommentWithFeedback,
       left: cursorCharLeft, right: cursorCharRight,
       addCursorAbove, addCursorBelow, simplifySelection, selectNextOccurrence,
       copyLineDown, moveLineUp, moveLineDown,
       find: openSearchPanel, goToLine: gotoLine,
-      definition: jumpToDefinition, references: findReferences,
+      definition: requireLsp("Go to definition", jumpToDefinition),
+      references: requireLsp("Find references", findReferences),
       rename: requestRename,
-      format: formatDocument, problems: openLintPanel,
+      format: requireLsp("Format document", formatDocument),
+      problems: requireLsp("Problems", openLintPanel),
+      signature: requireLsp("Signature help", showSignatureHelp),
       // Selection → prefilled chat prompt (Kotlin builds the header/fence and opens the chat).
       askAgent: (v) => {
         const sel = v.state.selection.main
         if (sel.empty || !current) { bridge.onInfo("Select some code first"); return false }
         const doc = v.state.doc
-        bridge.onAskAgent(current, doc.lineAt(sel.from).number, doc.lineAt(sel.to).number, v.state.sliceDoc(sel.from, sel.to))
+        const startLine = doc.lineAt(sel.from).number
+        // A selection that ends at column 0 stops on the previous line, not the next one.
+        const endLine = doc.lineAt(Math.max(sel.from, sel.to - 1)).number
+        bridge.onAskAgent(current, startLine, endLine, v.state.sliceDoc(sel.from, sel.to))
         return true
       },
     }

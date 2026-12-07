@@ -320,7 +320,8 @@ Single `:app` module. No DI framework.
   `NavHost` for tab destinations and provides `LocalNavRail = true`, which makes `AppBottomBar` render
   nothing (labels on the rail when the screen is ≥ 480 dp tall). Sessions │ chat and Files │ preview
   use `WideTwoPane`; Code uses the IDE layout (`CodeScreen.WideCode`: tree │ editor + bottom panel,
-  plus a device-screen column at ≥ 1000 dp; the bottom panel starts open only with ≥ 720 dp of height).
+  plus a device-screen column at ≥ 1000 dp; the bottom panel starts closed with only its tab strip
+  visible, and opens at the last-used panel).
 - **Resizable panes:** every wide split goes through `ui/common/SplitPane.kt` — `rememberPaneState(key,
   default, min, max)` (size + visible, saved in the `pane_layout` SharedPreferences per key and
   orientation) and `HorizontalSplit` (drag divider, double-tap reset, drag closed to hide, edge to
