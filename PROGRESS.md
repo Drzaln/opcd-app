@@ -764,6 +764,32 @@ Foundation of the prototype redesign (`docs/ui-ux-prototype.html`); Wave 1 featu
 - **Found while verifying:** at fontScale 1.5 the Sessions FAB overlaps its empty-state button
   (sessions workstream `.1.3`). Shell checked at 411 dp phone and 960/1280 dp tablet, light/dark.
 
+### Code editor redesign (`opencode-android-app-5pm.3.1`)
+
+- **Phone editor** (pushed route) has at most four chrome rows around the document: project top bar
+  (back, project + server/live, search, save, preview, actions), tabs, branch · language · Ln/Col ·
+  Saved, and the key row. The old duplicated path bar is gone. Tabs show an orange dot while dirty
+  and a green check when saved; the overflow is a bottom sheet. The key row stays visible while a
+  file is open (hidden for the Markdown overlay and the read-only fallback).
+- **Wide Code** is header + one tab/status strip: project button (opens a project sheet with server
+  default + known worktrees, guarded against unsaved tabs), server/live at ≥ 1000 dp, branch chip
+  (opens Git), Go-to-file pill (≥ 1000 dp, else a search icon), save, preview, tree/panel/device
+  toggles and the actions dropdown. The bottom panel starts closed; its strip keeps 48 dp targets and
+  a Ctrl+backtick hint. Pane sizes/hide state still come from `SplitPane`.
+- **Markdown preview:** the editor surface is Compose `movableContentOf`, so opening the preview
+  (split ≥ 720 dp of editor pane, overlay on phones) moves the same WebView instead of rebuilding it;
+  undo history, IME state and per-tab CodeMirror state survive.
+- **LSP states:** a `Banner` explains helper-required (`Retry` re-runs `helper.refresh` + a fresh
+  relay), initializing and failed sessions; TS/JS tabs show a green/amber/red LSP dot. The actions
+  menu exposes go-to-definition, references, project-wide rename, signature help, format and
+  problems. No helper → no crash; LSP actions report why in a notice.
+- **Comments:** `EditorLanguage.comment` mirrors CodeMirror's tokens (TS/JS/Kotlin `//` + block,
+  YAML/.env `#`, CSS block, XML/Markdown `<!-- -->`); JSON/plain get a notice instead of a silent
+  no-op (from the key row and from `Mod-/` in `editor.ts`). `Ask agent` clamps a selection that ends
+  at column 0 to the previous line.
+- **Tests:** `EditorLanguageTest` (detection + comment tokens), `EditorStatusTest` (status text,
+  branch label), `EditorSaveTest` (SHA-256 vectors, conflict diff with a deleted Mac copy).
+
 ### Latency and data (`opencode-android-app-859`)
 
 Measured first: on opencode 2.x the chat re-fetched the newest 50 messages after every pause in a
@@ -976,7 +1002,8 @@ Changes sheet with diffs, Commit (see "Code editor (Phase 1)").
 - **Editor:** never remove a bottom-panel composable just because the IME is up — typing in the
   terminal or the Commit dialog also raises it, and dropping the panel killed the dialog mid-typing.
   The panel/nav only collapse while CodeMirror itself has focus (`onFocus` bridge) on short screens;
-  the key row likewise shows only while the editor is focused.
+  on wide layouts the key row likewise shows only while the editor is focused, while the phone editor
+  keeps it visible (see "Code editor redesign" below).
 - **Editor:** `configChanges` now includes `smallestScreenSize|keyboard` — a fold/unfold or attaching a
   hardware keyboard otherwise recreated the Activity (nav reset to Sessions, WebView rebuilt).
 - **Editor:** the `EditorViewModel` is scoped to the Activity (`rememberEditorViewModel`) and keyed by

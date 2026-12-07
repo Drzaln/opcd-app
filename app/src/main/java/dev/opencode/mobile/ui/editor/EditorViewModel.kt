@@ -26,19 +26,45 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.put
 
-enum class EditorLanguage(val id: String, val label: String) {
-    TYPESCRIPT("typescript", "TypeScript"),
-    TSX("tsx", "TSX"),
-    JAVASCRIPT("javascript", "JavaScript"),
-    JSX("jsx", "JSX"),
-    JSON("json", "JSON"),
-    KOTLIN("kotlin", "Kotlin"),
-    MARKDOWN("markdown", "Markdown"),
-    CSS("css", "CSS"),
-    YAML("yaml", "YAML"),
-    XML("xml", "XML"),
-    DOTENV("dotenv", "Dotenv"),
-    PLAIN("plain", "Plain text");
+/**
+ * How a language marks comments. The editor's toggle drives CodeMirror's own language data; this
+ * mirror is used for the UI (disabled actions + feedback) and is unit-tested against the same rules.
+ */
+enum class CommentSyntax(val line: String? = null, val blockOpen: String? = null, val blockClose: String? = null) {
+    SLASH(line = "//", blockOpen = "/*", blockClose = "*/"),
+    HASH(line = "#"),
+    BLOCK(blockOpen = "/*", blockClose = "*/"),
+    HTML(blockOpen = "<!--", blockClose = "-->"),
+    NONE;
+
+    val supported: Boolean get() = line != null || blockOpen != null
+    val label: String
+        get() = when (this) {
+            SLASH -> "//"
+            HASH -> "#"
+            BLOCK -> "/* */"
+            HTML -> "<!-- -->"
+            NONE -> ""
+        }
+}
+
+enum class EditorLanguage(
+    val id: String,
+    val label: String,
+    val comment: CommentSyntax,
+) {
+    TYPESCRIPT("typescript", "TypeScript", CommentSyntax.SLASH),
+    TSX("tsx", "TSX", CommentSyntax.SLASH),
+    JAVASCRIPT("javascript", "JavaScript", CommentSyntax.SLASH),
+    JSX("jsx", "JSX", CommentSyntax.SLASH),
+    JSON("json", "JSON", CommentSyntax.NONE),
+    KOTLIN("kotlin", "Kotlin", CommentSyntax.SLASH),
+    MARKDOWN("markdown", "Markdown", CommentSyntax.HTML),
+    CSS("css", "CSS", CommentSyntax.BLOCK),
+    YAML("yaml", "YAML", CommentSyntax.HASH),
+    XML("xml", "XML", CommentSyntax.HTML),
+    DOTENV("dotenv", "Dotenv", CommentSyntax.HASH),
+    PLAIN("plain", "Plain text", CommentSyntax.NONE);
 
     companion object {
         fun forPath(path: String): EditorLanguage {
@@ -282,6 +308,12 @@ class EditorViewModel(
         }
         send(EditorCommand.LspStop)
         _ui.update { it.copy(lsp = LspStatus.OFF, lspMessage = null) }
+    }
+
+    /** "Retry" from the helper-required/failed banner: start a fresh helper relay + language client. */
+    fun retryLsp() {
+        stopLsp(notifyHelper = true)
+        maybeStartLsp()
     }
 
     /** The page went away (screen left composition): its language client is gone too. */
@@ -623,6 +655,16 @@ class EditorViewModel(
     fun insert(text: String) = send(EditorCommand.Insert(text))
 
     fun command(name: String) = send(EditorCommand.Run(name))
+
+    /** Language-aware comment toggle; JSON/plain get a notice instead of a silent no-op. */
+    fun toggleComment() {
+        val tab = _ui.value.activeTab ?: return
+        if (!tab.language.comment.supported) {
+            _ui.update { it.copy(notice = "${tab.language.label} files don't support comments") }
+            return
+        }
+        command("toggleComment")
+    }
 
     fun toggleWrap() {
         val on = !_ui.value.softWrap
