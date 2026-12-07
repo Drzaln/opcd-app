@@ -1,4 +1,4 @@
-<!-- ship: v0.1.66 (versionCode 67) -->
+<!-- ship: v0.1.67 (versionCode 68) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -813,6 +813,13 @@ green.
   ask); notifications/FGS/update install, real helper pairing/LSP/Metro/adb/iOS, 1.x live server,
   file upload/download and destructive Git discard flows remain device checks for the next pass.
   Stale chat error banners stay until Retry/dismiss after an offline reconnect (minor).
+- **Post-integration fixes (v0.1.67):** removed the duplicate `Working` pill (totals strip +
+  status slot); tablet user bubbles now right-align inside the 720 dp measure (the inner column
+  shrank to the bubble width and was centered) with `ChatLayoutUiTest`; status refreshes clear a
+  stale optimistic queue so `Cancel queued` disappears after an idle turn (unit test); helper
+  header icons use `textSecondary` instead of black; Code tree text matches the Files browser
+  (14 sp); spacing normalized to 2/4/6/8/12/16/24 (symmetric session-card and composer padding,
+  blue send); real-phone helper QA (pairing, LSP, adb/logcat, Metro state, terminal, save).
 
 ### Code editor redesign (`opencode-android-app-5pm.3.1`)
 
