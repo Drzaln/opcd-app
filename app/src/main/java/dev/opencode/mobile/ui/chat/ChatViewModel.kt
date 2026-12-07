@@ -94,6 +94,10 @@ class ChatViewModel(
         val hasMore: Boolean = false,
         val error: String? = null,
         val sending: Boolean = false,
+        /** When the conversation on screen came from the on-device cache instead of the server. */
+        val savedCopyAt: Long? = null,
+        /** Moves whenever a refresh settles, so pull-to-refresh can dismiss its spinner. */
+        val refreshAt: Long = 0L,
     ) {
         val busy: Boolean get() = status?.type == "busy" || status?.type == "retry"
     }
@@ -140,7 +144,13 @@ class ChatViewModel(
             val cached = app.cacheStore.get(messagesKey) ?: return@launch
             val messages = runCatching { json.decodeFromString<List<MessageData>>(cached) }.getOrNull() ?: return@launch
             if (messages.isNotEmpty()) {
-                _ui.update { it.copy(messages = messages.sortedBy { m -> m.info.time?.created ?: 0L }, loading = false) }
+                _ui.update {
+                    it.copy(
+                        messages = messages.sortedBy { m -> m.info.time?.created ?: 0L },
+                        loading = false,
+                        savedCopyAt = System.currentTimeMillis(),
+                    )
+                }
             }
         }
         // The title etc. come from the saved session list, until the server answers.
@@ -296,9 +306,8 @@ class ChatViewModel(
                 }
                 nextCursor = response.headers()["X-Next-Cursor"]
                 _ui.update { state ->
-                    val existingIds = state.messages.mapTo(HashSet()) { it.info.id }
                     state.copy(
-                        messages = older.filterNot { it.info.id in existingIds } + state.messages,
+                        messages = mergeOlderMessages(state.messages, older),
                         loadingOlder = false,
                         hasMore = nextCursor != null,
                     )
@@ -310,25 +319,22 @@ class ChatViewModel(
     }
 
     fun send() {
-        val text = _input.value.trim()
         val pending = _attachments.value
-        if (text.isEmpty() && pending.isEmpty()) return
+        val plan = planSend(_input.value, pending.size, _ui.value.commands)
+        if (plan is ComposerSend.Empty) return
         val wasBusy = _ui.value.busy
-        val match = Regex("^/([A-Za-z0-9_-]+)\\s*(.*)$", RegexOption.DOT_MATCHES_ALL).find(text)
-        val commandName = match?.groupValues?.get(1)
-        val commandArgs = match?.groupValues?.get(2)?.trim().orEmpty()
-        val isCommand = pending.isEmpty() && commandName != null && _ui.value.commands.any { it.name == commandName }
+        val text = (plan as? ComposerSend.Prompt)?.text.orEmpty()
         // Plain text prompts can wait in the outbox; commands and attachments need the server now.
-        val queueable = !isCommand && pending.isEmpty() && text.isNotEmpty()
+        val queueable = plan is ComposerSend.Prompt && plan.canQueueOffline
         if (queueable && isOffline()) {
             enqueue(text)
             return
         }
         viewModelScope.launch {
-            _ui.update { it.copy(sending = true, queued = if (wasBusy) it.queued + 1 else it.queued) }
+            _ui.update { it.copy(sending = true, queued = queuedAfterSend(wasBusy, it.queued)) }
             var ok = true
             try {
-                if (isCommand && commandName != null) {
+                if (plan is ComposerSend.Command) {
                     api.command(
                         sessionId,
                         CommandBody(
@@ -336,8 +342,8 @@ class ChatViewModel(
                             model = _ui.value.selectedModel?.modelId,
                             providerID = _ui.value.selectedModel?.providerId,
                             variant = _ui.value.selectedVariant,
-                            command = commandName,
-                            arguments = commandArgs,
+                            command = plan.name,
+                            arguments = plan.arguments,
                         ),
                         projectDir(),
                     )
@@ -368,7 +374,7 @@ class ChatViewModel(
             } catch (e: Exception) {
                 if (queueable && e.isUnreachable()) {
                     enqueue(text)
-                    _ui.update { it.copy(sending = false, queued = if (wasBusy) (it.queued - 1).coerceAtLeast(0) else it.queued) }
+                    _ui.update { it.copy(sending = false, queued = queuedAfterFailedSend(wasBusy, it.queued)) }
                     return@launch
                 }
                 ok = false
@@ -507,7 +513,7 @@ class ChatViewModel(
         return isOwnSession(id)
     }
 
-    private fun isOwnSession(id: String?): Boolean = id.isNullOrEmpty() || id == sessionId
+    private fun isOwnSession(id: String?): Boolean = belongsToSession(id, sessionId)
 
     private fun applyPartUpdated(event: OcEvent) {
         val properties = event.data as? JsonObject ?: return
@@ -640,7 +646,7 @@ class ChatViewModel(
                 val existing = _ui.value.messages
                 val tail = !full && loadedFull && existing.isNotEmpty()
                 val live = existing.count { m -> m.parts.any { ":live:" in it.id } }
-                val limit = if (tail) (live + 4).coerceIn(TAIL_SIZE, PAGE_SIZE) else PAGE_SIZE
+                val limit = refreshLimit(tail, live, PAGE_SIZE, TAIL_SIZE)
                 val dir = projectDir()
                 coroutineScope {
                     val statusD = async { runCatching { api.sessionStatus(dir)[sessionId] }.getOrNull() }
@@ -652,7 +658,13 @@ class ChatViewModel(
                         runCatching { json.decodeFromJsonElement<MessageData>(element) }.getOrNull()
                     }
                     // A full tail with nothing we already have means a gap: fetch a whole page instead.
-                    val gap = tail && messages.size >= limit && existing.none { it.info.id == messages.first().info.id }
+                    val gap = tailHasGap(
+                        tail = tail,
+                        pageCount = messages.size,
+                        limit = limit,
+                        pageFirstId = messages.firstOrNull()?.info?.id,
+                        existingIds = existing.mapTo(HashSet()) { it.info.id },
+                    )
                     if (gap) {
                         statusD.cancel(); sessionD.cancel(); todosD.cancel()
                         refreshAll(full = true)
@@ -665,7 +677,7 @@ class ChatViewModel(
                     val status = statusD.await()
                     val session = sessionD.await()
                     val todos = todosD.await()
-                    val merged = mergePage(_ui.value.messages, messages)
+                    val merged = mergeNewestMessages(_ui.value.messages, messages)
                     runCatching { app.cacheStore.put(messagesKey, json.encodeToString(merged.takeLast(PAGE_SIZE))) }
                     // Preserve existing error so the banner stays visible until dismissed or a send succeeds.
                     _ui.value = _ui.value.copy(
@@ -675,6 +687,8 @@ class ChatViewModel(
                         todos = todos ?: _ui.value.todos,
                         hasMore = nextCursor != null,
                         loading = false,
+                        savedCopyAt = null,
+                        refreshAt = System.currentTimeMillis(),
                     )
                     updateWidget(session, status, merged)
                 }
@@ -682,8 +696,9 @@ class ChatViewModel(
                 throw e
             } catch (e: Exception) {
                 // Unreachable: keep the saved copy on screen; the offline banner says why.
-                _ui.value = if (e.isUnreachable()) _ui.value.copy(loading = false)
-                else _ui.value.copy(loading = false, error = "Load messages: ${e.message ?: "unknown error"}")
+                val now = System.currentTimeMillis()
+                _ui.value = if (e.isUnreachable()) _ui.value.copy(loading = false, refreshAt = now)
+                else _ui.value.copy(loading = false, refreshAt = now, error = "Load messages: ${e.message ?: "unknown error"}")
             }
         }
     }
@@ -729,17 +744,6 @@ class ChatViewModel(
             )
         } catch (_: Throwable) {
         }
-    }
-
-    // The latest page is fetched on every refresh; anything already loaded above it is older and kept.
-    private fun mergePage(existing: List<MessageData>, page: List<MessageData>): List<MessageData> {
-        if (existing.isEmpty() || page.isEmpty()) {
-            return (page.ifEmpty { existing }).sortedBy { it.info.time?.created ?: 0L }
-        }
-        val pageIds = page.mapTo(HashSet()) { it.info.id }
-        val pageFirstTime = page.first().info.time?.created ?: Long.MIN_VALUE
-        val older = existing.filter { it.info.id !in pageIds && (it.info.time?.created ?: Long.MIN_VALUE) < pageFirstTime }
-        return (older + page).sortedBy { it.info.time?.created ?: 0L }
     }
 
     companion object {
