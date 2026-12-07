@@ -128,6 +128,12 @@ class OpenCodeRepository {
     )
 
     private fun rawEvents(server: ServerConfig, projectDir: String?): Flow<OcEvent> = callbackFlow {
+        // A saved address we can't parse would otherwise make the SSE client retry a loopback
+        // fallback forever. End the stream quietly; the connection chip/diagnosis explains the address.
+        if (ServerAddress.normalized(server.baseUrl) == null) {
+            close()
+            return@callbackFlow
+        }
         // Dedicated client so cancelling the stream cannot break the shared API client.
         val client = newHttpClient(server)
         val protocol = apiFor(server).protocol()
@@ -248,7 +254,12 @@ class OpenCodeRepository {
         }
     }
 
-    private fun baseUrl(server: ServerConfig): String = server.baseUrl.trimEnd('/') + "/"
+    /**
+     * The one place a saved address becomes a Retrofit base URL. An unreadable saved value (for
+     * example a scheme-less row from an old build) uses a harmless loopback fallback instead of
+     * letting `Retrofit.baseUrl` throw and take the whole screen down.
+     */
+    private fun baseUrl(server: ServerConfig): String = ServerAddress.requestBase(server.baseUrl)
 
     private fun newHttpClient(server: ServerConfig): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)

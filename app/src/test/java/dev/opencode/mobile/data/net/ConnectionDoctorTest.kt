@@ -24,6 +24,7 @@ class ConnectionDoctorTest {
     @Test
     fun spotsALoginRefusal() {
         assertEquals(DiagnosisKind.WRONG_PASSWORD, ConnectionDoctor.classifyHttpError("HTTP 401 Unauthorized"))
+        assertEquals(DiagnosisKind.WRONG_PASSWORD, ConnectionDoctor.classifyHttpError("HTTP 403 Forbidden"))
         assertNull(ConnectionDoctor.classifyHttpError("Failed to connect to /100.101.102.103:4096"))
         assertNull(ConnectionDoctor.classifyHttpError("HTTP 4010"))
         assertNull(ConnectionDoctor.classifyHttpError(null))

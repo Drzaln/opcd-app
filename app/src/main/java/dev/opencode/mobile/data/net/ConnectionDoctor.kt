@@ -5,15 +5,15 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.NoRouteToHostException
 import java.net.Socket
 import java.net.SocketTimeoutException
-import java.net.URI
 import java.net.UnknownHostException
 
-enum class DiagnosisKind { PHONE_OFFLINE, TAILSCALE_OFF, MAC_UNREACHABLE, OPENCODE_STOPPED, WRONG_PASSWORD, NAME_NOT_FOUND, NOT_OPENCODE, UNKNOWN }
+enum class DiagnosisKind { PHONE_OFFLINE, TAILSCALE_OFF, MAC_UNREACHABLE, OPENCODE_STOPPED, WRONG_PASSWORD, NAME_NOT_FOUND, NOT_OPENCODE, BAD_ADDRESS, UNKNOWN }
 
 /** Why the server can't be reached, in words the user can act on. */
 data class Diagnosis(
@@ -49,14 +49,23 @@ object ConnectionDoctor {
     /** Classifies a probe failure from the error text alone (no network): used when there's no context. */
     fun classifyHttpError(error: String?): DiagnosisKind? = when {
         error == null -> null
-        Regex("\\b401\\b").containsMatchIn(error) -> DiagnosisKind.WRONG_PASSWORD
+        Regex("\\b40[13]\\b").containsMatchIn(error) -> DiagnosisKind.WRONG_PASSWORD
         else -> null
     }
 
     suspend fun diagnose(context: Context, server: ServerConfig, error: String?): Diagnosis = withContext(Dispatchers.IO) {
-        val uri = runCatching { URI(server.baseUrl.trim()) }.getOrNull()
-        val host = uri?.host ?: server.baseUrl.substringAfter("://").substringBefore('/').substringBefore(':')
-        val port = uri?.port?.takeIf { it > 0 } ?: if (uri?.scheme == "https") 443 else 80
+        val address = ServerAddress.check(server.baseUrl)
+        if (address !is ServerAddressCheck.Valid) {
+            return@withContext Diagnosis(
+                DiagnosisKind.BAD_ADDRESS,
+                "Check the server address",
+                (address as ServerAddressCheck.Invalid).message,
+                error,
+            )
+        }
+        val url = (address as ServerAddressCheck.Valid).url.toHttpUrlOrNull()
+        val host = url?.host ?: server.baseUrl.substringAfter("://").substringBefore('/').substringBefore(':')
+        val port = url?.port ?: if (url?.scheme == "https") 443 else 80
         val name = server.name.ifBlank { "the Mac" }
 
         val cm = context.getSystemService(ConnectivityManager::class.java)

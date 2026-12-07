@@ -272,9 +272,13 @@ class ServerStore(private val context: Context) {
     }
 
     suspend fun add(config: ServerConfig) {
+        val clean = config.copy(
+            name = config.name.trim(),
+            baseUrl = ServerAddress.normalized(config.baseUrl) ?: config.baseUrl.trim(),
+        )
         context.dataStore.edit { prefs ->
             val current = decodeServers(prefs[serversKey])
-            prefs[serversKey] = json.encodeToString(current.filter { it.id != config.id } + config)
+            prefs[serversKey] = json.encodeToString(current.filter { it.id != clean.id } + clean)
         }
     }
 
