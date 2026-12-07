@@ -281,6 +281,12 @@ Single `:app` module. No DI framework.
 - **WebViews (editor, xterm) can paint their first frame outside their bounds.** Keep their pages'
   `html, body` background transparent (the WebView's own background is set from the app theme) and
   keep them `INVISIBLE` until the page reports ready — otherwise light mode flashes dark when Code opens.
+- **HTML preview** (`ui/file/HtmlPreview.kt`) is its own WebView with **no JS bridge**: only
+  `https://preview.local/...` is served, from the project via `FileWriter.readBytes` (path-checked,
+  8 MB/asset, 10 s), every other http(s) request 404s, external links go to the browser. The main
+  document is a `data:` URL, so `shouldInterceptRequest` must return null for non-http(s) schemes
+  (returning 404 broke the document itself). Fullscreen hides the app + system bars and is
+  `rememberSaveable` per path.
 - kapt: a `private` nested class inside a `private companion object` breaks stub generation
   ("duplicate class"); use top-level `internal` declarations.
 - A property named `android` (e.g. in a ViewModel) shadows the `android.*` package in that class — use

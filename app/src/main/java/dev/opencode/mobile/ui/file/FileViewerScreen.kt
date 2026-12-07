@@ -1,6 +1,7 @@
 package dev.opencode.mobile.ui.file
 
 import androidx.compose.ui.graphics.luminance
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Download
@@ -28,15 +29,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -154,7 +160,22 @@ fun FileViewerScreen(
     var downloading by remember { mutableStateOf(false) }
     var downloadError by remember { mutableStateOf<String?>(null) }
     val isMarkdown = remember(path) { languageForPath(path) == "markdown" }
+    val isHtml = remember(path) { path.substringAfterLast('.').lowercase() in setOf("html", "htm") }
     var preview by rememberSaveable(path) { mutableStateOf(false) }
+    var previewFullscreen by rememberSaveable(path) { mutableStateOf(false) }
+    val rootView = LocalView.current
+    DisposableEffect(previewFullscreen) {
+        val window = (context as? android.app.Activity)?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, rootView) }
+        if (previewFullscreen) {
+            controller?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+    BackHandler(enabled = previewFullscreen) { previewFullscreen = false }
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { target ->
         if (target == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -182,9 +203,9 @@ fun FileViewerScreen(
     }
 
     Scaffold(
-        contentWindowInsets = if (embedded) androidx.compose.foundation.layout.WindowInsets(0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
+        contentWindowInsets = if (embedded || previewFullscreen) androidx.compose.foundation.layout.WindowInsets(0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
         topBar = {
-            if (!embedded) TopAppBar(
+            if (!embedded && !previewFullscreen) TopAppBar(
                 title = {
                     Column {
                         Text(
@@ -230,6 +251,13 @@ fun FileViewerScreen(
                 ),
             )
         },
+        floatingActionButton = {
+            if (previewFullscreen) {
+                SmallFloatingActionButton(onClick = { previewFullscreen = false }) {
+                    Icon(Icons.Outlined.FullscreenExit, contentDescription = "Exit fullscreen")
+                }
+            }
+        },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             downloadError?.let { Banner(it, error = true, onDismiss = { downloadError = null }) }
@@ -270,8 +298,11 @@ fun FileViewerScreen(
                         Spacer(Modifier.width(10.dp))
                         Text(if (lineCount == 1) "1 line" else "$lineCount lines", color = OcTheme.colors.textSecondary, fontSize = 12.sp)
                         Spacer(Modifier.weight(1f))
-                        if (isMarkdown) {
-                            IconButton(onClick = { preview = !preview }) {
+                        if (isMarkdown || isHtml) {
+                            IconButton(onClick = {
+                                preview = !preview
+                                if (!preview) previewFullscreen = false
+                            }) {
                                 Icon(
                                     if (preview) Icons.Outlined.Code else Icons.Outlined.Visibility,
                                     contentDescription = if (preview) "Show source" else "Show preview",
@@ -280,10 +311,28 @@ fun FileViewerScreen(
                                 )
                             }
                         }
+                        if (preview && !embedded && (isMarkdown || isHtml)) {
+                            IconButton(onClick = { previewFullscreen = !previewFullscreen }) {
+                                Icon(
+                                    if (previewFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                                    contentDescription = if (previewFullscreen) "Exit fullscreen" else "Fullscreen preview",
+                                    tint = OcTheme.colors.textSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                         Text("Read only", color = OcTheme.colors.textSecondary, fontSize = 12.sp)
                     }
                     androidx.compose.material3.HorizontalDivider(color = OcTheme.colors.border)
-                    if (isMarkdown && preview) {
+                    if (isHtml && preview) {
+                        HtmlPreview(
+                            html = code,
+                            basePath = path,
+                            server = server,
+                            projectDir = { appVm.currentDirectory.value },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else if (isMarkdown && preview) {
                         MarkdownPreview(code)
                     } else {
                         val listState = androidx.compose.foundation.lazy.rememberLazyListState()

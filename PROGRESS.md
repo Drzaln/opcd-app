@@ -1,4 +1,4 @@
-<!-- ship: v0.1.64 (versionCode 65) -->
+<!-- ship: v0.1.65 (versionCode 66) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -352,6 +352,28 @@ V2 differences that matter (verified against 2.0.26):
   `LocalContentColor` (black), which vanished on the dark background in the (unwrapped) editor pane.
   `MarkdownText` now provides `LocalContentColor = OcTheme.colors.textBody` and those blocks set
   `onSurface` too. Re-checked on Medium_Tablet in dark mode.
+
+### HTML preview (viewer)
+
+- `ui/file/HtmlPreview.kt`: the read-only viewer's eye toggle also handles `.html`/`.htm`. Rendered in
+  its **own WebView**, deliberately without the editor's `AndroidEditor` JS bridge (file content is not
+  app code). JS + DOM storage on; file/content access off; mixed content refused; multiple windows off.
+- Main document is `loadDataWithBaseURL` on `https://preview.local/<file folder>/`, so relative
+  CSS/JS/images resolve through `shouldInterceptRequest` → `FileWriter.readBytes` (path-checked by
+  `EditorFiles.resolve`, 8 MB/asset, 10 s timeout, `Cache-Control: no-store`). Only GETs for that fake
+  host are served; every other http(s) request gets 404, so pages can't phone home. Non-http(s)
+  schemes (`data:`, `blob:`, `about:`) must return null from the interceptor — returning 404 there
+  broke the main `data:` document (`ERR_HTTP_RESPONSE_CODE_FAILURE`). Links to other project pages load
+  in place; external links go to the system browser.
+- **Fullscreen** (also offered for Markdown previews, and only outside the embedded review pane):
+  hides the app bar + system bars (`WindowCompat` immersive, transient bars by swipe) and shows a small
+  exit FAB; Back exits fullscreen first, the second Back leaves the viewer. State is `rememberSaveable`
+  per path; bars are restored on dispose.
+- Verified on Medium_Tablet (dark): a test page's relative CSS, PNG and JS all loaded; JS-on-click and
+  the script's on-load text worked; fullscreen hid both bars, Back restored the viewer. Unit tests cover
+  base URL/folder encoding, path traversal rejection and MIME/encoding maps
+  (`ui/file/HtmlPreviewAssetsTest.kt`). Not tested: external-link hand-off, a page that navigates itself
+  to another project page, and the phone-width route (same composable as the tablet route).
 
 ## Phase 2 — optional Mac helper (slices 1–4 built: pairing + TypeScript + format on save, Metro, adb, device screen + emulators; then iOS simulators slice 1)
 
@@ -882,7 +904,8 @@ server switcher · clickable links in chat · file viewer line numbers + jump-to
 LazyColumn virtualization · code blocks with copy button · sticky diff headers · scroll-to-bottom FAB ·
 relative timestamps · empty states · SSE-liveness battery saving · system/dark/light theme toggle
 (`OcTheme.colors`) · markdown tables + ordered/nested lists + headings, quotes, rules and
-`[links](…)` · markdown preview in the file viewer and beside the editor (live, resizable) · summarize session ·
+`[links](…)` · markdown preview in the file viewer and beside the editor (live, resizable) · sandboxed
+HTML preview with fullscreen · summarize session ·
 retry failed send + cancel queued · WorkManager notification fallback (FGS 6h cap) ·
 home-screen status widget · two-pane layout on wide screens (≥720dp) · shared motion tokens ·
 standard Android push/pop navigation transitions (`NavHost` slide-in-from-right / slide-out on pop,
