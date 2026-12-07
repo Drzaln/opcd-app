@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,21 +23,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.outlined.Cable
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +64,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.opencode.mobile.data.net.HelperManager
 import dev.opencode.mobile.data.net.HelperState
+import dev.opencode.mobile.ui.common.Banner
+import dev.opencode.mobile.ui.common.EmptyState
+import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.OcSheet
+import dev.opencode.mobile.ui.common.SearchField
+import dev.opencode.mobile.ui.common.Segmented
+import dev.opencode.mobile.ui.common.StatusPill
+import dev.opencode.mobile.ui.theme.OcSpace
 import dev.opencode.mobile.ui.theme.OcTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -176,7 +188,9 @@ class AndroidController(
 ) {
     private val _ui = MutableStateFlow(AndroidUi())
     val ui: StateFlow<AndroidUi> = _ui
+    val helperState: StateFlow<HelperState> = helper.state
     @Volatile private var root: String? = null
+    @Volatile private var refreshing = false
     @Volatile private var logcatId: String? = null
     /** Lines that arrived before `logcat.start` replied with their id (the backlog races the reply). */
     private val early = java.util.concurrent.ConcurrentHashMap<String, MutableList<MetroLine>>()
@@ -263,44 +277,50 @@ class AndroidController(
     private suspend fun root(): String? = root ?: projectRoot()?.trimEnd('/')?.ifEmpty { "/" }?.also { root = it }
 
     fun refresh() {
+        if (refreshing) return
+        refreshing = true
         scope.launch {
-            runCatching {
-                val features = HelperManager.features(helper.state.value)
-                val res = if ("adb" in features) helper.request("adb.devices").jsonObject else null
-                val adbDevices = res?.get("devices")?.jsonArray?.map { e ->
-                    val o = e.jsonObject
-                    AdbDevice(o.str("serial").orEmpty(), o.str("state").orEmpty(), o.str("model"), o.str("transport") ?: "usb")
-                } ?: emptyList()
-                val emu = if ("adb" in features) runCatching { helper.request("emu.list").jsonObject }.getOrNull() else null
-                val avds = emu?.get("avds")?.jsonArray?.map { e -> val o = e.jsonObject; Avd(o.str("name").orEmpty(), o.str("serial")) } ?: emptyList()
-                val ios = "ios" in features
-                val simRes = if (ios) runCatching { helper.request("sim.list", timeoutMs = 40_000).jsonObject }.getOrNull() else null
-                val sims = simRes?.get("sims")?.jsonArray?.mapNotNull { e ->
-                    val o = e.jsonObject
-                    IosSim(o.str("udid") ?: return@mapNotNull null, o.str("name").orEmpty(), o.str("runtime").orEmpty(),
-                        (o["booted"] as? JsonPrimitive)?.content == "true",
-                        (o["slim"] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull(),
-                        (o["memory"] as? JsonPrimitive)?.longOrNull)
-                } ?: emptyList()
-                // Running simulators are devices too: Run and Logs work on them like on an emulator.
-                val devices = adbDevices + sims.filter { it.booted }.map { AdbDevice(it.udid, "device", it.name, "ios") }
-                val booted = pendingSelect?.let { p ->
-                    avds.firstOrNull { it.name == p }?.serial ?: sims.firstOrNull { it.udid == p && it.booted }?.udid
-                        ?: adbDevices.firstOrNull { it.serial == p && it.ready }?.serial
+            try {
+                runCatching {
+                    val features = HelperManager.features(helper.state.value)
+                    val res = if ("adb" in features) helper.request("adb.devices").jsonObject else null
+                    val adbDevices = res?.get("devices")?.jsonArray?.map { e ->
+                        val o = e.jsonObject
+                        AdbDevice(o.str("serial").orEmpty(), o.str("state").orEmpty(), o.str("model"), o.str("transport") ?: "usb")
+                    } ?: emptyList()
+                    val emu = if ("adb" in features) runCatching { helper.request("emu.list").jsonObject }.getOrNull() else null
+                    val avds = emu?.get("avds")?.jsonArray?.map { e -> val o = e.jsonObject; Avd(o.str("name").orEmpty(), o.str("serial")) } ?: emptyList()
+                    val ios = "ios" in features
+                    val simRes = if (ios) runCatching { helper.request("sim.list", timeoutMs = 40_000).jsonObject }.getOrNull() else null
+                    val sims = simRes?.get("sims")?.jsonArray?.mapNotNull { e ->
+                        val o = e.jsonObject
+                        IosSim(o.str("udid") ?: return@mapNotNull null, o.str("name").orEmpty(), o.str("runtime").orEmpty(),
+                            (o["booted"] as? JsonPrimitive)?.content == "true",
+                            (o["slim"] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull(),
+                            (o["memory"] as? JsonPrimitive)?.longOrNull)
+                    } ?: emptyList()
+                    // Running simulators are devices too: Run and Logs work on them like on an emulator.
+                    val devices = adbDevices + sims.filter { it.booted }.map { AdbDevice(it.udid, "device", it.name, "ios") }
+                    val booted = pendingSelect?.let { p ->
+                        avds.firstOrNull { it.name == p }?.serial ?: sims.firstOrNull { it.udid == p && it.booted }?.udid
+                            ?: adbDevices.firstOrNull { it.serial == p && it.ready }?.serial
+                    }
+                    if (booted != null) pendingSelect = null
+                    _ui.update { ui ->
+                        val keep = booted ?: ui.selected?.takeIf { s -> devices.any { it.serial == s } }
+                        ui.copy(devices = devices, avds = avds, avdslim = (emu?.get("avdslim") as? JsonPrimitive)?.content == "true",
+                            adbMissing = res == null || res["adb"] !is JsonPrimitive || (res["adb"] as JsonPrimitive).contentOrNull == null,
+                            ios = ios, sims = sims, simslim = (simRes?.get("simslim") as? JsonPrimitive)?.content == "true",
+                            selected = keep ?: devices.firstOrNull { it.ready }?.serial)
+                    }
+                }.onFailure { e -> _ui.update { it.copy(message = e.message) } }
+                val r = root() ?: return@launch
+                runCatching {
+                    val res = helper.request("run.status", buildJsonObject { put("root", r); put("tail", 500) }).jsonObject
+                    _ui.update { applyRun(it, res).copy(runLines = res["lines"]?.let(::parseLines) ?: emptyList()) }
                 }
-                if (booted != null) pendingSelect = null
-                _ui.update { ui ->
-                    val keep = booted ?: ui.selected?.takeIf { s -> devices.any { it.serial == s } }
-                    ui.copy(devices = devices, avds = avds, avdslim = (emu?.get("avdslim") as? JsonPrimitive)?.content == "true",
-                        adbMissing = res == null || res["adb"] !is JsonPrimitive || (res["adb"] as JsonPrimitive).contentOrNull == null,
-                        ios = ios, sims = sims, simslim = (simRes?.get("simslim") as? JsonPrimitive)?.content == "true",
-                        selected = keep ?: devices.firstOrNull { it.ready }?.serial)
-                }
-            }.onFailure { e -> _ui.update { it.copy(message = e.message) } }
-            val r = root() ?: return@launch
-            runCatching {
-                val res = helper.request("run.status", buildJsonObject { put("root", r); put("tail", 500) }).jsonObject
-                _ui.update { applyRun(it, res).copy(runLines = res["lines"]?.let(::parseLines) ?: emptyList()) }
+            } finally {
+                refreshing = false
             }
         }
     }
@@ -462,6 +482,12 @@ class AndroidController(
     fun clearLogcat() = _ui.update { it.copy(logcatLines = emptyList(), logcatSkipped = 0) }
     fun dismiss() = _ui.update { it.copy(message = null, info = null) }
 
+    /** A helper-required panel's "Check again": re-probe and re-read devices/projects. */
+    fun retryHelper() {
+        helper.refresh()
+        refresh()
+    }
+
     private fun withRoot(failure: String, block: suspend (String) -> Unit) {
         scope.launch {
             val r = root()
@@ -519,7 +545,20 @@ fun AndroidPanel(
     screen: ScreenController? = null,
     /** "Ask agent" from the logcat: the lines become a prefilled chat prompt. */
     onAskAgent: ((String) -> Unit)? = null,
+    helperState: HelperState? = null,
+    onRetryHelper: (() -> Unit)? = null,
 ) {
+    val liveHelper by android.helperState.collectAsState()
+    val helper = helperState ?: liveHelper
+    if (!AndroidController.available(helper)) {
+        HelperRequired(
+            feature = HelperFeature.ANDROID,
+            state = helper,
+            modifier = modifier,
+            onRetry = onRetryHelper ?: android::retryHelper,
+        )
+        return
+    }
     val ui by android.ui.collectAsState()
     val c = OcTheme.colors
     var tab by rememberSaveable { mutableStateOf(AndroidTab.RUN) }
@@ -543,20 +582,48 @@ fun AndroidPanel(
     BoxWithConstraints(modifier) {
         val wide = maxWidth >= 640.dp
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                DevicePicker(ui, onSelect = android::select, onStartAvd = { startAvd = it }, onStopEmulator = android::stopEmulator,
-                    onStartSim = { startSim = it }, onStopSim = android::stopSimulator, modifier = Modifier.weight(1f, fill = false))
-                IconButton(onClick = { android.refresh() }) { Icon(Icons.Outlined.Refresh, contentDescription = "Refresh devices", tint = c.textSecondary) }
-                TextButton(onClick = { connectOpen = true }) { Text("Connect…") }
-                Spacer(Modifier.weight(1f))
-                if (wide) Tabs(tab, screen != null, ui.iosSelected) { tab = it }
+            // Device + device actions. Tabs move to their own row when the panel is narrow.
+            Row(
+                Modifier.fillMaxWidth().padding(start = OcSpace.sm, end = OcSpace.xs, top = OcSpace.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DevicePicker(
+                    ui,
+                    onSelect = android::select,
+                    onStartAvd = { startAvd = it },
+                    onStopEmulator = android::stopEmulator,
+                    onStartSim = { startSim = it },
+                    onStopSim = android::stopSimulator,
+                    modifier = Modifier.weight(1f),
+                )
+                OcIconButton(Icons.Outlined.Refresh, contentDescription = "Refresh devices", onClick = { android.refresh() })
+                if (wide) {
+                    TextButton(onClick = { connectOpen = true }) { Text("Connect…") }
+                    Spacer(Modifier.width(OcSpace.xs))
+                    Tabs(tab, screen != null, ui.iosSelected) { tab = it }
+                } else {
+                    OcIconButton(Icons.Outlined.Cable, contentDescription = "Connect a device", onClick = { connectOpen = true })
+                }
             }
-            if (!wide) Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { Tabs(tab, screen != null, ui.iosSelected) { tab = it } }
+            if (!wide) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = OcSpace.sm), verticalAlignment = Alignment.CenterVertically) {
+                    Tabs(tab, screen != null, ui.iosSelected) { tab = it }
+                    Spacer(Modifier.weight(1f))
+                }
+            }
             (ui.message ?: ui.info)?.let { text ->
-                dev.opencode.mobile.ui.common.Banner(text, error = ui.message != null, onDismiss = { android.dismiss() })
+                Banner(text, error = ui.message != null, onDismiss = { android.dismiss() }, modifier = Modifier.padding(horizontal = OcSpace.sm, vertical = OcSpace.xs))
             }
             when {
-                ui.adbMissing && !ui.ios -> Empty("adb isn't installed on the Mac. Install Android platform-tools (Android Studio → SDK Manager), then refresh.")
+                ui.adbMissing && !ui.ios -> EmptyState(
+                    icon = Icons.Outlined.PhoneAndroid,
+                    title = "adb isn't installed on the Mac",
+                    body = "Install Android platform-tools (Android Studio → SDK Manager), then check again. iOS simulators still work when Xcode is installed.",
+                    action = "Check again",
+                    onAction = { android.retryHelper() },
+                    tint = c.warning,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 tab == AndroidTab.RUN -> RunView(android, ui)
                 tab == AndroidTab.SCREEN && screen != null -> DeviceScreen(
                     screen = screen,
@@ -592,7 +659,7 @@ fun AndroidPanel(
 @Composable
 private fun Tabs(tab: AndroidTab, withScreen: Boolean, ios: Boolean, onTab: (AndroidTab) -> Unit) {
     val tabs = listOfNotNull(AndroidTab.RUN, AndroidTab.LOGCAT, AndroidTab.SCREEN.takeIf { withScreen })
-    dev.opencode.mobile.ui.common.Segmented(
+    Segmented(
         labels = tabs.map { when (it) { AndroidTab.RUN -> "Run"; AndroidTab.LOGCAT -> if (ios) "Logs" else "Logcat"; AndroidTab.SCREEN -> "Screen" } },
         selected = tabs.indexOf(tab).coerceAtLeast(0),
         onSelect = { onTab(tabs[it]) },
@@ -613,8 +680,9 @@ private fun DevicePicker(
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         Row(
-            Modifier.clip(RoundedCornerShape(10.dp)).background(c.surfaceVariant.copy(alpha = 0.6f)).clickable { open = true }
-                .heightIn(min = 40.dp).padding(start = 12.dp, end = 4.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.surfaceVariant.copy(alpha = 0.6f))
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { open = true }
+                .heightIn(min = dev.opencode.mobile.ui.theme.OcSize.touch).padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val d = ui.device
@@ -685,40 +753,53 @@ private fun DevicePicker(
 @Composable
 private fun RunView(android: AndroidController, ui: AndroidUi) {
     val c = OcTheme.colors
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val (dot, label) = when (ui.runState) {
-            "running" -> c.warning to "Building & installing…"
-            "succeeded" -> c.green to "Installed and launched"
-            "failed" -> c.errorText to "Build failed"
-            "stopped" -> c.textSecondary to "Stopped"
-            else -> c.textSecondary to "Build & run"
+    Row(Modifier.fillMaxWidth().padding(start = OcSpace.sm, end = OcSpace.xs, top = OcSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+        val (pill, color) = when (ui.runState) {
+            "running" -> "Building" to c.warning
+            "succeeded" -> "Installed" to c.green
+            "failed" -> "Failed" to c.errorText
+            "stopped" -> "Stopped" to c.textSecondary
+            else -> "Build & run" to c.textSecondary
         }
-        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
-        Spacer(Modifier.width(8.dp))
+        StatusPill(pill, color)
+        Spacer(Modifier.width(OcSpace.sm))
         Column(Modifier.weight(1f)) {
-            Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary, maxLines = 1)
             val sub = ui.runCommand ?: ui.detected?.replace("<device>", ui.selected ?: "<device>") ?: ui.detectError
-            if (sub != null) Text(sub, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = if (ui.detected == null && ui.runCommand == null) c.errorText else c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                sub ?: "Run builds the app on the Mac and installs it on the selected device.",
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                fontFamily = if (sub != null) FontFamily.Monospace else FontFamily.Default,
+                color = if (ui.detected == null && ui.runCommand == null && ui.detectError != null) c.errorText else c.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         if (ui.running) TextButton(onClick = { android.stopRun() }, enabled = !ui.busy) { Text("Stop", color = c.errorText) }
-        else androidx.compose.material3.Button(
+        else Button(
             onClick = { android.run() },
             enabled = !ui.busy && ui.device?.ready == true && ui.detected != null,
-            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = androidx.compose.ui.graphics.Color.White),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+            contentPadding = PaddingValues(horizontal = 18.dp),
         ) {
             Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Run")
+            Text(if (ui.runState == "running") "Building…" else "Run")
         }
     }
     LogList(
         lines = ui.runLines,
-        empty = when {
+        icon = Icons.Outlined.PlayArrow,
+        title = when {
+            ui.detectError != null -> "Can't build this folder"
+            ui.device?.ready != true -> "Pick a device"
+            else -> "Build & run"
+        },
+        body = when {
             ui.detectError != null -> ui.detectError!!
-            ui.device?.ready != true -> if (ui.adbMissing) "Start an iOS simulator from the device list, then Run builds the app and installs it."
+            ui.device?.ready != true -> if (ui.adbMissing) "Start an iOS simulator from the device list; Run then builds and installs the app on it."
                 else "Connect a device (USB on the Mac, an emulator, or Connect… for this phone over Wi-Fi), then Run builds the app and installs it."
-            else -> "Run builds the app on the Mac and installs it on ${ui.device?.label}. Start Metro first for React Native / Expo."
+            else -> "Run builds ${if (ui.iosSelected) "the iOS app" else "the Android app"} on the Mac and installs it on ${ui.device?.label}. Start Metro first for React Native / Expo."
         },
     )
 }
@@ -733,40 +814,93 @@ private fun LogcatView(
 ) {
     val c = OcTheme.colors
     val shown = remember(ui.logcatLines, filter) { if (filter.isBlank()) ui.logcatLines else ui.logcatLines.filter { it.text.contains(filter, ignoreCase = true) } }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        dev.opencode.mobile.ui.common.Segmented(
-            labels = LogcatMode.values().map { it.label },
-            selected = ui.logcatMode.ordinal,
-            onSelect = { android.setLogcatMode(LogcatMode.values()[it]) },
-        )
-        androidx.compose.foundation.text.BasicTextField(
-            value = filter,
-            onValueChange = onFilter,
-            singleLine = true,
-            textStyle = androidx.compose.ui.text.TextStyle(color = c.textPrimary, fontSize = 12.sp),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
-            modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(c.surface).padding(horizontal = 10.dp, vertical = 10.dp),
-            decorationBox = { inner -> Box { if (filter.isEmpty()) Text("Filter", fontSize = 12.sp, color = c.textSecondary); inner() } },
-        )
-        if (onAskAgent != null) {
-            Text(
-                "Ask",
-                fontSize = 12.sp,
-                color = c.link,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
-                    val text = shown.joinToString("\n") { it.text }
-                    if (text.isNotBlank()) onAskAgent(dev.opencode.mobile.ui.common.AgentPrompt.logcat(text))
-                }.padding(horizontal = 8.dp, vertical = 10.dp),
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < 560.dp
+        if (narrow) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = OcSpace.sm), verticalAlignment = Alignment.CenterVertically) {
+                Segmented(
+                    labels = LogcatMode.values().map { it.label },
+                    selected = ui.logcatMode.ordinal,
+                    onSelect = { android.setLogcatMode(LogcatMode.values()[it]) },
+                )
+                Spacer(Modifier.weight(1f))
+                LogActions(android, shown, onAskAgent)
+            }
+            SearchField(
+                value = filter,
+                onValueChange = onFilter,
+                placeholder = "Filter log",
+                modifier = Modifier.padding(horizontal = OcSpace.sm, vertical = OcSpace.xs),
             )
+        } else {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = OcSpace.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OcSpace.xs),
+            ) {
+                Segmented(
+                    labels = LogcatMode.values().map { it.label },
+                    selected = ui.logcatMode.ordinal,
+                    onSelect = { android.setLogcatMode(LogcatMode.values()[it]) },
+                )
+                SearchField(
+                    value = filter,
+                    onValueChange = onFilter,
+                    placeholder = "Filter log",
+                    modifier = Modifier.weight(1f),
+                )
+                LogActions(android, shown, onAskAgent)
+            }
         }
-        Text("Clear", fontSize = 12.sp, color = c.textSecondary, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { android.clearLogcat() }.padding(horizontal = 8.dp, vertical = 10.dp))
     }
-    if (ui.logcatSkipped > 0) Text("${ui.logcatSkipped} lines skipped (too fast) — try App JS or Errors", fontSize = 11.sp, color = c.warning, modifier = Modifier.padding(horizontal = 12.dp))
-    LogList(lines = shown, empty = if (ui.device?.ready != true) "Pick a connected device to see its log." else "Waiting for log lines…")
+    if (ui.logcatSkipped > 0) {
+        Text(
+            "${ui.logcatSkipped} lines skipped (too fast) — try App JS or Errors",
+            fontSize = 11.sp,
+            color = c.warning,
+            modifier = Modifier.padding(horizontal = OcSpace.sm, vertical = OcSpace.xs),
+        )
+    }
+    LogList(
+        lines = shown,
+        icon = Icons.AutoMirrored.Outlined.Article,
+        title = when {
+            ui.device?.ready != true -> "Pick a device"
+            ui.logcatLines.isEmpty() -> "Waiting for log lines…"
+            else -> "No lines match the filter"
+        },
+        body = when {
+            ui.device?.ready != true -> "Logcat streams the selected device's log while this tab is open."
+            ui.logcatLines.isEmpty() -> "The stream starts when this tab is open. App JS shows React Native's console output."
+            else -> "Clear the filter to see the whole stream."
+        },
+    )
 }
 
 @Composable
-private fun LogList(lines: List<MetroLine>, empty: String) {
+private fun LogActions(android: AndroidController, shown: List<MetroLine>, onAskAgent: ((String) -> Unit)?) {
+    val c = OcTheme.colors
+    if (onAskAgent != null) {
+        TextButton(
+            onClick = {
+                val text = shown.joinToString("\n") { it.text }
+                if (text.isNotBlank()) onAskAgent(dev.opencode.mobile.ui.common.AgentPrompt.logcat(text))
+            },
+            enabled = shown.isNotEmpty(),
+            contentPadding = PaddingValues(horizontal = 10.dp),
+        ) { Text("Ask", color = if (shown.isNotEmpty()) c.link else c.faint) }
+    }
+    OcIconButton(
+        icon = Icons.Outlined.DeleteSweep,
+        contentDescription = "Clear log",
+        onClick = { android.clearLogcat() },
+        enabled = shown.isNotEmpty() || android.ui.value.logcatLines.isNotEmpty(),
+    )
+}
+
+/** Streamed log lines (build output, logcat) with a tail follow and a real empty state. */
+@Composable
+private fun LogList(lines: List<MetroLine>, icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String) {
     val c = OcTheme.colors
     val list = rememberLazyListState()
     var follow by remember { mutableStateOf(true) }
@@ -780,13 +914,10 @@ private fun LogList(lines: List<MetroLine>, empty: String) {
     }
     LaunchedEffect(lines.size, lines.lastOrNull()?.seq, follow) { if (follow && lines.isNotEmpty()) list.scrollToItem(lines.size - 1) }
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        if (lines.isEmpty()) Empty(empty)
+        if (lines.isEmpty()) EmptyState(icon = icon, title = title, body = body, modifier = Modifier.fillMaxSize())
         else LazyColumn(state = list, modifier = Modifier.fillMaxSize()) { items(lines, key = { it.seq }) { LogLineRow(it) } }
     }
 }
-
-@Composable
-private fun Empty(text: String) = Text(text, fontSize = 13.sp, lineHeight = 19.sp, color = OcTheme.colors.textSecondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
 
 /**
  * adb connect (and optionally Android 11+ "pair with code" first; host defaults to this phone), or, on
@@ -901,9 +1032,8 @@ private fun QrImage(text: String, modifier: Modifier = Modifier) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AndroidSheet(android: AndroidController, onDismiss: () -> Unit, screen: ScreenController? = null) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = OcTheme.colors.surface) {
-        AndroidPanel(android = android, screen = screen, modifier = Modifier.fillMaxWidth().heightIn(min = 360.dp, max = 680.dp))
+    OcSheet(title = "Android", onDismissRequest = onDismiss) {
+        AndroidPanel(android = android, screen = screen, modifier = Modifier.fillMaxWidth().heightIn(min = 420.dp, max = 680.dp))
     }
 }
 
@@ -916,7 +1046,7 @@ fun AndroidAction(appVm: dev.opencode.mobile.AppViewModel, vm: EditorViewModel) 
     var open by rememberSaveable { mutableStateOf(false) }
     IconButton(onClick = { open = true }) {
         Box {
-            Icon(Icons.Outlined.PhoneAndroid, contentDescription = "Android", tint = if (ui.unseenErrors > 0) OcTheme.colors.errorText else LocalContentColor.current)
+            Icon(Icons.Outlined.PhoneAndroid, contentDescription = "Android", tint = if (ui.unseenErrors > 0) OcTheme.colors.errorText else OcTheme.colors.textSecondary)
             if (ui.unseenErrors > 0 || ui.running) {
                 Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(if (ui.unseenErrors > 0) OcTheme.colors.errorText else OcTheme.colors.warning))
             }
@@ -934,7 +1064,7 @@ fun AndroidTabBadge(ui: AndroidUi) {
         ui.unseenErrors > 0 -> Text(
             if (ui.unseenErrors > 99) "99+" else ui.unseenErrors.toString(),
             fontSize = 10.sp, fontWeight = FontWeight.Bold, color = c.errorText,
-            modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp)).background(c.errorBg).padding(horizontal = 5.dp, vertical = 1.dp),
+            modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp)).background(c.errorBg).padding(horizontal = 6.dp, vertical = 2.dp),
         )
         ui.running -> Box(Modifier.padding(start = 6.dp).size(6.dp).clip(CircleShape).background(c.warning))
     }

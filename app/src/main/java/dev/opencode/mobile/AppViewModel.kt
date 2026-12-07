@@ -7,10 +7,21 @@ import dev.opencode.mobile.data.model.PermissionReplyV2Body
 import dev.opencode.mobile.data.model.PermissionRequest
 import dev.opencode.mobile.data.model.QuestionReplyBody
 import dev.opencode.mobile.data.model.QuestionRequest
+import dev.opencode.mobile.data.net.ConnectionDoctor
 import dev.opencode.mobile.data.net.NsdDiscovery
 import dev.opencode.mobile.data.net.OpenCodeRepository
+import dev.opencode.mobile.data.net.ProbeErrors
+import dev.opencode.mobile.data.net.ServerAddress
+import dev.opencode.mobile.data.net.ServerAddressCheck
 import dev.opencode.mobile.data.net.ServerConfig
 import dev.opencode.mobile.data.net.ServerStore
+import dev.opencode.mobile.notify.NotificationPermission
+import dev.opencode.mobile.notify.NotificationReadiness
+import dev.opencode.mobile.notify.NotificationStatus
+import dev.opencode.mobile.notify.NotifyGate
+import dev.opencode.mobile.notify.NotifyScheduler
+import dev.opencode.mobile.notify.SessionWatchService
+import dev.opencode.mobile.update.UpdateLogic
 import dev.opencode.mobile.update.UpdateState
 import dev.opencode.mobile.update.Updater
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,10 +62,17 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
     val foreground: StateFlow<Boolean> = _foreground
 
     fun setForeground(value: Boolean) {
+        // Always sync the notification gate (the first ON_START must win even when the default is
+        // already "foreground", otherwise the watcher would think the app is in the background).
+        NotifyGate.setForeground(value)
         if (_foreground.value == value) return
         _foreground.value = value
         // Don't wait up to the background interval to refresh the chip when coming back.
-        if (value) refreshConnection()
+        if (value) {
+            refreshConnection()
+            // A permission revoked in system settings while we were away must stop the watcher.
+            refreshNotificationState()
+        }
     }
 
     private val _connection = MutableStateFlow(ConnectionState())
@@ -76,24 +94,6 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
 
     fun setThemeMode(mode: dev.opencode.mobile.ui.theme.ThemeMode) {
         viewModelScope.launch { store.setTheme(mode.name.lowercase()) }
-    }
-
-    init {
-        watchNetwork()
-        viewModelScope.launch {
-            store.currentDirectory.collect { dir ->
-                if (_currentDirectory.value != dir) _currentDirectory.value = dir
-            }
-        }
-        viewModelScope.launch {
-            if (store.notificationsEnabled.first()) {
-                dev.opencode.mobile.notify.SessionWatchService.start(app)
-                dev.opencode.mobile.notify.NotifyScheduler.enable(app)
-            }
-        }
-        watchPrompts()
-        startConnectionWatch()
-        viewModelScope.launch { activeServer.collect { app.helper.attach(it) } }
     }
 
     val helper: StateFlow<dev.opencode.mobile.data.net.HelperState> get() = app.helper.state
@@ -119,6 +119,85 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
 
     val notificationsEnabled: StateFlow<Boolean> =
         store.notificationsEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /**
+     * Whether alerts can actually be posted right now (permission granted, app notifications on,
+     * toggle on). Settings (.5.3) uses this to explain a disabled/blocked toggle; the watcher and
+     * the fallback worker use it to refuse background work that could never notify.
+     */
+    private val _notificationReadiness = MutableStateFlow(NotificationReadiness.READY)
+    val notificationReadiness: StateFlow<NotificationReadiness> = _notificationReadiness
+
+    /** OFF / ON / PERMISSION_MISSING / BLOCKED — the single model Settings should render. */
+    val notificationStatus: StateFlow<NotificationStatus> =
+        combine(store.notificationsEnabled, _notificationReadiness) { enabled, readiness ->
+            NotificationPermission.status(enabled, readiness)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, NotificationStatus.OFF)
+
+    init {
+        // AppViewModel is created by the activity, so the process is foreground until ON_STOP.
+        NotifyGate.setForeground(true)
+        watchNetwork()
+        viewModelScope.launch {
+            store.currentDirectory.collect { dir ->
+                if (_currentDirectory.value != dir) _currentDirectory.value = dir
+            }
+        }
+        // Must run after the notification state properties above: Main.immediate can resume this
+        // before the constructor finished, and a null _notificationReadiness crashed fresh installs.
+        refreshNotificationState()
+        watchPrompts()
+        startConnectionWatch()
+        viewModelScope.launch { activeServer.collect { app.helper.attach(it) } }
+    }
+
+    /**
+     * Persists the intent and (re)starts the watcher only when the system allows it. Enabling
+     * without the Android 13 permission is a no-op: Settings asks first and calls this again on
+     * grant, so the toggle can never show "on" while every notification is silently dropped.
+     */
+    fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            if (enabled && !NotificationPermission.canPost(app)) {
+                store.setNotificationsEnabled(false)
+                refreshNotificationState()
+                return@launch
+            }
+            store.setNotificationsEnabled(enabled)
+            if (enabled) {
+                SessionWatchService.start(app)
+                NotifyScheduler.enable(app)
+            } else {
+                SessionWatchService.stop(app)
+                NotifyScheduler.disable(app)
+            }
+            refreshNotificationState()
+        }
+    }
+
+    /** Called on foreground return and after the permission sheet resolves. */
+    fun refreshNotificationState() {
+        viewModelScope.launch {
+            val wants = store.notificationsEnabled.first()
+            if (!wants) {
+                _notificationReadiness.value = NotificationReadiness.READY
+                SessionWatchService.stop(app)
+                NotifyScheduler.disable(app)
+                return@launch
+            }
+            val readiness = NotificationPermission.current(app)
+            _notificationReadiness.value = readiness
+            if (readiness == NotificationReadiness.READY) {
+                SessionWatchService.start(app)
+                NotifyScheduler.enable(app)
+            } else {
+                // Permission revoked / channel muted: don't keep a foreground service and a live
+                // connection for alerts that can't be shown.
+                SessionWatchService.stop(app)
+                NotifyScheduler.disable(app)
+            }
+        }
+    }
 
     private val _update = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val update: StateFlow<UpdateState> = _update
@@ -146,18 +225,19 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
         }
         viewModelScope.launch {
             try {
-                val latest = runCatching { updater.latestVersion() }.getOrNull()
-                if (latest == null) {
-                    if (force) _updateMessage.value = "Could not reach GitHub — check your connection"
-                    return@launch
+                when (val check = updater.check()) {
+                    is UpdateLogic.Check.Newer -> {
+                        if (!force && store.skippedUpdateVersion.first() == check.version) return@launch
+                        _update.value = UpdateState.Available(check.version)
+                        if (force) _updateMessage.value = "v${check.version} is available"
+                    }
+                    UpdateLogic.Check.Latest -> {
+                        if (force) _updateMessage.value = "You're on the latest version (v${updater.currentVersion})"
+                    }
+                    is UpdateLogic.Check.Failed -> {
+                        if (force) _updateMessage.value = check.message
+                    }
                 }
-                if (!updater.isNewer(latest, updater.currentVersion)) {
-                    if (force) _updateMessage.value = "You're on the latest version (v${updater.currentVersion})"
-                    return@launch
-                }
-                if (!force && store.skippedUpdateVersion.first() == latest) return@launch
-                _update.value = UpdateState.Available(latest)
-                if (force) _updateMessage.value = "v$latest is available"
             } finally {
                 _checkingUpdate.value = false
             }
@@ -174,24 +254,35 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
                 }
                 _update.value = UpdateState.Ready(version, file)
             } catch (e: Exception) {
-                _update.value = UpdateState.Failed(e.message ?: "Download failed")
+                _update.value = UpdateState.Failed(e.message ?: "Download failed", version)
             }
         }
     }
 
     fun installUpdate(file: File) {
+        val version = (_update.value as? UpdateState.Ready)?.version
         if (!updater.canRequestInstalls()) {
             updater.openInstallSettings()
             return
         }
         runCatching { updater.install(file) }
-            .onFailure { _update.value = UpdateState.Failed(it.message ?: "Install failed") }
+            .onFailure { _update.value = UpdateState.Failed(it.message ?: "Install failed", version) }
     }
 
+    /**
+     * "Later" — from Available or Ready, so a downloaded-but-not-installed update doesn't re-prompt
+     * on every launch. The shell passes null for Ready; fall back to the state's own version.
+     */
     fun dismissUpdate(version: String?) {
+        val state = _update.value
+        val target = version ?: when (state) {
+            is UpdateState.Available -> state.version
+            is UpdateState.Ready -> state.version
+            else -> null
+        }
         _update.value = UpdateState.Idle
-        if (version != null) {
-            viewModelScope.launch { store.setSkippedUpdateVersion(version) }
+        if (target != null) {
+            viewModelScope.launch { store.setSkippedUpdateVersion(target) }
         }
     }
 
@@ -311,17 +402,6 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
         }
     }
 
-    fun setNotificationsEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            store.setNotificationsEnabled(enabled)
-            if (enabled) {
-                dev.opencode.mobile.notify.NotifyScheduler.enable(app)
-            } else {
-                dev.opencode.mobile.notify.NotifyScheduler.disable(app)
-            }
-        }
-    }
-
     fun setDirectory(directory: String?) {
         _currentDirectory.value = directory
         viewModelScope.launch { store.setCurrentDirectory(directory) }
@@ -391,26 +471,22 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
     fun refreshConnection(server: ServerConfig? = activeServer.value) {
         val target = server ?: return
         viewModelScope.launch {
-            val start = System.currentTimeMillis()
             val result = probe(target)
-            val latency = System.currentTimeMillis() - start
             if (activeServer.value?.id != target.id) return@launch
             _connection.value = if (result.ok) {
                 ConnectionState(
                     status = ConnectionStatus.CONNECTED,
-                    version = result.version,
-                    latencyMs = latency,
+                    version = result.version.takeIf { it.isNotBlank() },
+                    latencyMs = result.latencyMs,
                     checkedAt = System.currentTimeMillis(),
                 )
             } else {
-                val diagnosis = runCatching { dev.opencode.mobile.data.net.ConnectionDoctor.diagnose(app, target, result.error) }.getOrNull()
-                if (activeServer.value?.id != target.id) return@launch
                 ConnectionState(
                     status = ConnectionStatus.OFFLINE,
-                    error = result.error,
-                    latencyMs = latency,
+                    error = result.error.ifBlank { result.advice ?: result.title },
+                    latencyMs = result.latencyMs,
                     checkedAt = System.currentTimeMillis(),
-                    diagnosis = diagnosis,
+                    diagnosis = result.diagnosis,
                 )
             }
             if (result.ok) app.outbox.flush(target)
@@ -437,12 +513,50 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
         }
     }
 
-    suspend fun probe(server: ServerConfig): ServerProbeResult = try {
-        val api = repository.probeApi(server)
-        val health = api.health()
-        ServerProbeResult(ok = health.healthy, version = health.version)
-    } catch (e: Exception) {
-        ServerProbeResult(ok = false, error = e.message ?: e.javaClass.simpleName)
+    /**
+     * Health-checks exactly the values in the form (never a cached client) and maps any failure to a
+     * sentence the user can act on. A malformed address is rejected before Retrofit sees it.
+     */
+    suspend fun probe(server: ServerConfig): ServerProbeResult {
+        val address = ServerAddress.check(server.baseUrl)
+        if (address !is ServerAddressCheck.Valid) {
+            val message = (address as ServerAddressCheck.Invalid).message
+            return ServerProbeResult(
+                ok = false,
+                error = message,
+                title = "Check the server address",
+                advice = message,
+            )
+        }
+        val target = server.copy(baseUrl = (address as ServerAddressCheck.Valid).url)
+        val start = System.currentTimeMillis()
+        return try {
+            val api = repository.probeApi(target)
+            val health = api.health()
+            val latency = System.currentTimeMillis() - start
+            if (health.healthy) {
+                ServerProbeResult(ok = true, version = health.version, latencyMs = latency)
+            } else {
+                ServerProbeResult(
+                    ok = false,
+                    title = "opencode isn't ready",
+                    advice = "The server answered but reported that it can't serve requests. Restart it on the Mac, then test again.",
+                    latencyMs = latency,
+                )
+            }
+        } catch (e: Exception) {
+            val latency = System.currentTimeMillis() - start
+            val diagnosis = runCatching { ConnectionDoctor.diagnose(app, target, e.message) }.getOrNull()
+            val problem = ProbeErrors.describe(e.message, e.javaClass.simpleName)
+            ServerProbeResult(
+                ok = false,
+                error = e.message ?: e.javaClass.simpleName,
+                title = diagnosis?.title ?: problem?.title.orEmpty(),
+                advice = diagnosis?.advice ?: problem?.advice,
+                latencyMs = latency,
+                diagnosis = diagnosis,
+            )
+        }
     }
 
     fun setActive(id: String) {
@@ -451,7 +565,10 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
 
     fun addServer(config: ServerConfig) {
         repository.forget(config.id)
-        viewModelScope.launch { store.add(config) }
+        viewModelScope.launch {
+            store.add(config)
+            if (activeServer.value?.id == config.id) refreshConnection(config)
+        }
     }
 
     suspend fun addServerSync(config: ServerConfig) {
@@ -476,7 +593,12 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
 data class ServerProbeResult(
     val ok: Boolean,
     val version: String = "",
+    /** Raw transport text, shown as a details line under the friendly [title]/[advice]. */
     val error: String = "",
+    val title: String = "",
+    val advice: String? = null,
+    val latencyMs: Long? = null,
+    val diagnosis: dev.opencode.mobile.data.net.Diagnosis? = null,
 )
 
 enum class ConnectionStatus { CHECKING, CONNECTED, OFFLINE }

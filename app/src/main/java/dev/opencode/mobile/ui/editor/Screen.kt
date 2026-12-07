@@ -173,6 +173,7 @@ class ScreenController(
 
     private val _ui = MutableStateFlow(ScreenUi())
     val ui: StateFlow<ScreenUi> = _ui
+    val helperState: StateFlow<HelperState> = helper.state
     private var decoder: H264Decoder? = null
 
     init {
@@ -244,6 +245,9 @@ class ScreenController(
     fun supports(serial: String): Boolean =
         (if (isSimulatorSerial(serial)) "simscreen" else "screen") in HelperManager.features(helper.state.value)
 
+    /** Re-probe the helper after installing its missing tool. */
+    fun retryHelper() = helper.refresh()
+
     companion object {
         fun available(state: HelperState) = HelperManager.features(state).let { "screen" in it || "simscreen" in it }
     }
@@ -260,6 +264,8 @@ fun DeviceScreen(screen: ScreenController, serial: String?, deviceLabel: String?
     var surface by remember { mutableStateOf<Surface?>(null) }
     var wanted by remember(serial) { mutableStateOf(!isThisPhone) }
     var attempt by remember { mutableStateOf(0) }
+    val live = ui.state == "live"
+    val supported = serial != null && screen.supports(serial)
     DisposableEffect(serial, surface, wanted, attempt) {
         val s = surface
         // Captured now: `wanted` is a state delegate, so reading it inside onDispose would see the
@@ -272,12 +278,20 @@ fun DeviceScreen(screen: ScreenController, serial: String?, deviceLabel: String?
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
             // On an iOS simulator: Back = swipe from the left edge, Recents = app switcher, Dev menu = shake.
             val ios = serial != null && isSimulatorSerial(serial)
-            IconButton(onClick = { screen.key("back") }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = if (ios) "Back (edge swipe)" else "Back", tint = c.textSecondary) }
-            IconButton(onClick = { screen.key("home") }) { Icon(Icons.Outlined.Circle, contentDescription = "Home", tint = c.textSecondary) }
-            IconButton(onClick = { screen.key("recents") }) { Icon(Icons.Outlined.CropSquare, contentDescription = if (ios) "App switcher" else "Recent apps", tint = c.textSecondary) }
-            IconButton(onClick = { screen.key("menu") }) { Icon(Icons.Outlined.Menu, contentDescription = if (ios) "Dev menu (shake)" else "Dev menu", tint = c.textSecondary) }
-            IconButton(onClick = { wanted = !wanted }) {
-                Icon(Icons.Outlined.StopCircle, contentDescription = if (wanted) "Stop screen" else "Show screen", tint = if (wanted) c.errorText else c.textSecondary)
+            IconButton(onClick = { screen.key("back") }, enabled = live) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = if (ios) "Back (edge swipe)" else "Back", tint = if (live) c.textSecondary else c.faint) }
+            IconButton(onClick = { screen.key("home") }, enabled = live) { Icon(Icons.Outlined.Circle, contentDescription = "Home", tint = if (live) c.textSecondary else c.faint) }
+            IconButton(onClick = { screen.key("recents") }, enabled = live) { Icon(Icons.Outlined.CropSquare, contentDescription = if (ios) "App switcher" else "Recent apps", tint = if (live) c.textSecondary else c.faint) }
+            IconButton(onClick = { screen.key("menu") }, enabled = live) { Icon(Icons.Outlined.Menu, contentDescription = if (ios) "Dev menu (shake)" else "Dev menu", tint = if (live) c.textSecondary else c.faint) }
+            IconButton(onClick = { wanted = !wanted }, enabled = supported) {
+                Icon(
+                    Icons.Outlined.StopCircle,
+                    contentDescription = if (wanted) "Stop screen" else "Show screen",
+                    tint = when {
+                        !supported -> c.faint
+                        wanted -> c.errorText
+                        else -> c.textSecondary
+                    },
+                )
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

@@ -15,20 +15,12 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,9 +35,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.opencode.mobile.R
+import dev.opencode.mobile.ui.common.Banner
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -86,12 +81,18 @@ internal fun XtermTerminalView(
     onAskAgent: ((String) -> Unit)? = null,
     onToggleTerminal: (() -> Unit)? = null,
     fontSizeSp: Float = 12f,
+    renderer: String = "xterm",
+    xtermSupported: Boolean = true,
+    webViewLabel: String = "unknown",
+    onRenderer: (String) -> Unit = {},
+    keysVisible: Boolean = true,
+    onToggleKeys: () -> Unit = {},
 ) {
     val ui by vm.ui.collectAsState()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val defaultBg = MaterialTheme.colorScheme.surface
-    val defaultFg = MaterialTheme.colorScheme.onSurface
+    val defaultBg = TerminalPalette.background
+    val defaultFg = TerminalPalette.foreground
     val webVersion = remember(context) { webViewVersionLabel(context) }
 
     val holder = remember { WebViewHolder() }
@@ -99,6 +100,7 @@ internal fun XtermTerminalView(
     var frames by remember { mutableIntStateOf(0) }
     var termSize by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var jsError by remember { mutableStateOf<String?>(null) }
+    val clearGeneration by vm.clearGeneration.collectAsState()
 
     // If xterm never reports ready the terminal would silently stay blank — say so instead.
     LaunchedEffect(ready) {
@@ -130,102 +132,81 @@ internal fun XtermTerminalView(
                 onRelease = { holder.web = null },
             )
 
-            jsError?.let { message ->
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+            if (ready == 0 && jsError == null) {
+                Column(
+                    Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text(
-                            "xterm.js problem",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                        Text(
-                            "$message · WebView $webVersion",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = onUseNative) { Text("Use native renderer") }
-                            TextButton(onClick = { jsError = null }) { Text("Dismiss") }
-                        }
-                    }
+                    CircularProgressIndicator(Modifier.size(20.dp), color = TerminalPalette.cursor, strokeWidth = 1.5.dp)
+                    Text(
+                        "Starting xterm.js…",
+                        fontSize = 11.sp,
+                        color = TerminalPalette.muted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
+            }
+
+            jsError?.let { message ->
+                Banner(
+                    text = "xterm.js problem · $message · WebView $webVersion",
+                    error = true,
+                    onDismiss = { jsError = null },
+                    actionLabel = "Use native",
+                    onAction = onUseNative,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(8.dp),
+                )
             }
         }
 
-        KeyRow(
-            ctrl = false,
-            onCtrlToggle = {},
-            showCtrl = false,
-            onKey = { key -> vm.send(key) },
+        if (keysVisible) {
+            KeyRow(
+                ctrl = false,
+                onCtrlToggle = {},
+                showCtrl = false,
+                onKey = { key -> vm.send(key) },
+            )
+        }
+
+        TerminalActionBar(
+            connected = ui.connected,
+            status = when {
+                jsError != null -> "xterm.js error"
+                ready == 0 -> "starting xterm.js…"
+                frames == 0 -> {
+                    val size = termSize?.let { "${it.first}×${it.second}" } ?: "no size reported"
+                    "xterm ready · $size · no output received"
+                }
+                ui.connected -> "connected"
+                ui.status == "paused" -> "paused"
+                else -> ui.status
+            },
+            onCopyVisible = { holder.js("window.__ocCopy && window.__ocCopy(true)") },
+            onCopyAll = { holder.js("window.__ocCopy && window.__ocCopy(false)") },
+            onAskVisible = onAskAgent?.let { { holder.js("window.__ocAskAgent && window.__ocAskAgent(true)") } },
+            onAskAll = onAskAgent?.let { { holder.js("window.__ocAskAgent && window.__ocAskAgent(false)") } },
+            onPaste = {
+                val text = clipboard.getText()?.text
+                if (!text.isNullOrEmpty()) {
+                    // Route through xterm (base64 so newlines/quotes survive) for bracketed paste.
+                    val b64 = Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                    holder.js("window.__ocPaste64 && window.__ocPaste64('$b64')")
+                }
+            },
+            onKeyboard = {
+                holder.web?.requestFocus()
+                holder.js("window.__ocFocus && window.__ocFocus()")
+            },
+            keysVisible = keysVisible,
+            onToggleKeys = onToggleKeys,
+            renderer = renderer,
+            xtermSupported = xtermSupported,
+            webViewLabel = webViewLabel,
+            onRenderer = onRenderer,
+            onClear = { holder.js("window.__ocClear && window.__ocClear()") },
+            onDetach = { vm.detach() },
         )
-
-        if (!ui.connected) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    ui.status,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { ui.active?.let { vm.attach(it) } }) { Text("Reconnect") }
-            }
-        }
-
-        Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    when {
-                        jsError != null -> "xterm.js error — see banner"
-                        ready == 0 -> "starting xterm.js…"
-                        frames == 0 -> {
-                            val size = termSize?.let { "${it.first}×${it.second}" } ?: "no size reported"
-                            "xterm ready · $size · no output received"
-                        }
-                        ui.connected -> "tap to type"
-                        else -> ui.status
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (jsError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { holder.js("window.__ocCopy && window.__ocCopy(true)") }) {
-                    Icon(Icons.Filled.ContentCopy, contentDescription = "Copy")
-                    Spacer(Modifier.width(4.dp))
-                    Text("Copy")
-                }
-                if (onAskAgent != null) {
-                    TextButton(onClick = { holder.js("window.__ocAskAgent && window.__ocAskAgent(true)") }) { Text("Ask agent") }
-                }
-                TextButton(onClick = {
-                    val text = clipboard.getText()?.text
-                    if (!text.isNullOrEmpty()) {
-                        // Route through xterm (base64 so newlines/quotes survive) for bracketed paste.
-                        val b64 = Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                        holder.js("window.__ocPaste64 && window.__ocPaste64('$b64')")
-                    }
-                }) { Text("Paste") }
-                TextButton(onClick = {
-                    holder.web?.requestFocus()
-                    holder.js("window.__ocFocus && window.__ocFocus()")
-                }) {
-                    Icon(Icons.Filled.Keyboard, contentDescription = "Show keyboard")
-                    Spacer(Modifier.width(4.dp))
-                    Text("Keyboard")
-                }
-                TextButton(onClick = { vm.detach() }) { Text("Detach") }
-            }
-        }
     }
 
     // Paint the palette into xterm as soon as it is up, and whenever the app theme changes.
@@ -240,17 +221,22 @@ internal fun XtermTerminalView(
         holder.js("window.__ocSetFontSize && window.__ocSetFontSize($fontSizeSp)")
     }
 
+    // Clear scrollback is a local operation: keep the shell state, wipe what is on screen.
+    LaunchedEffect(clearGeneration, ready) {
+        if (ready == 0) return@LaunchedEffect
+        holder.js("window.__ocClear && window.__ocClear()")
+    }
+
     // Start draining once xterm.js reports it is laid out. The VM buffers the PTY stream until then,
     // so nothing is lost between attaching and the WebView finishing its load.
     LaunchedEffect(ready, holder) {
         val web = holder.web ?: return@LaunchedEffect
         if (ready == 0) return@LaunchedEffect
+        // A new WebView always starts empty (panel hide/show, tab switch, rotation). Ask for a full
+        // replay rather than waiting for the shell's next line — otherwise it looks blank.
+        vm.reattach()
         // Overflowed while loading? Ask for a clean full replay rather than a torn escape sequence.
         if (vm.consumeRawDropped()) vm.reattach()
-        // A new WebView always starts empty. Hide/show of the Code panel (and a tab switch) tears it
-        // down, so ask for a full replay instead of waiting for the shell's next line of output —
-        // otherwise a restored terminal looks blank ("no output received").
-        vm.reattach()
         val pending = StringBuilder()
         var lastGeneration = vm.attachGeneration.value
         fun flush() {
@@ -404,7 +390,7 @@ private fun scriptOf(context: Context, path: String): String =
 private fun themeJson(bg: Color, fg: Color): String {
     val ansi = Ansi16.joinToString(",\"", "\"", "\"") { hex(it) }
     return "{\"bg\":\"${hex(bg)}\",\"fg\":\"${hex(fg)}\",\"cursor\":\"${hex(fg)}\"," +
-        "\"selection\":\"#40407080\",\"names\":$ANSI_NAMES,\"ansi\":[$ansi]}"
+        "\"selection\":\"#4A9EFF66\",\"names\":$ANSI_NAMES,\"ansi\":[$ansi]}"
 }
 
 private fun hex(color: Color) = String.format(Locale.US, "#%06X", 0xFFFFFF and color.toArgb())
@@ -466,7 +452,9 @@ private class TerminalAssetClient(
     }
 
     private fun url(request: WebResourceRequest) = request.url.toString()
-}private class TerminalBridge(
+}
+
+private class TerminalBridge(
     private val vm: TerminalViewModel,
     private val copyTo: (String) -> Unit,
     private val failTo: (String) -> Unit,

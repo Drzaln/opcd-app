@@ -27,4 +27,13 @@ class RepositoryCacheTest {
         assertNotSame(old, edited)
         assertEquals("http://100.101.102.103:4100", edited.server.baseUrl)
     }
+
+    /** The old form could save a scheme-less address (cleared field); building Retrofit must not throw. */
+    @Test
+    fun malformedSavedAddressesNeverThrow() {
+        val legacy = repo.apiFor(ServerConfig(id = "legacy", baseUrl = "100.101.102.103:4096"))
+        assertEquals("100.101.102.103:4096", legacy.server.baseUrl)
+        repo.probeApi(ServerConfig(id = "", baseUrl = ""))
+        repo.probeApi(ServerConfig(id = "", baseUrl = "http://"))
+    }
 }

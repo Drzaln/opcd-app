@@ -1,10 +1,7 @@
 package dev.opencode.mobile.ui.editor
 
-import androidx.compose.ui.draw.drawBehind
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,66 +14,60 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -87,24 +78,35 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.activity.ComponentActivity
 import dev.opencode.mobile.AppViewModel
 import dev.opencode.mobile.OpenCodeApp
 import dev.opencode.mobile.data.net.GitChange
 import dev.opencode.mobile.data.net.GitResult
+import dev.opencode.mobile.data.net.HelperState
 import dev.opencode.mobile.data.net.ServerConfig
+import dev.opencode.mobile.ui.common.Banner
 import dev.opencode.mobile.ui.common.ConnectionIndicator
-import dev.opencode.mobile.ui.common.DiffKind
 import dev.opencode.mobile.ui.common.DiffLine
+import dev.opencode.mobile.ui.common.EmptyState
 import dev.opencode.mobile.ui.common.HorizontalSplit
 import dev.opencode.mobile.ui.common.MarkdownPreview
+import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.OcSheet
+import dev.opencode.mobile.ui.common.SearchField
+import dev.opencode.mobile.ui.common.focusRing
+import dev.opencode.mobile.ui.common.pinchToZoom
 import dev.opencode.mobile.ui.common.rememberPaneState
+import dev.opencode.mobile.ui.common.FontScale
 import dev.opencode.mobile.ui.file.FileViewerScreen
 import dev.opencode.mobile.ui.terminal.MIN_WEBVIEW_CHROME
 import dev.opencode.mobile.ui.terminal.webViewChromeMajor
 import dev.opencode.mobile.ui.terminal.webViewVersionLabel
-import dev.opencode.mobile.ui.common.pinchToZoom
-import dev.opencode.mobile.ui.common.FontScale
+import dev.opencode.mobile.ui.theme.OcRadius
+import dev.opencode.mobile.ui.theme.OcSize
+import dev.opencode.mobile.ui.theme.OcSpace
 import dev.opencode.mobile.ui.theme.OcTheme
+import dev.opencode.mobile.ui.theme.OcType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
@@ -134,8 +136,10 @@ fun editorSupported(): Boolean {
     return remember(context) { webViewChromeMajor(context)?.let { it >= MIN_WEBVIEW_CHROME } ?: true }
 }
 
-/** Phone editor route: app bar, path bar with Save, tabs, CodeMirror, accessory key row. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Phone editor route: a compact top bar (project · server · save · menu), the tab/status strip, the
+ * CodeMirror surface, and the key row — four rows around the document, no duplicated path line.
+ */
 @Composable
 fun EditorScreen(
     appVm: AppViewModel,
@@ -172,161 +176,200 @@ fun EditorScreen(
         )
     }
 
-    Scaffold(
-        modifier = Modifier.imePadding(),
-        containerColor = OcTheme.colors.bg,
-        topBar = {
-            EditorAppBar(
-                appVm = appVm,
-                server = server,
-                onBack = { if (ui.dirtyTabs.isNotEmpty()) leaveGuard = true else onBack() },
-                vm = vm,
-                onViewReadOnly = onViewReadOnly,
-            )
-        },
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            PathBar(vm = vm)
-            EditorPane(vm = vm, modifier = Modifier.weight(1f), onViewReadOnly = onViewReadOnly, appVm = appVm, serverId = serverId)
-        }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(OcTheme.colors.bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .editorShortcuts(vm),
+    ) {
+        EditorTopBar(
+            appVm = appVm,
+            server = server,
+            ui = ui,
+            vm = vm,
+            onBack = { if (ui.dirtyTabs.isNotEmpty()) leaveGuard = true else onBack() },
+            onViewReadOnly = onViewReadOnly,
+        )
+        EditorDivider()
+        EditorPane(
+            vm = vm,
+            appVm = appVm,
+            serverId = serverId,
+            onViewReadOnly = onViewReadOnly,
+            modifier = Modifier.weight(1f),
+            showGit = true,
+            inlineStatus = false,
+            alwaysShowKeys = true,
+            onAskAgent = onAskAgent,
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EditorAppBar(
+private fun EditorTopBar(
     appVm: AppViewModel,
     server: ServerConfig,
-    onBack: () -> Unit,
+    ui: EditorUi,
     vm: EditorViewModel,
+    onBack: () -> Unit,
     onViewReadOnly: (String) -> Unit,
 ) {
+    val c = OcTheme.colors
     val dir by appVm.currentDirectory.collectAsState()
     val connection by appVm.connection.collectAsState()
-    TopAppBar(
-        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") } },
-        title = {
-            Column {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = OcSize.appBar).padding(horizontal = OcSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OcIconButton(
+            Icons.AutoMirrored.Outlined.ArrowBack,
+            contentDescription = "Back",
+            onClick = onBack,
+            tint = c.textPrimary,
+        )
+        Column(Modifier.weight(1f).padding(horizontal = OcSpace.xs)) {
+            Text(
+                dir?.trimEnd('/')?.substringAfterLast('/') ?: "Project",
+                style = OcType.appBarTitle(),
+                color = c.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    dir?.trimEnd('/')?.substringAfterLast('/') ?: "Project",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
+                    server.name.ifBlank { "Mac" },
+                    fontSize = 11.sp,
+                    color = c.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(server.name.ifBlank { "Mac" }, fontSize = 12.sp, color = OcTheme.colors.textSecondary, maxLines = 1)
-                    ConnectionIndicator(state = connection, onRecheck = { appVm.refreshConnection() })
-                }
+                ConnectionIndicator(state = connection, onRecheck = { appVm.refreshConnection() })
             }
-        },
-        actions = {
-            IconButton(onClick = { vm.showPalette(true) }) { Icon(Icons.Outlined.Search, contentDescription = "Go to file") }
-            PreviewAction(vm = vm)
-            MetroAction(appVm = appVm, vm = vm)
-            AndroidAction(appVm = appVm, vm = vm)
-            EditorOverflowMenu(vm = vm, onViewReadOnly = onViewReadOnly)
-        },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = OcTheme.colors.bg),
-    )
+        }
+        ui.activeTab?.let { SaveStatusButton(vm = vm, tab = it) }
+        OcIconButton(
+            icon = Icons.Outlined.Search,
+            contentDescription = "Go to file",
+            onClick = { vm.showPalette(true) },
+        )
+        PreviewAction(vm = vm)
+        EditorOverflowMenu(vm = vm, onViewReadOnly = onViewReadOnly, asSheet = true)
+    }
 }
 
+private data class EditorMenuEntry(
+    val label: String,
+    val enabled: Boolean = true,
+    val danger: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/** Overflow actions: a bottom sheet on phones, a dropdown on the wide header. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun EditorOverflowMenu(vm: EditorViewModel, onViewReadOnly: (String) -> Unit) {
+fun EditorOverflowMenu(vm: EditorViewModel, onViewReadOnly: (String) -> Unit, asSheet: Boolean = false) {
     val ui by vm.ui.collectAsState()
+    val preview by vm.preview.collectAsState()
     var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Find and replace") }, onClick = { open = false; vm.command("find") })
-            DropdownMenuItem(text = { Text("Go to line") }, onClick = { open = false; vm.command("goToLine") })
-            val preview by vm.preview.collectAsState()
-            if (ui.activeTab?.language == EditorLanguage.MARKDOWN) {
-                DropdownMenuItem(
-                    text = { Text(if (preview.open) "Hide markdown preview" else "Preview markdown") },
-                    onClick = { open = false; vm.togglePreview() },
-                )
+    val tab = ui.activeTab
+    val entries = buildList {
+        add(EditorMenuEntry("Go to file") { vm.showPalette(true) })
+        add(EditorMenuEntry("Find and replace") { vm.command("find") })
+        add(EditorMenuEntry("Go to line") { vm.command("goToLine") })
+        val comment = tab?.language?.comment
+        add(
+            EditorMenuEntry(
+                if (comment?.supported == false) "Comments not supported (${tab.language.label})" else "Toggle comment",
+                enabled = comment?.supported == true,
+            ) { vm.toggleComment() },
+        )
+        add(EditorMenuEntry(if (ui.softWrap) "Soft wrap: on" else "Soft wrap: off") { vm.toggleWrap() })
+        if (tab?.language == EditorLanguage.MARKDOWN) {
+            add(EditorMenuEntry(if (preview.open) "Hide markdown preview" else "Preview markdown") { vm.togglePreview() })
+        }
+        if (tab?.language in LSP_LANGUAGES) {
+            when (ui.lsp) {
+                LspStatus.READY -> {
+                    add(EditorMenuEntry("Go to definition") { vm.command("definition") })
+                    add(EditorMenuEntry("Find references") { vm.command("references") })
+                    add(EditorMenuEntry("Rename symbol") { vm.command("rename") })
+                    add(EditorMenuEntry("Signature help") { vm.command("signature") })
+                    add(EditorMenuEntry("Format document") { vm.command("format") })
+                    add(EditorMenuEntry("Problems") { vm.command("problems") })
+                }
+                LspStatus.STARTING -> add(EditorMenuEntry("Language server starting…", enabled = false) {})
+                LspStatus.FAILED -> add(EditorMenuEntry("Restart language server") { vm.retryLsp() })
+                LspStatus.OFF -> add(EditorMenuEntry("Language server: pair the Mac helper", enabled = false) {})
             }
-            DropdownMenuItem(
-                text = { Text(if (ui.softWrap) "Soft wrap: on" else "Soft wrap: off") },
-                onClick = { open = false; vm.toggleWrap() },
-            )
-            DropdownMenuItem(text = { Text("Toggle comment") }, onClick = { open = false; vm.command("toggleComment") })
-            if (ui.lsp == LspStatus.READY && ui.activeTab?.language in LSP_LANGUAGES) {
-                DropdownMenuItem(text = { Text("Go to definition") }, onClick = { open = false; vm.command("definition") })
-                DropdownMenuItem(text = { Text("Rename symbol") }, onClick = { open = false; vm.command("rename") })
-                DropdownMenuItem(text = { Text("Find references") }, onClick = { open = false; vm.command("references") })
-                DropdownMenuItem(text = { Text("Problems") }, onClick = { open = false; vm.command("problems") })
-                DropdownMenuItem(text = { Text("Format document") }, onClick = { open = false; vm.command("format") })
+        }
+        add(EditorMenuEntry("Redo") { vm.command("redo") })
+        add(EditorMenuEntry("Undo") { vm.command("undo") })
+        if (tab != null) {
+            add(EditorMenuEntry("Ask agent about selection") { vm.command("askAgent") })
+            add(EditorMenuEntry("View read-only") { onViewReadOnly(tab.path) })
+            add(EditorMenuEntry("Close tab") { vm.requestClose(tab.path) })
+        }
+    }
+    if (asSheet) {
+        OcIconButton(Icons.Outlined.MoreVert, contentDescription = "Editor actions", onClick = { open = true })
+        if (open) {
+            OcSheet("Editor actions", onDismissRequest = { open = false }) {
+                Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                    for (entry in entries) {
+                        EditorMenuRow(entry) { open = false; entry.onClick() }
+                    }
+                }
             }
-            DropdownMenuItem(text = { Text("Redo") }, onClick = { open = false; vm.command("redo") })
-            ui.active?.let { path ->
-                DropdownMenuItem(text = { Text("Ask agent about selection") }, onClick = { open = false; vm.command("askAgent") })
-                DropdownMenuItem(text = { Text("View read-only") }, onClick = { open = false; onViewReadOnly(path) })
-                DropdownMenuItem(text = { Text("Close tab") }, onClick = { open = false; vm.requestClose(path) })
+        }
+    } else {
+        Box {
+            OcIconButton(Icons.Outlined.MoreVert, contentDescription = "Editor actions", onClick = { open = true })
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                for (entry in entries) {
+                    DropdownMenuItem(
+                        text = { Text(entry.label) },
+                        enabled = entry.enabled,
+                        onClick = { open = false; entry.onClick() },
+                    )
+                }
             }
         }
     }
 }
 
-/** "src/screens/Signup.tsx  [Save]" — the phone's save affordance from the mockup. */
 @Composable
-private fun PathBar(vm: EditorViewModel) {
-    val ui by vm.ui.collectAsState()
-    val tab = ui.activeTab ?: return
+private fun EditorMenuRow(entry: EditorMenuEntry, onClick: () -> Unit) {
     val c = OcTheme.colors
     Row(
-        Modifier.fillMaxWidth().background(c.bg).padding(horizontal = 16.dp, vertical = 6.dp),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = OcSize.touch)
+            .clip(RoundedCornerShape(OcRadius.control))
+            .then(if (entry.enabled) Modifier.focusRing(RoundedCornerShape(OcRadius.control)).clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = OcSpace.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            tab.path,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
-            color = c.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.StartEllipsis,
-            modifier = Modifier.weight(1f),
+            entry.label,
+            fontSize = 15.sp,
+            color = when {
+                !entry.enabled -> c.faint
+                entry.danger -> c.red
+                else -> c.textPrimary
+            },
+            maxLines = 2,
         )
-        SaveButton(vm = vm, tab = tab)
-    }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
-}
-
-@Composable
-fun SaveButton(vm: EditorViewModel, tab: EditorTab) {
-    val c = OcTheme.colors
-    val saving = tab.status == SaveStatus.SAVING
-    // Filled only when there's something to save; otherwise a quiet confirmation (still tappable).
-    if (tab.dirty || saving || tab.status == SaveStatus.FAILED) {
-        Button(
-            onClick = { vm.save(tab.path) },
-            enabled = !saving,
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = androidx.compose.ui.graphics.Color.White),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-            modifier = Modifier.heightIn(min = 36.dp),
-        ) {
-            if (saving) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = androidx.compose.ui.graphics.Color.White)
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(if (saving) "Saving" else "Save", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        }
-    } else {
-        Row(
-            Modifier.clip(RoundedCornerShape(10.dp)).clickable { vm.save(tab.path) }.heightIn(min = 36.dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Outlined.Check, contentDescription = null, tint = c.green, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Saved", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textSecondary)
-        }
     }
 }
 
 /**
  * Tabs + CodeMirror + key row + every editor dialog. Shared by the phone route and the wide layout.
+ * [inlineStatus] puts the language/cursor/saved status on the tab strip (tablet); otherwise it gets
+ * its own row under the tabs (phone). [alwaysShowKeys] keeps the key row visible in the phone layout.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -337,92 +380,86 @@ fun EditorPane(
     onViewReadOnly: (String) -> Unit,
     modifier: Modifier = Modifier,
     showGit: Boolean = true,
+    inlineStatus: Boolean = false,
+    alwaysShowKeys: Boolean = false,
+    onAskAgent: (String) -> Unit = {},
 ) {
-    val ui by vm.ui.collectAsState()
+    val uiState = vm.ui.collectAsState()
+    val ui = uiState.value
+    val preview by vm.preview.collectAsState()
+    val recentState = vm.recentFiles.collectAsState(initial = emptyList())
     val c = OcTheme.colors
     val supported = editorSupported()
     var changesOpen by remember { mutableStateOf(false) }
+    var lspHintDismissed by rememberSaveable { mutableStateOf(false) }
     val app = LocalContext.current.applicationContext as OpenCodeApp
+    val helperState by app.helper.state.collectAsState()
     val storedFont by app.serverStore.editorFontSize.collectAsState(initial = FontScale.DEFAULT_EDITOR)
-    var fontSp by remember { mutableFloatStateOf(storedFont) }
-    LaunchedEffect(storedFont) { if (fontSp != storedFont) fontSp = storedFont }
+    val fontSp = remember { mutableFloatStateOf(storedFont) }
+    LaunchedEffect(storedFont) { if (fontSp.floatValue != storedFont) fontSp.floatValue = storedFont }
     // Persist the last pinch/step value, not every animation frame.
     LaunchedEffect(Unit) {
-        snapshotFlow { fontSp }.drop(1).collectLatest { value ->
+        snapshotFlow { fontSp.floatValue }.drop(1).collectLatest { value ->
             delay(350)
             app.serverStore.setEditorFontSize(value)
         }
     }
+    val viewReadOnly = rememberUpdatedState(onViewReadOnly)
+    // The CodeMirror WebView must survive the preview opening in a different layout slot, so the
+    // editor surface is movable content: moving it keeps the WebView, undo history and IME state.
+    val editorSurface = remember(vm, appVm, serverId, supported) {
+        androidx.compose.runtime.movableContentOf {
+            EditorSurface(
+                vm = vm,
+                appVm = appVm,
+                serverId = serverId,
+                supported = supported,
+                ui = uiState.value,
+                recent = recentState.value,
+                fontSp = fontSp,
+                onViewReadOnly = { path -> viewReadOnly.value(path) },
+            )
+        }
+    }
 
-    Column(modifier.background(c.bg)) {
-        EditorTabs(vm = vm, ui = ui, showGit = showGit, onOpenChanges = { changesOpen = true })
+    Column(modifier.background(c.bg).editorShortcuts(vm)) {
+        EditorTabStrip(
+            vm = vm,
+            ui = ui,
+            inlineStatus = inlineStatus,
+            showBranch = showGit,
+            onOpenChanges = { changesOpen = true },
+        )
         ui.error?.let { message ->
-            Row(
-                Modifier.fillMaxWidth().background(c.errorBg).padding(start = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(message, color = c.errorText, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
-                IconButton(onClick = { vm.clearError() }) { Icon(Icons.Outlined.Close, contentDescription = "Dismiss", tint = c.errorText) }
-            }
+            Banner(
+                text = message,
+                error = true,
+                onDismiss = { vm.clearError() },
+                modifier = Modifier.padding(horizontal = OcSpace.md, vertical = OcSpace.xs),
+            )
         }
         ui.notice?.let { message ->
-            Row(
-                Modifier.fillMaxWidth().background(c.surface).padding(start = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(message, color = c.textBody, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
-                IconButton(onClick = { vm.clearNotice() }) { Icon(Icons.Outlined.Close, contentDescription = "Dismiss", tint = c.textSecondary) }
-            }
+            Banner(
+                text = message,
+                error = false,
+                onDismiss = { vm.clearNotice() },
+                modifier = Modifier.padding(horizontal = OcSpace.md, vertical = OcSpace.xs),
+            )
         }
+        LspNotice(
+            vm = vm,
+            ui = ui,
+            supported = supported,
+            helperReady = helperState is HelperState.Ready,
+            dismissed = lspHintDismissed,
+            onDismiss = { lspHintDismissed = true },
+            onRetry = { appVm.refreshHelper(); vm.retryLsp() },
+        )
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val preview by vm.preview.collectAsState()
             val showPreview = preview.open && supported && ui.tabs.isNotEmpty()
-            val editorContent: @Composable () -> Unit = {
-                Box(Modifier.fillMaxSize()) {
-                    when {
-                        !supported -> {
-                            Column(Modifier.fillMaxSize()) {
-                                val context = LocalContext.current
-                                Text(
-                                    "Editing needs WebView Chromium $MIN_WEBVIEW_CHROME+ (this device: ${webViewVersionLabel(context)}). Showing the file read-only — update Android System WebView to edit.",
-                                    color = c.errorText,
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.fillMaxWidth().background(c.errorBg).padding(12.dp),
-                                )
-                                ui.active?.let { FileViewerScreen(appVm = appVm, serverId = serverId, path = it, line = null, onBack = {}) }
-                            }
-                        }
-                        else -> EditorWebView(
-                            vm = vm,
-                            fontSizeSp = fontSp,
-                            modifier = Modifier.fillMaxSize().pinchToZoom(value = { fontSp }, onChange = { fontSp = it }),
-                        )
-                    }
-                    if (ui.tabs.isEmpty()) {
-                        Column(
-                            Modifier.fillMaxSize().background(c.bg).padding(24.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            if (ui.loading != null) {
-                                CircularProgressIndicator()
-                                Spacer(Modifier.height(12.dp))
-                                Text("Opening ${ui.loading!!.substringAfterLast('/')}…", color = c.textSecondary)
-                            } else {
-                                Text("No file open", color = c.textBody, fontWeight = FontWeight.SemiBold)
-                                Spacer(Modifier.height(6.dp))
-                                Text("Pick a file from the tree, or press Ctrl+P.", color = c.textSecondary, fontSize = 13.sp)
-                                Spacer(Modifier.height(12.dp))
-                                TextButton(onClick = { vm.showPalette(true) }) { Text("Go to file") }
-                            }
-                        }
-                    } else if (ui.loading != null) {
-                        CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(12.dp).size(20.dp), strokeWidth = 2.dp)
-                    }
-                }
-            }
             if (showPreview && maxWidth >= 720.dp) {
-                // Wide: editor │ preview, resizable. The editor WebView stays composed (no reload, no lost undo).
+                // Wide: editor | preview, resizable. The editor surface is movable content, so
+                // opening/closing the preview never tears down the WebView.
                 val previewPane = rememberPaneState("editor.preview", default = 400.dp, min = 260.dp, max = 700.dp)
                 HorizontalSplit(
                     state = previewPane,
@@ -431,15 +468,17 @@ fun EditorPane(
                     restMin = 320.dp,
                     paneLabel = "preview",
                     sized = { EditorPreviewPane(vm = vm, modifier = Modifier.fillMaxSize()) },
-                ) { editorContent() }
+                ) { editorSurface() }
             } else {
-                editorContent()
+                editorSurface()
                 // Phone: the preview covers the editor; it stays composed underneath.
                 if (showPreview) EditorPreviewPane(vm = vm, modifier = Modifier.fillMaxSize())
             }
         }
-        if (supported && ui.tabs.isNotEmpty() && ui.editorFocused && WindowInsets.isImeVisible) {
-            AccessoryKeyRow(vm = vm)
+        if (supported && ui.tabs.isNotEmpty() && !preview.open &&
+            (alwaysShowKeys || (ui.editorFocused && WindowInsets.isImeVisible))
+        ) {
+            EditorKeyRow(vm = vm)
         }
     }
 
@@ -464,7 +503,7 @@ fun EditorPane(
             text = {
                 Column {
                     Text("Renames \"$word\" in every file that uses it. Changed files open as tabs; save them to apply.", fontSize = 13.sp, color = c.textSecondary)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(OcSpace.sm))
                     OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(focus))
                 }
             },
@@ -472,180 +511,142 @@ fun EditorPane(
             dismissButton = { TextButton(onClick = { vm.renameTo(null) }) { Text("Cancel") } },
         )
     }
-    if (changesOpen) ChangesSheet(vm = vm, onDismiss = { changesOpen = false })
+    if (changesOpen) ChangesSheet(appVm = appVm, serverId = serverId, vm = vm, onAskAgent = onAskAgent, onDismiss = { changesOpen = false })
 }
 
+/**
+ * The editing surface (CodeMirror or the read-only fallback). Kept as movable content by [EditorPane]
+ * so the WebView survives the Markdown preview changing the layout.
+ */
 @Composable
-private fun EditorTabs(vm: EditorViewModel, ui: EditorUi, showGit: Boolean, onOpenChanges: () -> Unit) {
+private fun EditorSurface(
+    vm: EditorViewModel,
+    appVm: AppViewModel,
+    serverId: String,
+    supported: Boolean,
+    ui: EditorUi,
+    recent: List<String>,
+    fontSp: androidx.compose.runtime.MutableFloatState,
+    onViewReadOnly: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val c = OcTheme.colors
-    Column {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (tab in ui.tabs) {
-                val active = tab.path == ui.active
-                val accent = c.link
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (active) c.surface else androidx.compose.ui.graphics.Color.Transparent)
-                        // Active tab: an accent underline, so the open file is obvious at a glance.
-                        .then(if (active) Modifier.drawBehind {
-                            val h = 2.dp.toPx()
-                            drawRect(accent, topLeft = androidx.compose.ui.geometry.Offset(10.dp.toPx(), size.height - h), size = androidx.compose.ui.geometry.Size(size.width - 20.dp.toPx(), h))
-                        } else Modifier)
-                        .clickable { vm.select(tab.path) }
-                        .heightIn(min = 40.dp)
-                        .padding(start = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+    Box(modifier.fillMaxSize()) {
+        when {
+            !supported -> {
+                Column(Modifier.fillMaxSize()) {
+                    val context = LocalContext.current
                     Text(
-                        tab.name,
-                        fontSize = 12.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (active) c.textPrimary else c.textSecondary,
-                        maxLines = 1,
+                        "Editing needs WebView Chromium $MIN_WEBVIEW_CHROME+ (this device: ${webViewVersionLabel(context)}). Showing the file read-only — update Android System WebView to edit.",
+                        color = c.errorText,
+                        fontSize = 13.sp,
+                        modifier = Modifier.fillMaxWidth().background(c.errorBg).padding(12.dp),
                     )
-                    if (tab.dirty) {
-                        Spacer(Modifier.width(6.dp))
-                        Box(Modifier.size(7.dp).background(c.warning, CircleShape))
-                    }
-                    IconButton(onClick = { vm.requestClose(tab.path) }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close ${tab.name}", tint = c.textSecondary, modifier = Modifier.size(14.dp))
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        ui.active?.let { FileViewerScreen(appVm = appVm, serverId = serverId, path = it, line = null, onBack = {}) }
                     }
                 }
             }
+            else -> EditorWebView(
+                vm = vm,
+                fontSizeSp = fontSp.floatValue,
+                modifier = Modifier.fillMaxSize().pinchToZoom(
+                    value = { fontSp.floatValue },
+                    onChange = { fontSp.floatValue = it },
+                ),
+            )
         }
-        // Second row: git (left, opens Changes) and the "TypeScript · LSP ready · Saved" status (right).
-        val showBranch = showGit && ui.branch != null
-        if (showBranch || ui.activeTab != null) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(start = 8.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        if (ui.tabs.isEmpty()) {
+            Column(
+                Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState()).padding(OcSpace.xl),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (showBranch) {
-                    Row(
-                        Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onOpenChanges).heightIn(min = 36.dp).padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Outlined.AccountTree, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(gitLabel(ui), fontSize = 12.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (ui.loading != null) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(OcSpace.md))
+                    Text("Opening ${ui.loading!!.substringAfterLast('/')}…", color = c.textSecondary)
+                } else {
+                    EmptyState(
+                        icon = Icons.Outlined.Code,
+                        title = "No file open",
+                        body = "Pick a file from the tree, or press Ctrl+P.",
+                        action = "Go to file",
+                        onAction = { vm.showPalette(true) },
+                    )
+                    if (recent.isNotEmpty()) {
+                        SectionLabel("Recent")
+                        for (path in recent.take(4)) {
+                            RecentFileRow(path = path) { vm.open(path) }
+                        }
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                ui.activeTab?.let { tab ->
-                    Text(
-                        statusText(tab, ui.cursor, ui.lsp),
-                        fontSize = 11.sp,
-                        color = if (tab.status == SaveStatus.FAILED) c.errorText else c.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 8.dp),
-                    )
-                }
             }
+        } else if (ui.loading != null) {
+            CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(12.dp).size(20.dp), strokeWidth = 2.dp)
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
     }
 }
 
-fun gitLabel(ui: EditorUi): String {
-    val count = ui.changes?.size
-    return buildString {
-        append(ui.branch ?: "")
-        if (count != null) append(" · ").append(if (count == 0) "clean" else "$count changed")
-    }
-}
-
-private fun statusText(tab: EditorTab, cursor: Pair<Int, Int>?, lsp: LspStatus = LspStatus.OFF): String {
-    val status = when (tab.status) {
-        SaveStatus.SAVING -> "Saving…"
-        SaveStatus.SAVED -> if (tab.dirty) "Edited" else "Saved"
-        SaveStatus.FAILED -> "Failed: ${tab.message ?: "unknown error"}"
-        SaveStatus.IDLE -> tab.message ?: if (tab.dirty) "Edited" else "Saved"
-    }
-    val position = cursor?.let { " · Ln ${it.first}, Col ${it.second}" }.orEmpty()
-    val server = if (tab.language in LSP_LANGUAGES) when (lsp) {
-        LspStatus.READY -> " · LSP ready"
-        LspStatus.STARTING -> " · LSP starting…"
-        LspStatus.FAILED -> " · LSP off"
-        LspStatus.OFF -> ""
-    } else ""
-    return "${tab.language.label}$server · $status$position"
-}
-
-/** Coding keys above the soft keyboard; horizontally scrollable when it doesn't fit. */
+/** Helper-required / initializing / failed states for the TypeScript language server. */
 @Composable
-private fun AccessoryKeyRow(vm: EditorViewModel) {
+private fun LspNotice(
+    vm: EditorViewModel,
+    ui: EditorUi,
+    supported: Boolean,
+    helperReady: Boolean,
+    dismissed: Boolean,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    if (!supported) return
+    val tab = ui.activeTab ?: return
+    if (tab.language !in LSP_LANGUAGES) return
+    val modifier = Modifier.padding(horizontal = OcSpace.md, vertical = OcSpace.xs)
+    when {
+        ui.lsp == LspStatus.FAILED -> Banner(
+            text = "Language server failed${ui.lspMessage?.let { ": $it" }.orEmpty()}",
+            error = true,
+            onDismiss = onDismiss,
+            actionLabel = "Retry",
+            onAction = onRetry,
+            modifier = modifier,
+        )
+        ui.lsp == LspStatus.STARTING -> Banner(
+            text = "Starting the TypeScript language server…",
+            error = false,
+            modifier = modifier,
+        )
+        !helperReady && !dismissed -> Banner(
+            text = "Completions, hover and go-to-definition need the Mac helper. Pair it in Settings → Mac helper.",
+            error = false,
+            onDismiss = onDismiss,
+            actionLabel = "Retry",
+            onAction = onRetry,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+private fun RecentFileRow(path: String, onClick: () -> Unit) {
     val c = OcTheme.colors
-    val keys: List<Pair<String, () -> Unit>> = listOf(
-        "Ask" to { vm.command("askAgent") },
-        "Tab" to { vm.command("insertTab") },
-        "//" to { vm.command("toggleComment") },
-        "⇡" to { vm.command("addCursorAbove") },
-        "⇣" to { vm.command("addCursorBelow") },
-        "Sel+" to { vm.command("selectNextOccurrence") },
-        "←" to { vm.command("left") },
-        "→" to { vm.command("right") },
-        "{ }" to { vm.insert("{}") },
-        "( )" to { vm.insert("()") },
-        "[ ]" to { vm.insert("[]") },
-        "< >" to { vm.insert("<>") },
-        "=" to { vm.insert("=") },
-        "'" to { vm.insert("'") },
-        "\"" to { vm.insert("\"") },
-        ";" to { vm.insert(";") },
-    )
     Row(
         Modifier
             .fillMaxWidth()
-            .background(c.surface)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .heightIn(min = OcSize.touch)
+            .clip(RoundedCornerShape(OcRadius.control))
+            .clickable(onClick = onClick)
+            .padding(horizontal = OcSpace.sm),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        for ((label, action) in keys) {
-            KeyCap(
-                onClick = action,
-                description = when (label) {
-                    "←" -> "Cursor left"
-                    "→" -> "Cursor right"
-                    "⇡" -> "Add cursor above"
-                    "⇣" -> "Add cursor below"
-                    "Sel+" -> "Select next occurrence"
-                    "Ask" -> "Ask agent about selection"
-                    "//" -> "Toggle comment"
-                    else -> label
-                },
-            ) {
-                Text(label, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = c.textPrimary)
-            }
-        }
-        KeyCap(onClick = { vm.command("undo") }, description = "Undo") {
-            Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null, tint = c.textPrimary, modifier = Modifier.size(16.dp))
+        Icon(Icons.Outlined.Description, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(OcSpace.sm))
+        Column(Modifier.weight(1f)) {
+            Text(path.substringAfterLast('/'), fontSize = 14.sp, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(path, fontSize = 11.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.StartEllipsis)
         }
     }
-}
-
-@Composable
-private fun KeyCap(onClick: () -> Unit, description: String, content: @Composable () -> Unit) {
-    val c = OcTheme.colors
-    // Not focusable: tapping a key must not pull focus (and the IME) away from the editor.
-    Box(
-        Modifier
-            .heightIn(min = 44.dp)
-            .widthIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(c.bg)
-            .border(1.dp, c.border, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = description }
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) { content() }
 }
 
 @Composable
@@ -663,7 +664,7 @@ private fun ConflictDialog(vm: EditorViewModel, conflict: SaveConflict) {
                     fontSize = 14.sp,
                 )
                 if (conflict.showDiff) {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text("Mac version → your version", fontSize = 12.sp, color = c.textSecondary)
                     Spacer(Modifier.height(4.dp))
                     DiffList(conflict.diff, Modifier.heightIn(max = 360.dp))
@@ -688,9 +689,9 @@ fun DiffList(lines: List<DiffLine>, modifier: Modifier = Modifier) {
         items(lines.size) { index ->
             val line = lines[index]
             val (bg, fg, sign) = when (line.kind) {
-                DiffKind.ADD -> Triple(c.greenBg, c.textPrimary, "+")
-                DiffKind.DEL -> Triple(c.errorBg, c.errorText, "-")
-                DiffKind.CONTEXT -> Triple(androidx.compose.ui.graphics.Color.Transparent, c.textBody, " ")
+                dev.opencode.mobile.ui.common.DiffKind.ADD -> Triple(c.greenBg, c.textPrimary, "+")
+                dev.opencode.mobile.ui.common.DiffKind.DEL -> Triple(c.errorBg, c.errorText, "-")
+                dev.opencode.mobile.ui.common.DiffKind.CONTEXT -> Triple(androidx.compose.ui.graphics.Color.Transparent, c.textBody, " ")
             }
             Text(
                 "$sign ${line.text}",
@@ -699,17 +700,18 @@ fun DiffList(lines: List<DiffLine>, modifier: Modifier = Modifier) {
                 color = fg,
                 softWrap = false,
                 maxLines = 1,
-                modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 6.dp, vertical = 1.dp),
+                modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
         if (lines.isEmpty()) item { Text("No differences", color = c.textSecondary, modifier = Modifier.padding(8.dp)) }
     }
 }
 
-/** Ctrl+P / top-bar "Go to file": fuzzy file find, recent files when the query is empty. */
+/** Ctrl+P / top-bar "Go to file": open tabs + recent files when empty, fuzzy file find otherwise. */
 @Composable
 private fun GoToFileDialog(vm: EditorViewModel) {
     val c = OcTheme.colors
+    val ui by vm.ui.collectAsState()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<String>>(emptyList()) }
     val recent by vm.recentFiles.collectAsState(initial = emptyList())
@@ -720,34 +722,36 @@ private fun GoToFileDialog(vm: EditorViewModel) {
         delay(200)
         results = vm.findFiles(query.trim())
     }
-    val shown = if (query.isBlank()) recent else results
+    val shown = if (query.isBlank()) (ui.tabs.map { it.path } + recent).distinct() else results
     AlertDialog(
         onDismissRequest = { vm.showPalette(false) },
         title = { Text("Go to file") },
         text = {
             Column {
-                dev.opencode.mobile.ui.common.SearchField(
+                SearchField(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = "File name",
                     focusRequester = focus,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(8.dp))
-                if (query.isBlank() && recent.isNotEmpty()) SectionLabel("Recent")
+                Spacer(Modifier.height(OcSpace.sm))
+                if (query.isBlank() && shown.isNotEmpty()) {
+                    SectionLabel(if (ui.tabs.isEmpty()) "Recent" else "Open tabs")
+                }
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(shown, key = { it }) { path ->
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(OcRadius.control))
                                 .clickable { vm.showPalette(false); vm.open(path) }
-                                .heightIn(min = 48.dp)
-                                .padding(horizontal = 8.dp),
+                                .heightIn(min = OcSize.touch)
+                                .padding(horizontal = OcSpace.sm),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(Icons.Outlined.Description, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(8.dp))
                             Column {
                                 Text(path.substringAfterLast('/'), fontSize = 14.sp, color = c.textPrimary, maxLines = 1)
                                 Text(path, fontSize = 11.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.StartEllipsis)
@@ -777,9 +781,21 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 /** Git "Changes": changed files → diff, plus Commit… (`git add -A && git commit -m`). No push yet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChangesSheet(vm: EditorViewModel, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = OcTheme.colors.surface) {
-        ChangesPanel(vm = vm, modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 640.dp))
+fun ChangesSheet(
+    appVm: AppViewModel,
+    serverId: String,
+    vm: EditorViewModel,
+    onAskAgent: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = OcTheme.colors.popup) {
+        dev.opencode.mobile.ui.diff.GitPane(
+            appVm = appVm,
+            serverId = serverId,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp, max = 640.dp),
+            onOpenFile = { path, line -> vm.open(path, line) },
+            onAskAgent = onAskAgent,
+        )
     }
 }
 
@@ -1062,13 +1078,12 @@ fun PreviewAction(vm: EditorViewModel) {
     val preview by vm.preview.collectAsState()
     if (ui.activeTab?.language != EditorLanguage.MARKDOWN) return
     val c = OcTheme.colors
-    IconButton(onClick = vm::togglePreview) {
-        Icon(
-            if (preview.open) Icons.Outlined.Code else Icons.Outlined.Visibility,
-            contentDescription = if (preview.open) "Hide preview" else "Show preview",
-            tint = if (preview.open) c.accent else c.textSecondary,
-        )
-    }
+    OcIconButton(
+        icon = if (preview.open) Icons.Outlined.Code else Icons.Outlined.Visibility,
+        contentDescription = if (preview.open) "Hide preview" else "Show preview",
+        onClick = vm::togglePreview,
+        tint = if (preview.open) c.accent else c.textSecondary,
+    )
 }
 
 /** Live preview pane: the editor's current buffer rendered as Markdown (updates while typing). */
@@ -1078,7 +1093,7 @@ fun EditorPreviewPane(vm: EditorViewModel, modifier: Modifier = Modifier) {
     val c = OcTheme.colors
     Column(modifier.background(c.bg)) {
         Row(
-            Modifier.fillMaxWidth().background(c.surface).padding(start = 14.dp, end = 2.dp),
+            Modifier.fillMaxWidth().background(c.surface).padding(start = 16.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Outlined.Visibility, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(16.dp))
@@ -1092,9 +1107,11 @@ fun EditorPreviewPane(vm: EditorViewModel, modifier: Modifier = Modifier) {
                 modifier = Modifier.weight(1f),
             )
             Text("Live", fontSize = 11.sp, color = c.accent, modifier = Modifier.padding(horizontal = 6.dp))
-            IconButton(onClick = vm::togglePreview) {
-                Icon(Icons.Outlined.Close, contentDescription = "Close preview", tint = c.textSecondary, modifier = Modifier.size(18.dp))
-            }
+            OcIconButton(
+                icon = Icons.Outlined.Close,
+                contentDescription = "Close preview",
+                onClick = vm::togglePreview,
+            )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
         when {

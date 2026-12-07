@@ -1,10 +1,10 @@
 package dev.opencode.mobile.ui.editor
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,15 +17,23 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.automirrored.outlined.Subject
 import androidx.compose.material.icons.outlined.Subway
+import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +50,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.opencode.mobile.data.net.HelperManager
 import dev.opencode.mobile.data.net.HelperState
+import dev.opencode.mobile.ui.common.Banner
+import dev.opencode.mobile.ui.common.EmptyState
+import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.OcSheet
+import dev.opencode.mobile.ui.common.Segmented
+import dev.opencode.mobile.ui.common.StatusPill
+import dev.opencode.mobile.ui.theme.OcSpace
 import dev.opencode.mobile.ui.theme.OcTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +98,9 @@ data class MetroUi(
     val message: String? = null,
 ) {
     val running: Boolean get() = state == "starting" || state == "running" || state == "external"
+
+    /** Errors and warnings, for the Problems badge. */
+    val problems: Int get() = lines.count { it.level != MetroLevel.INFO && !it.frame }
 }
 
 /**
@@ -96,7 +115,9 @@ class MetroController(
 ) {
     private val _ui = MutableStateFlow(MetroUi())
     val ui: StateFlow<MetroUi> = _ui
+    val helperState: StateFlow<HelperState> = helper.state
     @Volatile private var root: String? = null
+    @Volatile private var refreshing = false
     var panelVisible = false
         set(value) {
             field = value
@@ -128,12 +149,18 @@ class MetroController(
     }
 
     fun refresh() {
+        if (refreshing) return
+        refreshing = true
         scope.launch {
-            val r = root ?: projectRoot()?.let(::normalize)?.also { root = it } ?: return@launch
-            runCatching {
-                val result = helper.request("metro.status", buildJsonObject { put("root", r); put("tail", 500) }).jsonObject
-                _ui.update { applyStatus(it, result).copy(lines = result["lines"]?.let(::parseLines) ?: emptyList()) }
-            }.onFailure { e -> _ui.update { it.copy(message = e.message) } }
+            try {
+                val r = root ?: projectRoot()?.let(::normalize)?.also { root = it } ?: return@launch
+                runCatching {
+                    val result = helper.request("metro.status", buildJsonObject { put("root", r); put("tail", 500) }).jsonObject
+                    _ui.update { applyStatus(it, result).copy(lines = result["lines"]?.let(::parseLines) ?: emptyList()) }
+                }.onFailure { e -> _ui.update { it.copy(message = e.message) } }
+            } finally {
+                refreshing = false
+            }
         }
     }
 
@@ -142,6 +169,12 @@ class MetroController(
     fun reload() = call("metro.reload", "Couldn't reload")
     fun clear() = _ui.update { it.copy(lines = emptyList(), unseenErrors = 0) }
     fun dismissMessage() = _ui.update { it.copy(message = null) }
+
+    /** A helper-required panel's "Check again": re-probe and catch up. */
+    fun retryHelper() {
+        helper.refresh()
+        refresh()
+    }
 
     private fun call(method: String, failure: String) {
         scope.launch {
@@ -204,20 +237,37 @@ class MetroController(
     }
 }
 
-/** Metro bottom-sheet for phones (⋮ → Metro). */
+/** Metro bottom sheet for phones (app-bar button). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MetroSheet(metro: MetroController, onDismiss: () -> Unit) {
-    // Fully expanded: half-open, the log's last rows (where it follows the tail) sit below the screen.
-    val state = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = OcTheme.colors.surface) {
+    OcSheet(title = "Metro", onDismissRequest = onDismiss) {
         MetroPanel(metro = metro, modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp, max = 640.dp))
     }
 }
 
-/** Status + Start/Stop/Reload, then the log with errors highlighted. */
+/**
+ * Status + Start/Stop/Reload, then the log with errors highlighted. When the helper is missing,
+ * unpaired or lacks Metro, the panel says why instead of showing dead buttons.
+ */
 @Composable
-fun MetroPanel(metro: MetroController, modifier: Modifier = Modifier) {
+fun MetroPanel(
+    metro: MetroController,
+    modifier: Modifier = Modifier,
+    helperState: HelperState? = null,
+    onRetryHelper: (() -> Unit)? = null,
+) {
+    val liveHelper by metro.helperState.collectAsState()
+    val helper = helperState ?: liveHelper
+    if (!MetroController.available(helper)) {
+        HelperRequired(
+            feature = HelperFeature.METRO,
+            state = helper,
+            modifier = modifier,
+            onRetry = onRetryHelper ?: metro::retryHelper,
+        )
+        return
+    }
     val ui by metro.ui.collectAsState()
     val c = OcTheme.colors
     var errorsOnly by rememberSaveable { mutableStateOf(false) }
@@ -242,67 +292,99 @@ fun MetroPanel(metro: MetroController, modifier: Modifier = Modifier) {
     LaunchedEffect(shown.size, shown.lastOrNull()?.text, follow) { if (follow && shown.isNotEmpty()) list.scrollToItem(shown.size - 1) }
 
     androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
-    val oneRow = maxWidth >= 640.dp
-    val filters: @Composable () -> Unit = {
-        val problems = ui.lines.count { it.level != MetroLevel.INFO && !it.frame }
-        dev.opencode.mobile.ui.common.Segmented(
-            labels = listOf("All", "Problems"),
-            selected = if (errorsOnly) 1 else 0,
-            onSelect = { errorsOnly = it == 1 },
-            badges = listOf(null, if (problems > 0) (if (problems > 99) "99+" else problems.toString()) else null),
-        )
-        Text("Clear", fontSize = 12.sp, color = c.textSecondary, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { metro.clear() }.padding(horizontal = 8.dp, vertical = 10.dp))
-    }
+    val oneRow = maxWidth >= 560.dp
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = OcSpace.sm, vertical = OcSpace.xs),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(OcSpace.sm),
         ) {
-            val (dot, label) = when (ui.state) {
-                "running" -> c.green to "Running · :${ui.port}"
-                "starting" -> c.warning to "Starting · :${ui.port}"
-                "external" -> c.green to "Running outside the app · :${ui.port}"
-                "exited" -> c.errorText to (ui.exitCode?.let { "Exited ($it)" } ?: "Exited")
-                else -> c.textSecondary to "Stopped"
+            val (pill, color) = when (ui.state) {
+                "running" -> "Running" to c.green
+                "starting" -> "Starting" to c.warning
+                "external" -> "External" to c.green
+                "exited" -> (ui.exitCode?.let { "Exited ($it)" } ?: "Exited") to c.errorText
+                else -> "Stopped" to c.textSecondary
             }
-            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+            StatusPill(pill, color)
             Column(Modifier.weight(1f)) {
-                Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary, maxLines = 1)
                 val sub = ui.command ?: ui.detected ?: ui.detectError
-                if (sub != null) Text(sub, fontSize = 11.sp, color = if (ui.detected == null && ui.command == null) c.errorText else c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Monospace)
+                Text(
+                    sub ?: if (ui.state == "external") "Running outside the app · port ${ui.port}" else "Metro · port ${ui.port}",
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = if (sub != null && ui.command == null && ui.detected == null) c.errorText else c.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontFamily = if (sub != null) FontFamily.Monospace else FontFamily.Default,
+                )
             }
-            if (oneRow) filters()
+            if (oneRow) {
+                Filters(ui, errorsOnly) { errorsOnly = it }
+                OcIconButton(
+                    icon = Icons.Outlined.DeleteSweep,
+                    contentDescription = "Clear log",
+                    onClick = { metro.clear() },
+                    enabled = ui.lines.isNotEmpty(),
+                )
+            }
             if (ui.running) {
-                androidx.compose.material3.FilledTonalButton(onClick = { metro.reload() }, enabled = !ui.busy, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)) { Text("Reload") }
-                TextButton(onClick = { metro.stop() }, enabled = !ui.busy && ui.state != "external") { Text("Stop", color = c.errorText) }
+                FilledTonalButton(
+                    onClick = { metro.reload() },
+                    enabled = !ui.busy,
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                ) { Text("Reload") }
+                OcIconButton(Icons.Outlined.StopCircle, contentDescription = "Stop", onClick = { metro.stop() }, enabled = !ui.busy && ui.state != "external", tint = c.errorText)
             } else {
-                androidx.compose.material3.Button(
+                Button(
                     onClick = { metro.start() },
                     enabled = !ui.busy && ui.detected != null,
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = androidx.compose.ui.graphics.Color.White),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-                ) { Text("Start") }
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                ) { Text(if (ui.busy) "Starting…" else "Start") }
             }
         }
-        if (!oneRow) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            filters()
+        if (!oneRow) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = OcSpace.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OcSpace.xs),
+            ) {
+                Filters(ui, errorsOnly) { errorsOnly = it }
+                Spacer(Modifier.weight(1f))
+                OcIconButton(
+                    icon = Icons.Outlined.DeleteSweep,
+                    contentDescription = "Clear log",
+                    onClick = { metro.clear() },
+                    enabled = ui.lines.isNotEmpty(),
+                )
+            }
         }
         ui.message?.let { message ->
-            dev.opencode.mobile.ui.common.Banner(message, error = true, onDismiss = { metro.dismissMessage() })
+            Banner(message, error = true, onDismiss = { metro.dismissMessage() }, modifier = Modifier.padding(horizontal = OcSpace.sm, vertical = OcSpace.xs))
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(c.bg)) {
             if (shown.isEmpty()) {
-                Text(
-                    when {
-                        errorsOnly -> "No warnings or errors."
-                        ui.running -> "Waiting for Metro output…"
-                        ui.detectError != null -> "Metro needs a React Native or Expo project. Pick that folder (Sessions → folder) to start it from here."
-                        else -> "Metro isn't running. Start runs ${ui.detected ?: "the bundler"} in the project folder on the Mac."
+                EmptyState(
+                    icon = when {
+                        errorsOnly -> Icons.Outlined.CheckCircle
+                        ui.detectError != null -> Icons.Outlined.ErrorOutline
+                        ui.running -> Icons.AutoMirrored.Outlined.Subject
+                        else -> Icons.Outlined.Subway
                     },
-                    fontSize = 12.sp,
-                    color = c.textSecondary,
-                    modifier = Modifier.padding(12.dp),
+                    title = when {
+                        errorsOnly -> "No problems"
+                        ui.detectError != null -> "Metro can't start in this folder"
+                        ui.running -> "Waiting for Metro output…"
+                        else -> "Metro isn't running"
+                    },
+                    body = when {
+                        errorsOnly -> "Neither the log nor the bundler reported a warning or an error."
+                        ui.detectError != null -> ui.detectError
+                        ui.running -> "The bundler is up; its log appears here as it writes."
+                        else -> "Start runs ${ui.detected ?: "the bundler"} in the project folder on the Mac."
+                    },
+                    tint = if (ui.detectError != null) c.warning else c.link,
                 )
             } else {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
@@ -314,14 +396,25 @@ fun MetroPanel(metro: MetroController, modifier: Modifier = Modifier) {
     }
 }
 
+/** All · Problems segments (the one-row layout follows them with its own Clear button). */
+@Composable
+private fun Filters(ui: MetroUi, errorsOnly: Boolean, onSelect: (Boolean) -> Unit) {
+    Segmented(
+        labels = listOf("All", "Problems"),
+        selected = if (errorsOnly) 1 else 0,
+        onSelect = { onSelect(it == 1) },
+        badges = listOf(null, if (ui.problems > 0) (if (ui.problems > 99) "99+" else ui.problems.toString()) else null),
+    )
+}
+
 /** One log line (Metro, build output, logcat): errors on errorBg, warnings in the warning colour. */
 @Composable
 fun LogLineRow(line: MetroLine) {
     val c = OcTheme.colors
     val (fg, bg) = when (line.level) {
         MetroLevel.ERROR -> c.errorText to c.errorBg
-        MetroLevel.WARN -> c.warning to androidx.compose.ui.graphics.Color.Transparent
-        MetroLevel.INFO -> c.textBody to androidx.compose.ui.graphics.Color.Transparent
+        MetroLevel.WARN -> c.warning to Color.Transparent
+        MetroLevel.INFO -> c.textBody to Color.Transparent
     }
     Text(
         line.text,
@@ -329,23 +422,7 @@ fun LogLineRow(line: MetroLine) {
         fontSize = 11.sp,
         lineHeight = 15.sp,
         fontFamily = FontFamily.Monospace,
-        modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 12.dp, vertical = 1.dp),
-    )
-}
-
-@Composable
-internal fun FilterChipText(label: String, selected: Boolean, onClick: () -> Unit) {
-    val c = OcTheme.colors
-    Text(
-        label,
-        fontSize = 12.sp,
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        color = if (selected) c.textPrimary else c.textSecondary,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) c.surface else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 12.dp, vertical = 2.dp),
     )
 }
 
@@ -359,7 +436,7 @@ fun MetroTabBadge(ui: MetroUi) {
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             color = c.errorText,
-            modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp)).background(c.errorBg).padding(horizontal = 5.dp, vertical = 1.dp),
+            modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp)).background(c.errorBg).padding(horizontal = 6.dp, vertical = 2.dp),
         )
         ui.running -> Box(Modifier.padding(start = 6.dp).size(6.dp).clip(CircleShape).background(if (ui.state == "starting") c.warning else c.green))
     }
@@ -372,12 +449,12 @@ fun MetroAction(appVm: dev.opencode.mobile.AppViewModel, vm: EditorViewModel) {
     if (!MetroController.available(helperState)) return
     val ui by vm.metro.ui.collectAsState()
     var open by rememberSaveable { mutableStateOf(false) }
-    androidx.compose.material3.IconButton(onClick = { open = true }) {
+    IconButton(onClick = { open = true }) {
         Box {
-            androidx.compose.material3.Icon(
-                androidx.compose.material.icons.Icons.Outlined.Subway,
+            Icon(
+                Icons.Outlined.Subway,
                 contentDescription = "Metro",
-                tint = if (ui.unseenErrors > 0) OcTheme.colors.errorText else androidx.compose.material3.LocalContentColor.current,
+                tint = if (ui.unseenErrors > 0) OcTheme.colors.errorText else OcTheme.colors.textSecondary,
             )
             if (ui.unseenErrors > 0 || ui.running) {
                 Box(

@@ -152,6 +152,12 @@ class HelperManager(private val store: ServerStore) {
         val base = "http://${bracket(host)}:$port"
         val info = try {
             info(base)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: HelperException) {
+            // Something answered, but it isn't (a healthy) helper — "not running" would be misleading.
+            _state.value = HelperState.Failed("${e.message ?: "Unexpected answer"} at $base")
+            return
         } catch (e: Exception) {
             _state.value = HelperState.Absent(base)
             return
@@ -166,8 +172,10 @@ class HelperManager(private val store: ServerStore) {
 
     private suspend fun info(base: String): HelperInfo = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url("$base/helper/info").build()).execute().use { r ->
+            val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) throw HelperException("HTTP ${r.code}")
-            val info = json.decodeFromString<HelperInfo>(r.body?.string().orEmpty())
+            val info = runCatching { json.decodeFromString<HelperInfo>(text) }
+                .getOrElse { throw HelperException("Not an OpenCode helper") }
             if (info.name != "opencode-mobile-helper") throw HelperException("Not an OpenCode helper")
             info
         }
@@ -279,7 +287,7 @@ class HelperManager(private val store: ServerStore) {
             http.newCall(Request.Builder().url("$base/helper/pair/start").post(body).build()).execute().use { r ->
                 val text = r.body?.string().orEmpty()
                 if (!r.isSuccessful) throw HelperException(errorOf(text) ?: "Pairing failed (HTTP ${r.code})")
-                json.parseToJsonElement(text).jsonObject
+                parseObject(text, base)
             }
         }
         val code = start["code"]?.jsonPrimitive?.contentOrNull ?: throw HelperException("No pairing code")
@@ -292,7 +300,7 @@ class HelperManager(private val store: ServerStore) {
                 http.newCall(Request.Builder().url("$base/helper/pair/wait").post(body).build()).execute().use { r ->
                     val text = r.body?.string().orEmpty()
                     if (!r.isSuccessful) throw HelperException(errorOf(text) ?: "Pairing failed (HTTP ${r.code})")
-                    json.parseToJsonElement(text).jsonObject
+                    parseObject(text, base)
                 }
             }
             val token = result["token"]?.jsonPrimitive?.contentOrNull ?: throw HelperException("No token")
@@ -306,6 +314,8 @@ class HelperManager(private val store: ServerStore) {
 
     suspend fun unpair() {
         val target = server ?: return
+        // Tell the helper first so the Mac forgets this phone too (older helpers: unknown method, ignored).
+        if (socket != null) runCatching { request("pair.revoke", JsonObject(emptyMap()), timeoutMs = 4_000) }
         store.setHelperPairing(target.id, null)
         closeSocket()
         loop?.cancel()
@@ -314,6 +324,10 @@ class HelperManager(private val store: ServerStore) {
 
     private fun errorOf(text: String): String? =
         runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+
+    private fun parseObject(text: String, base: String): JsonObject =
+        runCatching { json.parseToJsonElement(text).jsonObject }
+            .getOrElse { throw HelperException("Unexpected answer from $base — is that the OpenCode helper?") }
 
     companion object {
         const val DEFAULT_PORT = 4097

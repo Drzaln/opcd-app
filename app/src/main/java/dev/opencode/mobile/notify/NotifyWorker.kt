@@ -16,6 +16,10 @@ import java.util.concurrent.TimeUnit
  * Android 15+ caps dataSync foreground services (~6h/day), after which SessionWatchService stops.
  * This periodic worker is the fallback: it polls status/permissions and notifies on busy→idle or a
  * new blocking prompt, so notifications keep working without a foreground service.
+ *
+ * It does no network work at all when notifications are off, revoked, or the app is foreground
+ * (the sheets/status already cover that case). Stable notification IDs keep repeated polls from
+ * stacking duplicate alerts.
  */
 class NotifyWorker(
     context: Context,
@@ -24,6 +28,10 @@ class NotifyWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? OpenCodeApp ?: return Result.success()
+        if (!NotificationPermission.canPost(applicationContext)) return Result.success()
+        if (!app.serverStore.notificationsEnabled.first()) return Result.success()
+        if (NotifyGate.isForeground()) return Result.success()
+
         val activeId = app.serverStore.activeId.first() ?: return Result.success()
         val server = app.serverStore.servers.first().firstOrNull { it.id == activeId } ?: return Result.success()
         val dir = app.serverStore.currentDirectory.first()
@@ -35,27 +43,27 @@ class NotifyWorker(
         val finished = previous - busyNow
 
         Notifications.ensureChannels(applicationContext)
-        var id = 200
         for (sessionId in finished) {
             val title = runCatching { api.session(sessionId, dir) }.getOrNull()?.title.orEmpty().ifEmpty { "Session" }
-            Notifications.post(applicationContext, id++, "opencode finished", title)
+            Notifications.postTurnFinished(applicationContext, sessionId, title)
         }
         val permissions = runCatching { api.pendingPermissions(dir) }.getOrNull().orEmpty()
         for (permission in permissions) {
-            Notifications.post(
+            Notifications.postPermission(
                 applicationContext,
-                id++,
-                "opencode needs permission",
-                permission.label,
+                Notifications.permissionId(permission.id),
+                permission,
+                server.id,
             )
         }
         val questions = runCatching { api.pendingQuestions(dir) }.getOrNull().orEmpty()
         for (question in questions) {
             val first = question.questions.firstOrNull()
-            Notifications.post(
+            val title = runCatching { api.session(question.sessionID, dir) }.getOrNull()?.title.orEmpty().ifEmpty { "Session" }
+            Notifications.postQuestion(
                 applicationContext,
-                id++,
-                "opencode has a question",
+                question.id.ifBlank { "question-${question.sessionID}" },
+                title,
                 first?.header?.ifBlank { first.question } ?: "Question requested",
             )
         }
@@ -68,6 +76,7 @@ object NotifyScheduler {
     private const val NAME = "opencode-notify-fallback"
 
     fun enable(context: android.content.Context) {
+        if (!NotificationPermission.canPost(context)) return
         val request = PeriodicWorkRequestBuilder<NotifyWorker>(15, TimeUnit.MINUTES)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()

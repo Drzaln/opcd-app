@@ -1,6 +1,6 @@
 Bundled third-party code for the CodeMirror 6 editor (app/src/main/assets/editor/editor.js).
 Built from tools/editor-bundle (npm ci && npm run build) with esbuild.
-sha256 editor.js = 9a21725ccdbe1ca491cee845778696136adac8dd9ad86eef5c044eda1695cc63
+sha256 editor.js = e0fe97d1e86ad05e5667114570e4f18e9f6b363f4ec3781988ab48c99b39b45c
 
 === @codemirror/autocomplete 6.20.4 (MIT) ===
 MIT License

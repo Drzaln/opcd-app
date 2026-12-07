@@ -37,8 +37,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.opencode.mobile.ui.theme.OcTheme
@@ -82,6 +85,13 @@ class PaneState internal constructor(
     }
 
     fun endDrag() = save()
+
+    /** TalkBack/keyboard resize path: grow/shrink by [delta] without a drag gesture. */
+    fun nudge(delta: Dp, limit: Dp = max) {
+        visible = true
+        size = (size + delta).coerceIn(min, minOf(max, limit).coerceAtLeast(min))
+        save()
+    }
 
     fun toggle() { visible = !visible; save() }
 
@@ -146,7 +156,11 @@ fun HorizontalSplit(
                     .offset(x = lineX - HANDLE_TOUCH / 2)
                     .width(HANDLE_TOUCH)
                     .fillMaxHeight()
-                    .semantics { contentDescription = "Resize $paneLabel" }
+                    .semantics {
+                        contentDescription = "Resize $paneLabel"
+                        stateDescription = "${state.size.value.toInt()} dp"
+                        customActions = resizeActions(state, paneLabel, limit)
+                    }
                     .draggable(
                         state = dragState,
                         orientation = Orientation.Horizontal,
@@ -186,7 +200,12 @@ private fun SizedOrEdge(
                 .width(HIDDEN_EDGE)
                 .fillMaxHeight()
                 .background(c.surface)
-                .semantics { contentDescription = "Show $paneLabel" }
+                .semantics {
+                    contentDescription = "Show $paneLabel"
+                    customActions = listOf(
+                        CustomAccessibilityAction("Show $paneLabel") { state.show(true); true },
+                    )
+                }
                 .clickable { state.show(true) }
                 .draggable(
                     state = dragState,
@@ -235,5 +254,13 @@ fun Modifier.verticalResize(state: PaneState, limit: Dp, interaction: MutableInt
     )
 }
 
+private fun resizeActions(state: PaneState, label: String, limit: Dp): List<CustomAccessibilityAction> = listOf(
+    CustomAccessibilityAction("Narrower $label") { state.nudge(-24.dp, limit); true },
+    CustomAccessibilityAction("Wider $label") { state.nudge(24.dp, limit); true },
+    CustomAccessibilityAction("Reset $label size") { state.reset(); true },
+    CustomAccessibilityAction("Hide $label") { state.show(false); true },
+)
+
+/** 24 dp is WCAG 2.2 AA's minimum target; the divider is full height and has TalkBack actions. */
 private val HANDLE_TOUCH = 24.dp
-private val HIDDEN_EDGE = 14.dp
+private val HIDDEN_EDGE = 40.dp

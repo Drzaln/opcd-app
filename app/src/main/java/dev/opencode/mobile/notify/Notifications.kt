@@ -24,12 +24,17 @@ object Notifications {
     const val EXTRA_NOTIFY_ID = "notify_id"
 
     fun ensureChannels(context: Context) {
-        val manager = context.getSystemService(NotificationManager::class.java)
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_WATCH, "Background watch", NotificationManager.IMPORTANCE_MIN),
+            NotificationChannel(CHANNEL_WATCH, "Background watch", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "Keeps the connection open so turns and prompts can notify you."
+                setShowBadge(false)
+            },
         )
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_DONE, "Turn finished", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CHANNEL_DONE, "Turns & prompts", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "A turn finished, or opencode needs an answer."
+            },
         )
     }
 
@@ -38,7 +43,9 @@ object Notifications {
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("opencode watch")
             .setContentText(text)
+            .setContentIntent(openApp(context))
             .setOngoing(true)
+            .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .build()
 
@@ -51,18 +58,45 @@ object Notifications {
         title: String,
         text: String,
         actions: List<NotificationCompat.Action>,
+        onlyAlertOnce: Boolean = false,
     ) {
-        val manager = context.getSystemService(NotificationManager::class.java)
+        if (!NotificationPermission.canPost(context)) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val builder = NotificationCompat.Builder(context, CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
+            .setOnlyAlertOnce(onlyAlertOnce)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setContentIntent(openApp(context))
         for (action in actions) builder.addAction(action)
-        manager.notify(id, builder.build())
+        runCatching { manager.notify(id, builder.build()) }
+    }
+
+    /** A turn finished; stable per session so a later turn replaces the earlier notification. */
+    fun postTurnFinished(context: Context, sessionId: String, sessionTitle: String, snippet: String? = null) {
+        val text = snippet?.trim()?.takeIf { it.isNotBlank() } ?: "Tap to open the session."
+        post(
+            context,
+            NotificationActions.notificationId(NotifyKind.TURN, sessionId),
+            "opencode finished",
+            "$sessionTitle\n$text",
+        )
+    }
+
+    /** A question is blocking the turn; answer it in the app. */
+    fun postQuestion(context: Context, requestId: String, sessionTitle: String, text: String) {
+        post(
+            context,
+            NotificationActions.notificationId(NotifyKind.QUESTION, requestId),
+            "opencode has a question",
+            "$sessionTitle\n$text",
+            emptyList(),
+            onlyAlertOnce = true,
+        )
     }
 
     /** Permission notification with Allow once / Always / Deny actions (no secrets in the intents). */
@@ -75,22 +109,21 @@ object Notifications {
         val text = listOf(request.label, command?.takeIf { it.isNotBlank() })
             .filterNotNull()
             .joinToString(" · ")
-        val actions = listOf(
-            "once" to "Allow once",
-            "always" to "Always",
-            "reject" to "Deny",
-        ).map { (decision, label) ->
+        val actions = NotificationActions.permissionDecisions.map { decision ->
             NotificationCompat.Action(
                 R.drawable.ic_launcher_foreground,
-                label,
-                action(context, id, serverId, request.sessionID, request.id, decision),
+                decision.label,
+                action(context, id, serverId, request.sessionID, request.id, decision.value),
             )
         }
-        post(context, id, "opencode needs permission", text, actions)
+        post(context, id, "opencode needs permission", text, actions, onlyAlertOnce = true)
     }
 
+    /** The stable ID a permission notification uses, so repeated events replace rather than stack. */
+    fun permissionId(requestId: String): Int = NotificationActions.notificationId(NotifyKind.PERMISSION, requestId)
+
     fun cancel(context: Context, id: Int) {
-        context.getSystemService(NotificationManager::class.java)?.cancel(id)
+        runCatching { context.getSystemService(NotificationManager::class.java)?.cancel(id) }
     }
 
     private fun openApp(context: Context): PendingIntent {

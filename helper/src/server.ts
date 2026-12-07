@@ -12,7 +12,7 @@ import { randomBytes } from "node:crypto"
 import { statSync } from "node:fs"
 import { isAbsolute, resolve } from "node:path"
 import { WebSocketServer, type WebSocket } from "ws"
-import { authenticate, issueToken, loadDevices, pairingCode, saveDevices } from "./auth.ts"
+import { authenticate, issueToken, loadDevices, pairingCode, revokeDevice, saveDevices } from "./auth.ts"
 import { confirmPairing, notify, type Approval } from "./confirm.ts"
 import { LspSession } from "./lsp.ts"
 import { formatText, insideRoot } from "./format.ts"
@@ -118,13 +118,14 @@ export function createHelperServer(options: ServerOptions): Server {
     }
     device.lastSeen = new Date().toISOString()
     saveDevices(devices, options.devicesFile)
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, device.name))
+    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, device, options.devicesFile))
   })
 
   return http
 }
 
-function onConnection(ws: WebSocket, deviceName: string) {
+function onConnection(ws: WebSocket, device: { id: string; name: string }, devicesFile?: string) {
+  const deviceName = device.name
   console.log(`  ${deviceName} connected`)
   // Heartbeat: a phone that vanished (4G drop, Tailscale half-open socket) is dropped within ~40 s,
   // so its screen stream / logcat don't keep running. OkHttp answers pings by itself.
@@ -162,6 +163,15 @@ function onConnection(ws: WebSocket, deviceName: string) {
       switch (msg.method) {
         case "ping":
           return reply({ pong: Date.now() })
+        case "pair.revoke": {
+          // Unpair: the phone deletes its own token here, so the Mac's devices.json doesn't keep a
+          // stale entry. The socket closes after the reply; the app clears its local copy either way.
+          const removed = revokeDevice(device.id, devicesFile)
+          reply({ removed })
+          console.log(`  ${deviceName} unpaired itself`)
+          ws.close(1000, "unpaired")
+          return
+        }
         case "lsp.start": {
           const root = checkRoot(msg.params?.root)
           const id = randomBytes(6).toString("hex")

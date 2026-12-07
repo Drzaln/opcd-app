@@ -20,27 +20,34 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
 
+/**
+ * One connection for notifications while the app is in the background. Notifications are only
+ * posted when the app is not foreground (the permission/question sheet and session status cover the
+ * foreground) and only while the system still allows them; the same stream keeps the home-screen
+ * widget fresh either way.
+ */
 class SessionWatchService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
-    private var notifyId = 100
     private val json = Json { ignoreUnknownKeys = true }
-    private val permissionNotifies = mutableMapOf<String, Int>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         Notifications.ensureChannels(this)
         ServiceCompat.startForeground(
             this,
@@ -55,6 +62,12 @@ class SessionWatchService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // No permission or the toggle was turned off: don't keep a live connection for alerts
+        // that can never be shown. The app still has its own foreground connection.
+        if (!NotificationPermission.canPost(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         startWatch()
         return START_STICKY
     }
@@ -64,6 +77,13 @@ class SessionWatchService : Service() {
         job?.cancel()
         val app = applicationContext as OpenCodeApp
         job = scope.launch {
+            // A direct start (Settings' permission callback) can arrive just before the preference
+            // write lands; give it a moment so a fresh enable is not mistaken for "turned off".
+            kotlinx.coroutines.delay(1_000)
+            if (!app.serverStore.notificationsEnabled.first()) {
+                stopSelf()
+                return@launch
+            }
             app.serverStore.activeId
                 .flatMapLatest { id ->
                     app.serverStore.servers.map { list -> list.firstOrNull { it.id == id } }
@@ -106,33 +126,52 @@ class SessionWatchService : Service() {
                     val request = data?.let {
                         runCatching { json.decodeFromJsonElement<PermissionRequest>(it) }.getOrNull()
                     }
-                    val id = notifyId++
                     if (request != null && request.id.isNotBlank() && request.sessionID.isNotBlank()) {
-                        permissionNotifies[request.id] = id
-                        Notifications.postPermission(this@SessionWatchService, id, request, server.id)
-                    } else {
+                        val id = Notifications.permissionId(request.id)
+                        if (NotifyGate.shouldAlert()) {
+                            Notifications.postPermission(this@SessionWatchService, id, request, server.id)
+                        }
+                    } else if (NotifyGate.shouldAlert()) {
                         val label = data?.get("permission")?.jsonPrimitive?.contentOrNull
                             ?: data?.get("title")?.jsonPrimitive?.contentOrNull
                             ?: "Permission requested"
-                        Notifications.post(this@SessionWatchService, id, "opencode needs you", label)
+                        Notifications.post(
+                            this@SessionWatchService,
+                            NotificationActions.notificationId(
+                                NotifyKind.PERMISSION,
+                                "unknown-${sessionId.orEmpty()}",
+                            ),
+                            "opencode needs you",
+                            label,
+                        )
                     }
                 }
                 "permission.replied" -> {
                     val requestId = data?.get("requestID")?.jsonPrimitive?.contentOrNull
                         ?: data?.get("permissionID")?.jsonPrimitive?.contentOrNull
                         ?: data?.get("id")?.jsonPrimitive?.contentOrNull
-                    requestId?.let { permissionNotifies.remove(it)?.let { id -> Notifications.cancel(this@SessionWatchService, id) } }
+                    requestId?.let { Notifications.cancel(this@SessionWatchService, Notifications.permissionId(it)) }
                 }
                 "question.asked", "question.v2.asked" -> {
-                    val first = (data?.get("questions") as? kotlinx.serialization.json.JsonArray)
-                        ?.firstOrNull() as? JsonObject
+                    val first = (data?.get("questions") as? JsonArray)?.firstOrNull() as? JsonObject
                     val header = first?.get("header")?.jsonPrimitive?.contentOrNull
                     val question = first?.get("question")?.jsonPrimitive?.contentOrNull
-                    Notifications.post(
+                    val requestId = data?.get("id")?.jsonPrimitive?.contentOrNull ?: "question-${sessionId.orEmpty()}"
+                    val text = listOfNotNull(header, question).firstOrNull { it.isNotBlank() } ?: "Question requested"
+                    if (NotifyGate.shouldAlert()) {
+                        Notifications.postQuestion(
+                            this@SessionWatchService,
+                            requestId,
+                            sessionTitle(api, sessionId),
+                            text,
+                        )
+                    }
+                }
+                "question.replied", "question.v2.replied", "question.rejected", "question.v2.rejected" -> {
+                    val requestId = data?.get("requestID")?.jsonPrimitive?.contentOrNull ?: return@collect
+                    Notifications.cancel(
                         this@SessionWatchService,
-                        notifyId++,
-                        "opencode has a question",
-                        listOfNotNull(header, question).firstOrNull { it.isNotBlank() } ?: "Question requested",
+                        NotificationActions.notificationId(NotifyKind.QUESTION, requestId),
                     )
                 }
             }
@@ -143,7 +182,9 @@ class SessionWatchService : Service() {
     private fun finishTurn(api: dev.opencode.mobile.data.net.OpenCodeApi, sessionId: String) {
         scope.launch {
             val title = runCatching { api.session(sessionId) }.getOrNull()?.title.orEmpty().ifEmpty { "Session" }
-            Notifications.post(this@SessionWatchService, notifyId++, "opencode finished", title)
+            if (NotifyGate.shouldAlert()) {
+                Notifications.postTurnFinished(this@SessionWatchService, sessionId, title)
+            }
             StatusWidget.update(this@SessionWatchService, title, "idle", "Turn finished")
         }
     }
@@ -160,7 +201,11 @@ class SessionWatchService : Service() {
         }
     }
 
+    private suspend fun sessionTitle(api: dev.opencode.mobile.data.net.OpenCodeApi, sessionId: String?): String =
+        sessionId?.let { runCatching { api.session(it) }.getOrNull()?.title }.orEmpty().ifEmpty { "Session" }
+
     override fun onDestroy() {
+        running = false
         job?.cancel()
         scope.cancel()
         super.onDestroy()
@@ -169,7 +214,11 @@ class SessionWatchService : Service() {
     companion object {
         const val ACTION_STOP = "dev.opencode.mobile.STOP_WATCH"
 
+        @Volatile
+        private var running = false
+
         fun start(context: Context) {
+            if (running || !NotificationPermission.canPost(context)) return
             val intent = Intent(context, SessionWatchService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

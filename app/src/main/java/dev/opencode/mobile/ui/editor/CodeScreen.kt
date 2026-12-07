@@ -1,26 +1,9 @@
 package dev.opencode.mobile.ui.editor
 
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
-import androidx.compose.material.icons.outlined.CallToAction
-import androidx.compose.material.icons.outlined.ViewSidebar
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
-import dev.opencode.mobile.OpenCodeApp
-import dev.opencode.mobile.MainActivity
-import dev.opencode.mobile.ui.common.DragGrip
-import dev.opencode.mobile.ui.common.HorizontalSplit
-import dev.opencode.mobile.ui.common.rememberPaneState
-import dev.opencode.mobile.ui.common.verticalResize
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,22 +16,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
+import androidx.compose.material.icons.outlined.CallToAction
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,28 +51,53 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.opencode.mobile.AppViewModel
+import dev.opencode.mobile.MainActivity
+import dev.opencode.mobile.OpenCodeApp
+import dev.opencode.mobile.data.model.Project
+import dev.opencode.mobile.data.net.ServerConfig
 import dev.opencode.mobile.ui.common.AppBottomBar
 import dev.opencode.mobile.ui.common.AppNavRail
 import dev.opencode.mobile.ui.common.AppTab
 import dev.opencode.mobile.ui.common.ConnectionIndicator
+import dev.opencode.mobile.ui.common.DragGrip
+import dev.opencode.mobile.ui.common.HorizontalSplit
+import dev.opencode.mobile.ui.common.LocalNavRail
+import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.OcSheet
+import dev.opencode.mobile.ui.common.focusRing
+import dev.opencode.mobile.ui.common.rememberPaneState
+import dev.opencode.mobile.ui.common.verticalResize
+import dev.opencode.mobile.ui.diff.GitPane
 import dev.opencode.mobile.ui.files.FilesScreen
-import dev.opencode.mobile.ui.terminal.TerminalScreen
+import dev.opencode.mobile.ui.shell.LocalShellInfo
+import dev.opencode.mobile.ui.terminal.TerminalPanel
+import dev.opencode.mobile.ui.theme.OcBreakpoints
+import dev.opencode.mobile.ui.theme.OcRadius
+import dev.opencode.mobile.ui.theme.OcSize
+import dev.opencode.mobile.ui.theme.OcSpace
 import dev.opencode.mobile.ui.theme.OcTheme
 
 /** Width at which the Code tab becomes file tree | editor (phone landscape, tablets). */
-const val CODE_WIDE_DP = 720
-/** Width at which the right-hand slot (reserved for the Phase 2 live emulator) appears. */
-const val CODE_THREE_PANE_DP = 1000
+const val CODE_WIDE_DP = OcBreakpoints.WIDE
+/** Width at which the right-hand device-screen column appears. */
+const val CODE_THREE_PANE_DP = OcBreakpoints.DEVICE_COLUMN
 
 /**
- * The Code tab. Narrow: the project's file tree (plus recent files); tapping a file opens the editor
- * route. Wide (≥ [CODE_WIDE_DP]): a small IDE — tree 240 dp | editor | optional Terminal/Git bottom
- * panel, with an empty 300 dp right slot on ≥ [CODE_THREE_PANE_DP].
+ * The Code tab. Phone: the project's file tree (recent files, upload, project switch). Wide
+ * (≥ [CODE_WIDE_DP]): the IDE — project header, tabs/status strip, tree | editor | optional device
+ * column, and a bottom panel (terminal/git/metro/android) that starts closed.
  */
 @Composable
 fun CodeScreen(
@@ -106,13 +121,62 @@ fun CodeScreen(
     val vm = rememberEditorViewModel(appVm, server)
     val recent by vm.recentFiles.collectAsState(initial = emptyList())
     val dir by appVm.currentDirectory.collectAsState()
+    val shell = LocalShellInfo.current
     val projectName = dir?.trimEnd('/')?.substringAfterLast('/') ?: "Project"
     var treeDir by rememberSaveable(dir) { mutableStateOf("") }
+    var projectOpen by rememberSaveable { mutableStateOf(false) }
+    // Switching folders creates a new editor view model; unsaved tabs in the old one would be lost.
+    var pendingProject by remember { mutableStateOf<String?>(null) }
+    var pendingProjectSwitch by remember { mutableStateOf(false) }
+    fun applyProject(path: String?) {
+        projectOpen = false
+        pendingProjectSwitch = false
+        treeDir = ""
+        if (path != dir) appVm.setDirectory(path)
+    }
     LaunchedEffect(openPath, openLine) { if (!openPath.isNullOrBlank()) vm.open(openPath, openLine) }
     LaunchedEffect(vm) { vm.askAgent.collect { onAskAgent(it) } }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(OcTheme.colors.bg)) {
-        if (maxWidth.value < CODE_WIDE_DP) {
+    if (projectOpen) {
+        ProjectSheet(
+            appVm = appVm,
+            server = server,
+            current = dir,
+            onDismiss = { projectOpen = false },
+            onPick = { path ->
+                when {
+                    path == dir -> projectOpen = false
+                    vm.ui.value.dirtyTabs.isNotEmpty() -> {
+                        pendingProject = path
+                        pendingProjectSwitch = true
+                        projectOpen = false
+                    }
+                    else -> applyProject(path)
+                }
+            },
+        )
+    }
+    if (pendingProjectSwitch) {
+        AlertDialog(
+            onDismissRequest = { pendingProjectSwitch = false },
+            title = { Text("Unsaved changes") },
+            text = {
+                Text(
+                    "${vm.ui.value.dirtyTabs.size} file${if (vm.ui.value.dirtyTabs.size == 1) " has" else "s have"} unsaved changes in this project. Switching folders discards them.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.discardDirty()
+                    applyProject(pendingProject)
+                }) { Text("Discard and switch", color = OcTheme.colors.red) }
+            },
+            dismissButton = { TextButton(onClick = { pendingProjectSwitch = false }) { Text("Keep editing") } },
+        )
+    }
+
+    Box(Modifier.fillMaxSize().background(OcTheme.colors.bg)) {
+        if (!shell.wide) {
             BackHandler(enabled = treeDir.isNotEmpty()) { treeDir = treeDir.substringBeforeLast('/', "") }
             FilesScreen(
                 appVm = appVm,
@@ -124,8 +188,17 @@ fun CodeScreen(
                 recentFiles = recent,
                 onViewReadOnly = onViewReadOnly,
                 title = projectName,
+                compact = true,
                 bottomBar = { AppBottomBar(AppTab.CODE, onTab) },
-                actions = { MetroAction(appVm = appVm, vm = vm); AndroidAction(appVm = appVm, vm = vm) },
+                actions = {
+                    OcIconButton(
+                        icon = Icons.Outlined.FolderOpen,
+                        contentDescription = "Project folder",
+                        onClick = { projectOpen = true },
+                    )
+                    MetroAction(appVm = appVm, vm = vm)
+                    AndroidAction(appVm = appVm, vm = vm)
+                },
             )
         } else {
             WideCode(
@@ -138,9 +211,10 @@ fun CodeScreen(
                 onTreeDir = { treeDir = it },
                 recent = recent,
                 onViewReadOnly = onViewReadOnly,
-                threePane = maxWidth.value >= CODE_THREE_PANE_DP,
-                tall = maxHeight.value >= 600,
-                roomy = maxHeight.value >= 720,
+                threePane = shell.showDeviceColumn,
+                tall = shell.heightDp >= 600,
+                roomy = shell.roomy,
+                onOpenProject = { projectOpen = true },
                 onTab = onTab,
                 onAskAgent = onAskAgent,
             )
@@ -164,25 +238,26 @@ private fun WideCode(
     onViewReadOnly: (String) -> Unit,
     threePane: Boolean,
     tall: Boolean,
-    /** Height to spare (≥ 720 dp, e.g. a 10" tablet in landscape): the bottom panel starts open and the
-     *  editor keeps it while typing. On a 7" tablet in landscape (600 dp) the editor needs that room. */
+    /** Height to spare (≥ 720 dp, e.g. a 10" tablet in landscape): only the layout's proportions. */
     roomy: Boolean = tall,
+    onOpenProject: () -> Unit,
     onTab: (AppTab) -> Unit,
     onAskAgent: (String) -> Unit,
 ) {
     val c = OcTheme.colors
     val ui by vm.ui.collectAsState()
+    val shell = LocalShellInfo.current
     // Short (landscape phone) screens: while typing *in the editor*, give it the whole height. Typing in
     // the terminal or a dialog must keep the panel (and anything open in it) composed.
-    val imeVisible = WindowInsets.isImeVisible && ui.editorFocused && !roomy
+    val imeVisible = androidx.compose.foundation.layout.WindowInsets.isImeVisible && ui.editorFocused && !roomy
     val connection by appVm.connection.collectAsState()
     // Resizable / hideable panes, remembered per orientation (see SplitPane.kt).
     val treePane = rememberPaneState("code.tree", default = 240.dp, min = 180.dp, max = 440.dp)
     val sidePane = rememberPaneState("code.side", default = 300.dp, min = 240.dp, max = 560.dp)
-    val panelPane = rememberPaneState("code.panel", default = if (roomy) 240.dp else 190.dp, min = 120.dp, max = 900.dp, defaultVisible = roomy)
-    var panel by rememberSaveable { mutableStateOf(if (panelPane.visible) BottomPanel.TERMINAL else null) }
+    val panelPane = rememberPaneState("code.panel", default = if (roomy) 240.dp else 190.dp, min = 120.dp, max = 900.dp, defaultVisible = false)
+    // The prototype's panel starts closed; rememberSaveable keeps a user's choice across rotation.
+    var panel by rememberSaveable { mutableStateOf<BottomPanel?>(null) }
     var lastPanel by rememberSaveable { mutableStateOf(BottomPanel.TERMINAL) }
-    // Keep the saved visibility in step with the panel however it was opened or closed.
     LaunchedEffect(panel) { panelPane.show(panel != null) }
     fun togglePanel() { panel = if (panel == null) lastPanel else null }
     fun toggleTerminal() {
@@ -190,7 +265,7 @@ private fun WideCode(
         else { panel = BottomPanel.TERMINAL; lastPanel = BottomPanel.TERMINAL }
     }
     // Ctrl+` is tmux's prefix too, so the pane shortcuts can be turned off in Settings.
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val activity = context as? MainActivity
     val paneShortcuts by (context.applicationContext as OpenCodeApp).serverStore.paneShortcuts
         .collectAsState(initial = true)
@@ -244,225 +319,328 @@ private fun WideCode(
     }
 
     Row(Modifier.fillMaxSize()) {
-    if (!tall && !dev.opencode.mobile.ui.common.LocalNavRail.current) {
-        AppNavRail(AppTab.CODE, onTab)
-        VerticalDivider()
-    }
-    // With the activity's side rail there is no bottom bar to keep the panel off the gesture bar.
-    val railed = dev.opencode.mobile.ui.common.LocalNavRail.current
-    Column(
-        Modifier.weight(1f).fillMaxHeight().then(if (railed) Modifier.navigationBarsPadding() else Modifier).imePadding()
-            .onPreviewKeyEvent { e ->
-                if (!paneShortcuts) return@onPreviewKeyEvent false
-                if (e.type != KeyEventType.KeyDown || !e.isCtrlPressed) return@onPreviewKeyEvent false
-                when (e.key) {
-                    Key.B -> { if (e.isAltPressed) { if (threePane) sidePane.toggle() } else treePane.toggle(); true }
-                    Key.J -> { togglePanel(); true }
-                    Key.Grave -> { toggleTerminal(); true }
-                    else -> false
-                }
-            },
-    ) {
-        // Header: project · Mac + status dot · branch · N changed · Go to file (Ctrl P) · Save.
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(projectName, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.textPrimary, maxLines = 1)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(serverName.ifBlank { "Mac" }, fontSize = 12.sp, color = c.textSecondary, maxLines = 1)
-                ConnectionIndicator(state = connection, onRecheck = { appVm.refreshConnection() })
-            }
-            if (ui.branch != null) {
-                Row(
-                    Modifier.clip(RoundedCornerShape(8.dp)).clickable { panel = BottomPanel.GIT; lastPanel = BottomPanel.GIT }
-                        .heightIn(min = 40.dp).padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Outlined.AccountTree, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(gitLabel(ui), fontSize = 12.sp, color = c.textSecondary, maxLines = 1)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Row(
-                Modifier
-                    .width(260.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(c.surface)
-                    .clickable { vm.showPalette(true) }
-                    .heightIn(min = 40.dp)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Outlined.Search, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Go to file", fontSize = 13.sp, color = c.textSecondary, modifier = Modifier.weight(1f))
-                Text("Ctrl P", fontSize = 11.sp, color = c.lineNumber)
-            }
-            ui.activeTab?.let { SaveButton(vm = vm, tab = it) }
-            PreviewAction(vm = vm)
-            LayoutToggles(
-                tree = treePane.visible,
-                panel = panel != null,
-                side = if (threePane) sidePane.visible else null,
-                onTree = { treePane.toggle() },
-                onPanel = { togglePanel() },
-                onSide = { sidePane.toggle() },
-            )
-            EditorOverflowMenu(vm = vm, onViewReadOnly = onViewReadOnly)
+        if (!tall && !LocalNavRail.current) {
+            AppNavRail(AppTab.CODE, onTab)
+            VerticalDivider()
         }
-        Divider()
-
-        // tree │ editor (+ bottom panel) │ device column, each divider draggable (SplitPane.kt).
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val bodyHeight = maxHeight
-            HorizontalSplit(
-                state = treePane,
-                modifier = Modifier.fillMaxSize(),
-                restMin = if (threePane) 600.dp else 360.dp,
-                paneLabel = "file tree",
-                sized = {
-                    FilesScreen(
-                        appVm = appVm,
-                        serverId = serverId,
-                        dir = treeDir,
-                        onOpenDir = onTreeDir,
-                        onOpenFile = { path, line -> vm.open(path, line) },
-                        onBack = null,
-                        recentFiles = recent,
-                        onViewReadOnly = onViewReadOnly,
-                        selectedPath = ui.active,
-                        title = "Explorer",
-                        compact = true,
-                    )
+        // With the activity's side rail there is no bottom bar to keep the panel off the gesture bar.
+        val railed = LocalNavRail.current
+        Column(
+            Modifier.weight(1f).fillMaxHeight().then(if (railed) Modifier.navigationBarsPadding() else Modifier).imePadding()
+                .onPreviewKeyEvent { e ->
+                    if (!paneShortcuts) return@onPreviewKeyEvent false
+                    if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || !e.isCtrlPressed) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        androidx.compose.ui.input.key.Key.B -> { if (e.isAltPressed) { if (threePane) sidePane.toggle() } else treePane.toggle(); true }
+                        androidx.compose.ui.input.key.Key.J -> { togglePanel(); true }
+                        androidx.compose.ui.input.key.Key.Grave -> { toggleTerminal(); true }
+                        else -> false
+                    }
                 },
+        ) {
+            // Header: project · server + live dot · branch · Go to file · Save · preview · pane toggles · menu.
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = OcSize.appBar)
+                    .padding(start = OcSpace.md, end = OcSpace.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OcSpace.xs),
             ) {
-                val editorAndPanel: @Composable () -> Unit = {
-                    Column(Modifier.fillMaxSize()) {
-                        EditorPane(vm = vm, appVm = appVm, serverId = serverId, onViewReadOnly = onViewReadOnly, modifier = Modifier.weight(1f), showGit = false)
-                        if (!imeVisible) {
-                            Divider()
-                            // Bottom panel tabs: Terminal · Git · Metro · Android. Dragging the strip up or
-                            // down resizes the panel; dragging it to the bottom hides it, up again shows it.
-                            val stripDrag = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                            val stripDragging by stripDrag.collectIsDraggedAsState()
-                            val panelLimit = (bodyHeight - 160.dp - 48.dp).coerceAtLeast(panelPane.min)
-                            Box(
-                                Modifier.fillMaxWidth().verticalResize(
-                                    state = panelPane,
-                                    limit = panelLimit,
-                                    interaction = stripDrag,
-                                    onShow = { panel = lastPanel },
-                                    onHide = { panel = null },
-                                ),
-                            ) {
-                                DragGrip(Modifier.align(Alignment.TopCenter).padding(top = 3.dp), active = stripDragging)
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ProjectButton(name = projectName, onClick = onOpenProject)
+                if (shell.widthDp >= 1000) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(serverName.ifBlank { "Mac" }, fontSize = 12.sp, color = c.textSecondary, maxLines = 1)
+                        ConnectionIndicator(state = connection, onRecheck = { appVm.refreshConnection() })
+                    }
+                }
+                if (ui.branch != null) {
+                    EditorBranchChip(ui = ui, onClick = { panel = BottomPanel.GIT; lastPanel = BottomPanel.GIT }, modifier = Modifier.widthIn(max = 150.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                if (shell.widthDp >= 1000) {
+                    EditorGoToFilePill(vm = vm)
+                } else {
+                    OcIconButton(
+                        icon = Icons.Outlined.Search,
+                        contentDescription = "Go to file",
+                        onClick = { vm.showPalette(true) },
+                    )
+                }
+                ui.activeTab?.let { SaveStatusButton(vm = vm, tab = it) }
+                PreviewAction(vm = vm)
+                LayoutToggles(
+                    tree = treePane.visible,
+                    panel = panel != null,
+                    side = if (threePane) sidePane.visible else null,
+                    onTree = { treePane.toggle() },
+                    onPanel = { togglePanel() },
+                    onSide = { sidePane.toggle() },
+                )
+                EditorOverflowMenu(vm = vm, onViewReadOnly = onViewReadOnly)
+            }
+            EditorDivider()
+
+            // tree │ editor (+ bottom panel) │ device column, each divider draggable (SplitPane.kt).
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val bodyHeight = maxHeight
+                HorizontalSplit(
+                    state = treePane,
+                    modifier = Modifier.fillMaxSize(),
+                    restMin = if (threePane) 600.dp else 360.dp,
+                    paneLabel = "file tree",
+                    sized = {
+                        FilesScreen(
+                            appVm = appVm,
+                            serverId = serverId,
+                            dir = treeDir,
+                            onOpenDir = onTreeDir,
+                            onOpenFile = { path, line -> vm.open(path, line) },
+                            onBack = null,
+                            recentFiles = recent,
+                            onViewReadOnly = onViewReadOnly,
+                            selectedPath = ui.active,
+                            title = "Explorer",
+                            compact = true,
+                        )
+                    },
+                ) {
+                    val editorAndPanel: @Composable () -> Unit = {
+                        Column(Modifier.fillMaxSize()) {
+                            EditorPane(
+                                vm = vm,
+                                appVm = appVm,
+                                serverId = serverId,
+                                onViewReadOnly = onViewReadOnly,
+                                modifier = Modifier.weight(1f),
+                                showGit = false,
+                                inlineStatus = true,
+                                alwaysShowKeys = false,
+                                onAskAgent = onAskAgent,
+                            )
+                            if (!imeVisible) {
+                                EditorDivider()
+                                // Bottom panel: tabs Terminal · Git · Metro · Android. Dragging the strip up
+                                // or down resizes it; dragging to the bottom hides it, up again shows it.
+                                val stripDrag = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                val stripDragging by stripDrag.collectIsDraggedAsState()
+                                val panelLimit = (bodyHeight - 160.dp - 48.dp).coerceAtLeast(panelPane.min)
+                                Box(
+                                    Modifier.fillMaxWidth().verticalResize(
+                                        state = panelPane,
+                                        limit = panelLimit,
+                                        interaction = stripDrag,
+                                        onShow = { panel = lastPanel },
+                                        onHide = { panel = null },
+                                    ),
                                 ) {
-                                    for (tab in BottomPanel.values().filter { (it != BottomPanel.METRO || metroAvailable) && (it != BottomPanel.ANDROID || androidAvailable) }) {
-                                        val selected = panel == tab
-                                        Box(
-                                            Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(if (selected) c.surface else androidx.compose.ui.graphics.Color.Transparent)
-                                                .clickable { panel = tab; lastPanel = tab }
-                                                .heightIn(min = 40.dp)
-                                                .padding(horizontal = 12.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    tab.label,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                                    color = if (selected) c.textPrimary else c.textSecondary,
-                                                )
-                                                if (tab == BottomPanel.METRO) MetroTabBadge(metroUi)
-                                                if (tab == BottomPanel.ANDROID) AndroidTabBadge(androidUi)
+                                    DragGrip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp), active = stripDragging)
+                                    Row(
+                                        Modifier.fillMaxWidth().heightIn(min = OcSize.touch).padding(horizontal = OcSpace.sm),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(OcSpace.xs),
+                                    ) {
+                                        for (tab in BottomPanel.values().filter { (it != BottomPanel.METRO || metroAvailable) && (it != BottomPanel.ANDROID || androidAvailable) }) {
+                                            val selected = panel == tab
+                                            Box(
+                                                Modifier
+                                                    .clip(RoundedCornerShape(OcRadius.control))
+                                                    .background(if (selected) c.surface else androidx.compose.ui.graphics.Color.Transparent)
+                                                    .clickable { panel = tab; lastPanel = tab }
+                                                    .heightIn(min = OcSize.touch)
+                                                    .padding(horizontal = OcSpace.md),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        tab.label,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                        color = if (selected) c.textPrimary else c.textSecondary,
+                                                    )
+                                                    if (tab == BottomPanel.METRO) MetroTabBadge(metroUi)
+                                                    if (tab == BottomPanel.ANDROID) AndroidTabBadge(androidUi)
+                                                }
                                             }
                                         }
-                                    }
-                                    Spacer(Modifier.weight(1f))
-                                    IconButton(onClick = { togglePanel() }) {
-                                        Icon(
-                                            if (panel == null) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                        Spacer(Modifier.weight(1f))
+                                        if (shell.widthDp >= 900) {
+                                            Text("Ctrl `", fontSize = 10.sp, color = c.faint, modifier = Modifier.padding(end = OcSpace.xs))
+                                        }
+                                        OcIconButton(
+                                            icon = if (panel == null) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
                                             contentDescription = if (panel == null) "Show panel" else "Hide panel",
-                                            tint = c.textSecondary,
+                                            onClick = { togglePanel() },
                                         )
                                     }
                                 }
-                            }
-                            val panelHeight = panelPane.size.coerceAtMost(panelLimit)
-                            when (panel) {
-                                BottomPanel.TERMINAL -> Box(Modifier.fillMaxWidth().height(panelHeight)) {
-                                    TerminalScreen(
+                                val panelHeight = panelPane.size.coerceAtMost(panelLimit)
+                                when (panel) {
+                                    BottomPanel.TERMINAL -> TerminalPanel(
                                         appVm = appVm,
                                         serverId = serverId,
-                                        onBack = {},
-                                        embedded = true,
+                                        modifier = Modifier.fillMaxWidth().height(panelHeight),
                                         onAskAgent = onAskAgent,
                                         onToggleTerminal = if (paneShortcuts) ({ toggleTerminal() }) else null,
                                     )
+                                    BottomPanel.GIT -> GitPane(
+                                        appVm = appVm,
+                                        serverId = serverId,
+                                        modifier = Modifier.fillMaxWidth().height(panelHeight),
+                                        onOpenFile = { path, line -> vm.open(path, line) },
+                                        onAskAgent = onAskAgent,
+                                    )
+                                    BottomPanel.METRO -> MetroPanel(metro = vm.metro, modifier = Modifier.fillMaxWidth().height(panelHeight))
+                                    BottomPanel.ANDROID -> AndroidPanel(android = vm.android, screen = vm.screen.takeIf { screenAvailable && !threePane }, modifier = Modifier.fillMaxWidth().height(panelHeight), onAskAgent = onAskAgent)
+                                    null -> Unit
                                 }
-                                BottomPanel.GIT -> ChangesPanel(vm = vm, modifier = Modifier.fillMaxWidth().height(panelHeight))
-                                BottomPanel.METRO -> MetroPanel(metro = vm.metro, modifier = Modifier.fillMaxWidth().height(panelHeight))
-                                BottomPanel.ANDROID -> AndroidPanel(android = vm.android, screen = vm.screen.takeIf { screenAvailable && !threePane }, modifier = Modifier.fillMaxWidth().height(panelHeight), onAskAgent = onAskAgent)
-                                null -> Unit
                             }
                         }
                     }
-                }
-                if (threePane) {
-                    HorizontalSplit(
-                        state = sidePane,
-                        modifier = Modifier.fillMaxSize(),
-                        sizedAtEnd = true,
-                        restMin = 360.dp,
-                        paneLabel = "device screen",
-                        sized = {
-                            // The live device screen (scrcpy through the Mac helper), for the device picked
-                            // in the Android panel.
-                            if (screenAvailable) {
-                                val device = androidUi.device?.takeIf { it.ready }
-                                DeviceScreen(
-                                    screen = vm.screen,
-                                    serial = device?.serial,
-                                    deviceLabel = device?.label,
-                                    isThisPhone = device?.let { isThisPhone(it) } == true,
+                    if (threePane) {
+                        HorizontalSplit(
+                            state = sidePane,
+                            modifier = Modifier.fillMaxSize(),
+                            sizedAtEnd = true,
+                            restMin = 360.dp,
+                            paneLabel = "device screen",
+                            sized = {
+                                // The live device screen (scrcpy through the Mac helper) for the device picked
+                                // in the Android panel.
+                                if (screenAvailable) {
+                                    val device = androidUi.device?.takeIf { it.ready }
+                                    DeviceScreen(
+                                        screen = vm.screen,
+                                        serial = device?.serial,
+                                        deviceLabel = device?.label,
+                                        isThisPhone = device?.let { isThisPhone(it) } == true,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else HelperRequired(
+                                    feature = HelperFeature.SCREEN,
+                                    state = helperState,
                                     modifier = Modifier.fillMaxSize(),
+                                    onRetry = vm.screen::retryHelper,
                                 )
-                            } else Box(Modifier.fillMaxSize().background(c.surface), contentAlignment = Alignment.Center) {
-                                Text(
-                                    "Device screen: run the Mac helper with scrcpy (Android) or idb-companion (iOS simulators)",
-                                    fontSize = 12.sp,
-                                    color = c.textSecondary,
-                                    maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(24.dp),
-                                )
-                            }
-                        },
-                    ) { editorAndPanel() }
-                } else {
-                    editorAndPanel()
+                            },
+                        ) { editorAndPanel() }
+                    } else {
+                        editorAndPanel()
+                    }
                 }
             }
+            if (!imeVisible && tall && !LocalNavRail.current) {
+                EditorDivider()
+                AppBottomBar(AppTab.CODE, onTab)
+            }
         }
-        if (!imeVisible && tall && !dev.opencode.mobile.ui.common.LocalNavRail.current) {
-            Divider()
-            AppBottomBar(AppTab.CODE, onTab)
-        }
-    }
     }
 }
 
 @Composable
-private fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(OcTheme.colors.border))
+private fun ProjectButton(name: String, onClick: () -> Unit) {
+    val c = OcTheme.colors
+    val shape = RoundedCornerShape(OcRadius.control)
+    Row(
+        Modifier
+            .heightIn(min = OcSize.touch)
+            .clip(shape)
+            .focusRing(shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = OcSpace.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.FolderOpen, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            name,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = c.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 200.dp),
+        )
+        Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(16.dp))
+    }
+}
+
+/** Project switch: server default or any folder the server knows, plus the current folder. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ProjectSheet(
+    appVm: AppViewModel,
+    server: ServerConfig,
+    current: String?,
+    onDismiss: () -> Unit,
+    onPick: (String?) -> Unit,
+) {
+    val c = OcTheme.colors
+    var projects by remember(server.id) { mutableStateOf<List<Project>?>(null) }
+    var error by remember(server.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(server.id) {
+        projects = runCatching { appVm.apiFor(server).projects() }
+            .getOrElse { error = it.message ?: "Couldn't list projects"; emptyList() }
+    }
+    OcSheet("Project folder", onDismissRequest = onDismiss) {
+        Text(
+            "The Code tab, editor tabs and git commands use this folder.",
+            fontSize = 12.sp,
+            color = c.textSecondary,
+            modifier = Modifier.padding(bottom = OcSpace.sm),
+        )
+        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            ProjectRow(
+                title = "Server default",
+                subtitle = "The folder this server starts in",
+                selected = current.isNullOrBlank(),
+            ) { onPick(null) }
+            val paths = projects.orEmpty().map { it.worktree }.filter { it.isNotBlank() }.distinct().sorted()
+            if (current != null && current !in paths) {
+                ProjectRow(title = current.substringAfterLast('/'), subtitle = current, selected = true) { onPick(current) }
+            }
+            for (path in paths) {
+                ProjectRow(
+                    title = path.trimEnd('/').substringAfterLast('/'),
+                    subtitle = path,
+                    selected = path == current,
+                ) { onPick(path) }
+            }
+            when {
+                projects == null && error == null -> Row(Modifier.padding(OcSpace.md), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(OcSpace.sm))
+                    Text("Loading projects…", fontSize = 13.sp, color = c.textSecondary)
+                }
+                error != null -> Text(error!!, fontSize = 13.sp, color = c.errorText, modifier = Modifier.padding(OcSpace.md))
+                paths.isEmpty() -> Text("No other projects on this server.", fontSize = 13.sp, color = c.textSecondary, modifier = Modifier.padding(OcSpace.md))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProjectRow(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
+    val c = OcTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = OcSize.touch)
+            .clip(RoundedCornerShape(OcRadius.control))
+            .background(if (selected) c.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = OcSpace.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.FolderOpen, contentDescription = null, tint = if (selected) c.link else c.textSecondary, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(OcSpace.sm))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, fontSize = 11.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+        }
+        if (selected) {
+            Icon(Icons.Outlined.Check, contentDescription = "Current folder", tint = c.link, modifier = Modifier.size(18.dp))
+        }
+    }
+}
 
 @Composable
 private fun VerticalDivider() = Box(Modifier.width(1.dp).fillMaxHeight().background(OcTheme.colors.border))
@@ -478,20 +656,27 @@ private fun LayoutToggles(
     onSide: () -> Unit,
 ) {
     val c = OcTheme.colors
-    @Composable
-    fun toggle(on: Boolean, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, mirror: Boolean = false, onClick: () -> Unit) {
-        IconButton(onClick = onClick) {
-            Icon(
-                icon,
-                contentDescription = if (on) "Hide $label" else "Show $label",
-                tint = if (on) c.link else c.textSecondary,
-                modifier = Modifier.size(20.dp).then(if (mirror) Modifier.graphicsLayer { scaleX = -1f } else Modifier),
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OcIconButton(
+            icon = Icons.AutoMirrored.Outlined.ViewSidebar,
+            contentDescription = if (tree) "Hide file tree" else "Show file tree",
+            onClick = onTree,
+            tint = if (tree) c.link else c.textSecondary,
+        )
+        OcIconButton(
+            icon = Icons.Outlined.CallToAction,
+            contentDescription = if (panel) "Hide bottom panel" else "Show bottom panel",
+            onClick = onPanel,
+            tint = if (panel) c.link else c.textSecondary,
+        )
+        if (side != null) {
+            OcIconButton(
+                icon = Icons.AutoMirrored.Outlined.ViewSidebar,
+                contentDescription = if (side) "Hide device screen" else "Show device screen",
+                onClick = onSide,
+                tint = if (side) c.link else c.textSecondary,
+                modifier = Modifier.graphicsLayer { scaleX = -1f },
             )
         }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        toggle(tree, "file tree", Icons.Outlined.ViewSidebar, mirror = true, onClick = onTree)
-        toggle(panel, "bottom panel", Icons.Outlined.CallToAction, onClick = onPanel)
-        if (side != null) toggle(side, "device screen", Icons.Outlined.ViewSidebar, onClick = onSide)
     }
 }

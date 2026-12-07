@@ -739,6 +739,143 @@ Asked: "make the UI UX good, functional and pretty" (whole app). Audit on the ph
     real question.
 - **Tablet layouts** were followed up in `opencode-android-app-895` (see "Tablet layouts" below).
 
+### UI/UX redesign foundation (`opencode-android-app-5pm.1.1`)
+
+Foundation of the prototype redesign (`docs/ui-ux-prototype.html`); Wave 1 feature beads build on it.
+- **Tokens** `ui/theme/Tokens.kt`: 4/8 dp rhythm, 48 dp touch targets, 82 dp rail, 760 dp readable
+  width, 720 dp chat measure, breakpoints 720/1000/1200 dp. `OcColors` gained
+  `borderSoft`/`control`/`faint`/`onAccent`/`scrim`/`focusRing`; the light palette's orange, faint and
+  line-number tones were darkened to clear 4.5:1. `OcType` roles set line heights (dynamic type safe).
+  `LocalReducedMotion` folds the system "remove animations" scale to 0 ms.
+- **Shared primitives** (`ui/common`): 48 dp bottom bar / 82 dp rail with `Role.Tab` + selected state,
+  `SearchField` (3:1 control boundary), `Segmented` (48 dp, radio group), `Banner` (live region, named
+  action and close), `EmptyState`, `OcCard`, `StatusPill`, `SectionHeader`, `MutedLabel`, `OcSheet`,
+  `ToastHost`/`Toaster`, `OcIconButton` + focus ring, and `SplitPane` nudge/custom accessibility
+  actions. `AppBottomBar`/`AppNavRail` pad their own system bars.
+- **Adaptive shell** (`ui/shell`): `ShellProvider` measures the real window content (not
+  `Configuration`) and provides `LocalShellInfo`; `AppShell` draws the rail and publishes
+  `LocalNavRail`. Routes moved to `Routes.kt` with `RouteContract.tabFor`/`tabRoute`. App-level slots
+  (`AppSlots`: connection, offline, update, prompts, toaster) are installed by `ProvideAppSlots`;
+  `MainActivity` only wires them, so feature screens never edit it.
+- **Tests:** JVM contrast/rhythm (`TokensTest`), shell sizes (`ShellInfoTest`), routes (`RoutesTest`),
+  pane math (`PaneStateTest`), toaster (`ToasterTest`); Compose UI at 390/800/1200 dp + light/dark in
+  `androidTest` (`./gradlew :app:connectedDebugAndroidTest`; API 37 emulators need Espresso 3.7+).
+  Screenshots: `docs/ui-redesign-screens/`.
+- **Found while verifying:** at fontScale 1.5 the Sessions FAB overlaps its empty-state button
+  (sessions workstream `.1.3`). Shell checked at 411 dp phone and 960/1280 dp tablet, light/dark.
+
+### UI/UX redesign integration (`opencode-android-app-5pm.7`)
+
+All workstreams (`.1.2` servers, `.1.3` sessions, `.2.1`/`.2.2` chat, `.3.1`/`.3.2` editor/files,
+`.4` diff/Git, `.5.1` terminal, `.5.2` helper, `.5.3` settings, `.6` offline) are merged into
+`feat/ui-ux-redesign`; 296 unit tests, 0 failures (5 opt-in live tests skipped), helper `npm test`
+green.
+- **Route/entry glue:** `Routes.GIT` (`git/{serverId}?path=<file>`) → `GitScreen`; the read-only
+  viewer has a **View changes** action; the Code tab's phone tree is `FilesScreen(compact = true)`
+  (`ProjectFileTree`), with an explicit **Edit** action on the Files route; the Code bottom panel
+  uses the published `TerminalPanel` and `GitPane`; the editor's Changes sheet uses `GitPane`; chat
+  now invokes the `.2.2` `ChatSlots.sessionStatus`/`sessionSheet` extras; the app update prompt uses
+  `.6`'s `UpdateDialog` (retryable failures).
+- **Bugs found by device QA and fixed:** `Segmented` children used `fillMaxHeight()`, so any
+  segmented control inside a full-height column (Diff/Git tabs) stretched to the whole screen — the
+  track now sizes to its 48 dp row (covered by `ShellUiTest.segmentedControlKeepsOneRowHeight`). The
+  Code phone route was still rendering the standalone Files browser; it now uses the compact
+  `ProjectFileTree` (search/recent/files/expand, upload and file actions). **Fresh-install crash:**
+  `AppViewModel.init` ran before the `.6` notification state fields initialized; `Main.immediate`
+  could write `_notificationReadiness` (null) before the constructor finished. The init block now
+  lives after those properties. Found by a clean install at fontScale 2.0.
+- **fontScale 2.0** checked on Servers (fresh install): text reflows/wraps, no clipping crash; 1.5
+  checked across Sessions/Code/Settings.
+- **Spacing convention:** all `padding`/`spacedBy`/`Spacer` values in `ui/**` normalized to the
+  2/4/6/8/12/16/24 scale (56 only for icon alignment). This also caught two phone Code bugs: the
+  compact tree's early return dropped the bottom navigation, and its header drew under the status
+  bar (Metro/Android icons weren't tappable). Both fixed and re-verified on the physical phone.
+- **Physical phone (vivo I2219, Android 16/API 36, release build)** against a temp opencode 2.4.5
+  server and the Mac helper: add/test/switch server, project selector (custom path), new session +
+  streaming reply, grouped turn/byline/usage, Code tree → editor edit/save (verified on disk), terminal
+  PTY (`pwd`), helper pairing (real Mac dialog), **TypeScript LSP ready** on a TS file, Metro panel
+  (correct "no package.json" state), adb device `I2219 · Wi-Fi` + logcat stream, screen guard for the
+  phone you're holding. Test server/project and pairing were removed afterwards; the user's `mac`
+  server and repo folder were restored. Live Metro bundling/Android build-run needed an RN project;
+  iOS live screen needed a booted simulator (helper advertises `ios`).
+- **Helper search cancel race fixed** (found by a flaky `npm test`): a cancel that arrived before
+  the rg/git-grep/grep child was registered was lost. Tokens are now remembered and the next spawned
+  engine is killed immediately; the test waits for the fake engine to start instead of sleeping.
+  `npm test` 22/22 stable across 3 runs.
+- **Device matrix checked** (opencode 2.4.5 live, `make serve` on :4199): 411×914 phone, 960×600,
+  800×600, 1280×800 tablet, 914×411 landscape phone; light/dark; fontScale 1.5 on tablet. Screens:
+  Servers (add/test/live), Sessions + project/branch context, Chat grouping/tool activity/composer/
+  session sheet, Code tree/editor/status/key row, bottom Terminal + Git panels, Diff (phone + tablet,
+  Changes/Git tabs), Settings, offline banner + saved-copy note (server stopped, then reconnected),
+  helper-required device column at 1280 dp. No crashes; TalkBack selected state observed on the rail.
+  Screenshots in `docs/ui-redesign-screens/`.
+- **Still manual/deferred:** permission/question sheets were not triggered live (need a model to
+  ask); notifications/FGS/update install, real helper pairing/LSP/Metro/adb/iOS, 1.x live server,
+  file upload/download and destructive Git discard flows remain device checks for the next pass.
+  Stale chat error banners stay until Retry/dismiss after an offline reconnect (minor).
+
+### Code editor redesign (`opencode-android-app-5pm.3.1`)
+
+- **Phone editor** (pushed route) has at most four chrome rows around the document: project top bar
+  (back, project + server/live, search, save, preview, actions), tabs, branch · language · Ln/Col ·
+  Saved, and the key row. The old duplicated path bar is gone. Tabs show an orange dot while dirty
+  and a green check when saved; the overflow is a bottom sheet. The key row stays visible while a
+  file is open (hidden for the Markdown overlay and the read-only fallback).
+- **Wide Code** is header + one tab/status strip: project button (opens a project sheet with server
+  default + known worktrees, guarded against unsaved tabs), server/live at ≥ 1000 dp, branch chip
+  (opens Git), Go-to-file pill (≥ 1000 dp, else a search icon), save, preview, tree/panel/device
+  toggles and the actions dropdown. The bottom panel starts closed; its strip keeps 48 dp targets and
+  a Ctrl+backtick hint. Pane sizes/hide state still come from `SplitPane`.
+- **Markdown preview:** the editor surface is Compose `movableContentOf`, so opening the preview
+  (split ≥ 720 dp of editor pane, overlay on phones) moves the same WebView instead of rebuilding it;
+  undo history, IME state and per-tab CodeMirror state survive.
+- **LSP states:** a `Banner` explains helper-required (`Retry` re-runs `helper.refresh` + a fresh
+  relay), initializing and failed sessions; TS/JS tabs show a green/amber/red LSP dot. The actions
+  menu exposes go-to-definition, references, project-wide rename, signature help, format and
+  problems. No helper → no crash; LSP actions report why in a notice.
+- **Comments:** `EditorLanguage.comment` mirrors CodeMirror's tokens (TS/JS/Kotlin `//` + block,
+  YAML/.env `#`, CSS block, XML/Markdown `<!-- -->`); JSON/plain get a notice instead of a silent
+  no-op (from the key row and from `Mod-/` in `editor.ts`). `Ask agent` clamps a selection that ends
+  at column 0 to the previous line.
+- **Tests:** `EditorLanguageTest` (detection + comment tokens), `EditorStatusTest` (status text,
+  branch label), `EditorSaveTest` (SHA-256 vectors, conflict diff with a deleted Mac copy).
+
+### Files, viewer, previews & transfers (`opencode-android-app-5pm.3.2`)
+
+- **Published tree API:** `ui/files/ProjectFileTree.kt` — `ProjectFileTree(appVm, serverId, dir,
+  onOpenDir, onOpenFile(path, line), onViewReadOnly?, onEditFile?, selectedPath?, recentFiles?,
+  title?, actions?)`. It loads folders on demand from `/file` (1.x) or `/api/fs/list` (2.x), expands
+  and collapses in place, keeps folder expansion + hidden choice across rotation, has a fuzzy file
+  filter (`/find/file`/`/api/fs/find`, 200 cap) and row menus for open/edit/read-only/new
+  file/new folder/rename/delete. `FilesScreen(compact = true)` renders it, so the wide Code tab gets
+  the tree without editing `ui/editor/**`; the phone Code tab and the Files route keep the
+  drill-down browser.
+- **Folder browser (`ui/files/FilesScreen.kt`):** clickable breadcrumb, folders/files + Recent,
+  grouped search (Files = fuzzy; Content = helper grep), upload/download, hidden dotfiles toggle
+  (off by default), and new/rename/delete dialogs with inline name validation and delete confirmation.
+  Upload is multi-pick, confirms only actual overwrites, reports each failure, and is shared with the
+  tree through `ui/files/FileUploads.kt` (16 MB/file cap, progress + cancel, exact bytes).
+- **Create/rename/delete (`data/net/FileOps.kt`):** opencode has no route for these on 1.x or 2.x, so
+  `FileOps` runs one-shot PTY scripts (`mkdir -p`, `: >`, `mv`, `rm -rf`) after
+  `EditorFiles.resolve` + `FileOpsScripts` name checks (`..`, `/`, `\`, NUL/CR/LF, 255 chars). Rename
+  refuses an existing target; delete for a folder is recursive after the dialog's explicit warning.
+- **Search caps:** files 200 (client + `find/file` limit); content 500 matches / 200 files / 8 MB /
+  15 s, enforced by the helper and mirrored by `FileSearchModel` and the client timeout. A 2.x
+  server without a ready helper shows the helper-required state (never "No results"); 1.x still
+  falls back to server `find`. `FileSearchModel` groups files by folder (root first) and content by
+  path, drops blanks/duplicates and is unit-tested.
+- **Viewer (`ui/file/FileViewerScreen.kt`):** syntax-highlighted source with line target, font-size
+  controls bound to the device-wide editor size (A−/A+, 10–24 sp), save-to-Downloads (exact bytes,
+  16 MB), share, Read-only pill and source/preview toggles. `PreviewPolicy` decides Markdown/HTML/
+  image; `ImagePreview` reads bytes through `FileWriter`, downsamples to 24 MP and reports cap/decode
+  errors. HTML keeps the sandbox: no JS bridge, only `preview.local` assets from the project
+  (8 MB/asset, 10 s), external links to the browser, fullscreen with Back to exit. Markdown uses the
+  shared 760 dp renderer (headings/lists/tables/quotes/rules/links/code, images stay links).
+- **Tests:** `FileOpsScriptsTest` (names, traversal, quoted scripts/markers), `FileSearchModelTest`
+  (dedupe/caps/grouping/hidden), `PreviewPolicyTest` (kinds, caps, downsample), plus new absolute-path
+  cases in `HtmlPreviewAssetsTest`; existing `EditorFilesTest`, `FileTransferTest` and the opt-in
+  `FileWriterIntegrationTest` stay green.
+
 ### Latency and data (`opencode-android-app-859`)
 
 Measured first: on opencode 2.x the chat re-fetched the newest 50 messages after every pause in a
@@ -951,7 +1088,8 @@ Changes sheet with diffs, Commit (see "Code editor (Phase 1)").
 - **Editor:** never remove a bottom-panel composable just because the IME is up — typing in the
   terminal or the Commit dialog also raises it, and dropping the panel killed the dialog mid-typing.
   The panel/nav only collapse while CodeMirror itself has focus (`onFocus` bridge) on short screens;
-  the key row likewise shows only while the editor is focused.
+  on wide layouts the key row likewise shows only while the editor is focused, while the phone editor
+  keeps it visible (see "Code editor redesign" below).
 - **Editor:** `configChanges` now includes `smallestScreenSize|keyboard` — a fold/unfold or attaching a
   hardware keyboard otherwise recreated the Activity (nav reset to Sessions, WebView rebuilt).
 - **Editor:** the `EditorViewModel` is scoped to the Activity (`rememberEditorViewModel`) and keyed by

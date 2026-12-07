@@ -37,6 +37,25 @@ class TerminalProfilesTest {
     }
 
     @Test
+    fun loginFlagIsNotDuplicated() {
+        assertEquals(listOf("-l"), TerminalProfiles.argsFor(profile(command = "zsh", args = listOf("-l"), login = true)))
+        assertEquals(listOf("-l"), TerminalProfiles.argsFor(profile(command = null, args = listOf("-l"), login = true)))
+    }
+
+    @Test
+    fun envValuesMayContainEqualsAndSpaces() {
+        val env = TerminalProfiles.parseEnv("TOKEN=a=b c\n# comment\nEMPTY=").getOrThrow()
+        assertEquals("a=b c", env["TOKEN"])
+        assertEquals("", env["EMPTY"])
+    }
+
+    @Test
+    fun rootIsAnAcceptableCwd() {
+        assertTrue(TerminalProfiles.isAcceptableCwd("/"))
+        assertFalse(TerminalProfiles.isAcceptableCwd("/a/../b"))
+    }
+
+    @Test
     fun rejectsTraversalCwd() {
         assertTrue(TerminalProfiles.isAcceptableCwd(null))
         assertTrue(TerminalProfiles.isAcceptableCwd("/Users/rizal/project"))
@@ -53,5 +72,42 @@ class TerminalProfilesTest {
         assertEquals(listOf("status"), clean.args)
         assertEquals(null, clean.cwd)
         assertEquals("Profile", clean.name)
+    }
+
+    @Test
+    fun profilePersistenceRoundTripsEverySetting() {
+        val saved = TerminalProfile(
+            id = "p1",
+            name = "tmux",
+            command = "tmux",
+            args = listOf("new", "-A", "-s", "opencode mobile"),
+            cwd = "/Users/me/project",
+            env = mapOf("TOKEN" to "a=b c", "EMPTY" to ""),
+            loginShell = true,
+        )
+        val decoded = TerminalProfiles.decodeProfiles(TerminalProfiles.encodeProfiles(listOf(saved)))
+        assertEquals(listOf(saved), decoded)
+        assertTrue(TerminalProfiles.decodeProfiles(null).isEmpty())
+        assertTrue(TerminalProfiles.decodeProfiles("{not json").isEmpty())
+    }
+
+    @Test
+    fun editingAProfileKeepsItsListPosition() {
+        val first = TerminalProfile("a", "First")
+        val second = TerminalProfile("b", "Second")
+        val edited = second.copy(name = "Renamed")
+        val updated = TerminalProfiles.upsert(listOf(first, second), edited)
+        assertEquals(listOf("a", "b"), updated.map { it.id })
+        assertEquals("Renamed", updated[1].name)
+    }
+
+    @Test
+    fun addingAProfileAppendsAndDeletingRemovesOnlyThatOne() {
+        val first = TerminalProfile("a", "First")
+        val added = TerminalProfile("b", "Second")
+        val list = TerminalProfiles.upsert(listOf(first), added)
+        assertEquals(listOf("a", "b"), list.map { it.id })
+        assertEquals(listOf("b"), TerminalProfiles.without(list, "a").map { it.id })
+        assertTrue(TerminalProfiles.without(list, "missing").size == 2)
     }
 }
