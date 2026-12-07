@@ -7,8 +7,11 @@ import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -28,7 +32,6 @@ import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,12 +53,23 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.theme.OcSize
+import dev.opencode.mobile.ui.theme.OcSpace
 import dev.opencode.mobile.ui.theme.OcTheme
+import dev.opencode.mobile.ui.theme.OcType
 import java.io.File
 
 private data class SketchPoint(val offset: Offset, val pressure: Float)
@@ -112,7 +126,13 @@ fun SketchDialog(
 
     LaunchedEffect(Unit) { SketchFiles.cleanup(context) }
 
-    val palette = listOf(c.textBody, Color(0xFF3B8EEA), Color(0xFFF14C4C), Color(0xFF23D18B), Color(0xFFF5F543))
+    val palette = listOf(
+        "Ink" to c.textBody,
+        "Blue" to Color(0xFF3B8EEA),
+        "Red" to Color(0xFFF14C4C),
+        "Green" to Color(0xFF23D18B),
+        "Yellow" to Color(0xFFF5F543),
+    )
 
     fun export(): Uri? {
         if (size.width <= 0 || size.height <= 0 || strokes.isEmpty()) return null
@@ -151,61 +171,117 @@ fun SketchDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(background).statusBarsPadding()) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().padding(horizontal = OcSpace.sm, vertical = OcSpace.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Sketch", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 8.dp))
+                Text(
+                    "Sketch",
+                    style = OcType.appBarTitle(),
+                    color = c.textPrimary,
+                    modifier = Modifier.padding(horizontal = OcSpace.sm).semantics { heading() },
+                )
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { strokes.removeLastOrNull()?.let { redo.add(it) } }, enabled = strokes.isNotEmpty()) {
-                    Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", tint = c.textSecondary)
-                }
-                IconButton(onClick = { redo.removeLastOrNull()?.let { strokes.add(it) } }, enabled = redo.isNotEmpty()) {
-                    Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Redo", tint = c.textSecondary)
-                }
-                IconButton(onClick = { strokes.clear(); redo.clear() }) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "Clear", tint = c.textSecondary)
-                }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = OcSize.touch)) { Text("Cancel") }
                 TextButton(
                     onClick = {
                         val uri = export()
                         if (uri != null) onAttach(uri) else saveError = "Draw something first"
                     },
+                    modifier = Modifier.heightIn(min = OcSize.touch),
                 ) { Text("Attach") }
             }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = OcSpace.sm),
+                horizontalArrangement = Arrangement.spacedBy(OcSpace.xxs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                for (swatch in palette) {
-                    Box(
-                        Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(swatch)
-                            .then(
-                                if (!eraser && swatch == color) Modifier.border(2.dp, c.textPrimary, CircleShape) else Modifier,
-                            )
-                            .pointerInput(swatch) {
-                                detectTapGestures { color = swatch; eraser = false }
-                            },
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                TextButton(onClick = { eraser = !eraser }) {
+                OcIconButton(
+                    Icons.AutoMirrored.Outlined.Undo,
+                    contentDescription = "Undo",
+                    enabled = strokes.isNotEmpty(),
+                    onClick = { strokes.removeLastOrNull()?.let { redo.add(it) } },
+                )
+                OcIconButton(
+                    Icons.AutoMirrored.Outlined.Redo,
+                    contentDescription = "Redo",
+                    enabled = redo.isNotEmpty(),
+                    onClick = { redo.removeLastOrNull()?.let { strokes.add(it) } },
+                )
+                OcIconButton(
+                    Icons.Outlined.Delete,
+                    contentDescription = "Clear sketch",
+                    enabled = strokes.isNotEmpty(),
+                    onClick = { strokes.clear(); redo.clear() },
+                )
+                TextButton(
+                    onClick = { eraser = !eraser },
+                    modifier = Modifier
+                        .heightIn(min = OcSize.touch)
+                        .semantics { stateDescription = if (eraser) "On" else "Off" },
+                ) {
                     Text(if (eraser) "Eraser on" else "Eraser", color = if (eraser) c.link else c.textSecondary)
                 }
-                Spacer(Modifier.weight(1f))
-                Text("${strokes.size} strokes", color = c.textSecondary, style = MaterialTheme.typography.labelSmall)
+                Text(
+                    "${strokes.size} strokes",
+                    color = c.textSecondary,
+                    style = OcType.meta(),
+                    maxLines = 1,
+                    modifier = Modifier.padding(end = OcSpace.sm),
+                )
             }
-            saveError?.let { Text(it, color = c.red, modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall) }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = OcSpace.sm, vertical = OcSpace.xs)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(OcSpace.xxs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for ((name, swatch) in palette) {
+                    val selected = !eraser && swatch == color
+                    Box(
+                        Modifier
+                            .size(OcSize.touch)
+                            .clip(CircleShape)
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = { color = swatch; eraser = false },
+                            )
+                            .semantics { contentDescription = "$name ink" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(swatch)
+                                .then(if (selected) Modifier.border(2.dp, c.textPrimary, CircleShape) else Modifier),
+                        )
+                    }
+                }
+            }
+            saveError?.let {
+                Text(
+                    it,
+                    color = c.red,
+                    modifier = Modifier
+                        .padding(horizontal = OcSpace.lg)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
             Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding()) {
                 Canvas(
                     Modifier
                         .fillMaxSize()
                         .background(background)
                         .onSizeChanged { size = it }
+                        .semantics { contentDescription = "Sketch pad. Draw with one finger." }
                         .pointerInput(eraser, color) {
                             detectDragGestures(
                                 onDragStart = { offset ->

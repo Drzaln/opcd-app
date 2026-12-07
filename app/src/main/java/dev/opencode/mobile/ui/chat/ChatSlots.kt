@@ -3,7 +3,25 @@ package dev.opencode.mobile.ui.chat
 import androidx.compose.runtime.Composable
 import dev.opencode.mobile.data.cache.OutboxItem
 import dev.opencode.mobile.data.model.MessageData
+import dev.opencode.mobile.data.model.Session
+import dev.opencode.mobile.data.model.SessionStatus
 import dev.opencode.mobile.data.model.Todo
+
+/** Replaces the status chips under the app bar (Working / Retrying / Shared / Reverted). */
+typealias ChatSessionStatusSlot = @Composable (Session?, SessionStatus?) -> Unit
+
+/** Replaces the session actions sheet. All callbacks come from the owning `ChatViewModel`. */
+typealias ChatSessionSheetSlot = @Composable (
+    serverId: String,
+    session: Session?,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onSummarize: () -> Unit,
+    onViewDiff: () -> Unit,
+    onUndoRevert: () -> Unit,
+    onStop: () -> Unit,
+    onRefresh: () -> Unit,
+) -> Unit
 
 /**
  * Extension points for chat extras (attachments row, todos, outbox banner, variants/statuses).
@@ -26,7 +44,36 @@ class ChatSlots(
     val turnFooter: (@Composable (ChatEntry.Turn) -> Unit)? = null,
     /** Extra actions appended to a message's overflow menu. */
     val messageActions: (@Composable (MessageData) -> Unit)? = null,
+    /**
+     * Extra status chips inside the status strip (the totals strip stays). Chat core should invoke
+     * this with the current session/status; the default renders Working/Retrying/Shared/Reverted.
+     */
+    val sessionStatus: ChatSessionStatusSlot? = null,
+    /**
+     * Replace the session actions sheet. Chat core should invoke this instead of its built-in
+     * `SessionActionsSheet`; the default adds share/unshare (with the 2.x helper state).
+     */
+    val sessionSheet: ChatSessionSheetSlot? = null,
 )
 
 /** Immutable default so the parameter doesn't force recomposition at every call site. */
-val DefaultChatSlots = ChatSlots()
+val DefaultChatSlots = ChatSlots(
+    aboveList = { ChatExtrasBootstrap() },
+    todos = { todos -> ChatTodos(todos) },
+    outbox = { items, retry, remove -> ChatOutbox(items, retry, remove) },
+    composerAttachments = { attachments, remove -> AttachmentTray(attachments, remove) },
+    sessionStatus = { session, status -> ChatSessionStatus(session, status) },
+    sessionSheet = { serverId, session, busy, dismiss, summarize, diff, undo, stop, refresh ->
+        ChatSessionSheet(
+            serverId = serverId,
+            session = session,
+            busy = busy,
+            onDismiss = dismiss,
+            onSummarize = summarize,
+            onViewDiff = diff,
+            onUndoRevert = undo,
+            onStop = stop,
+            onRefresh = refresh,
+        )
+    },
+)
