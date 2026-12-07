@@ -169,6 +169,8 @@ window.__ocAskAgent = function (visibleOnly) {
   if (bridge && bridge.onAskAgent && text) bridge.onAskAgent(text);
 };
 window.__ocBottom = function () { term.scrollToBottom(); };
+// Clear scrollback locally (Terminal → "Clear scrollback"): the shell keeps its state.
+window.__ocClear = function () { try { term.clear(); } catch (e) { } };
 // Ctrl+` is the Code panel shortcut. The xterm WebView owns the keyboard when the terminal is
 // focused, so Compose's key handler never sees it — catch it here and hand it to Kotlin.
 window.addEventListener('keydown', function (e) {

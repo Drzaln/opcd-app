@@ -37,6 +37,25 @@ class TerminalProfilesTest {
     }
 
     @Test
+    fun loginFlagIsNotDuplicated() {
+        assertEquals(listOf("-l"), TerminalProfiles.argsFor(profile(command = "zsh", args = listOf("-l"), login = true)))
+        assertEquals(listOf("-l"), TerminalProfiles.argsFor(profile(command = null, args = listOf("-l"), login = true)))
+    }
+
+    @Test
+    fun envValuesMayContainEqualsAndSpaces() {
+        val env = TerminalProfiles.parseEnv("TOKEN=a=b c\n# comment\nEMPTY=").getOrThrow()
+        assertEquals("a=b c", env["TOKEN"])
+        assertEquals("", env["EMPTY"])
+    }
+
+    @Test
+    fun rootIsAnAcceptableCwd() {
+        assertTrue(TerminalProfiles.isAcceptableCwd("/"))
+        assertFalse(TerminalProfiles.isAcceptableCwd("/a/../b"))
+    }
+
+    @Test
     fun rejectsTraversalCwd() {
         assertTrue(TerminalProfiles.isAcceptableCwd(null))
         assertTrue(TerminalProfiles.isAcceptableCwd("/Users/rizal/project"))
