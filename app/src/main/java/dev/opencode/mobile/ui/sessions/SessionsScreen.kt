@@ -701,7 +701,7 @@ private fun SessionCard(
                 onLongClick = onActions,
                 onClick = onClick,
             )
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Text(

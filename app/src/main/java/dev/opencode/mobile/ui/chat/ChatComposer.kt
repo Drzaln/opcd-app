@@ -134,10 +134,13 @@ internal fun ChatComposer(
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(start = OcSpace.xs, end = OcSpace.sm, top = OcSpace.xs),
+                    Modifier.fillMaxWidth().padding(start = OcSpace.xs, end = OcSpace.lg, top = OcSpace.xs),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    if (commands.isNotEmpty() && !busy) CommandMenu(commands = commands, onPick = { name -> onValueChange("/$name ") })
+                    if (commands.isNotEmpty() && !busy) {
+                        CommandMenu(commands = commands, onPick = { name -> onValueChange("/$name ") })
+                        Spacer(Modifier.width(OcSpace.sm))
+                    }
                     AttachMenu(enabled = enabled, onPickPhoto = onPickPhoto, onPickFile = onPickFile, onSketch = onSketch)
                     BasicTextField(
                         value = value,
@@ -180,7 +183,7 @@ internal fun ChatComposer(
                         ) {
                             Icon(Icons.Filled.Stop, contentDescription = "Stop", modifier = Modifier.size(20.dp))
                         }
-                        Spacer(Modifier.width(OcSpace.xs))
+                        Spacer(Modifier.width(OcSpace.sm))
                     }
                     FilledIconButton(
                         onClick = onSend,
