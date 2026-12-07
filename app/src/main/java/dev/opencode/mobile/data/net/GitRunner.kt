@@ -1,10 +1,20 @@
 package dev.opencode.mobile.data.net
 
+import kotlinx.serialization.Serializable
+
 data class GitResult(val output: String, val exitCode: Int) {
     val ok: Boolean get() = exitCode == 0
 }
 
+/** A local branch, as listed by `git branch`; [current] is the checked-out one. */
+@Serializable
+data class GitBranch(val name: String, val current: Boolean = false)
+
+/** Which changes a commit includes: only the index, or everything after an implicit `git add -A`. */
+enum class GitCommitMode { STAGED, ALL }
+
 /** One line of `git status --porcelain` (v1): two status letters and a path (the new path for renames). */
+@Serializable
 data class GitChange(
     val index: Char,
     val worktree: Char,
@@ -64,29 +74,42 @@ class GitRunner(
         return run(command, dir, timeoutMs = 30_000)
     }
 
-    suspend fun commitAll(message: String, dir: String?): GitResult {
-        require(isValidCommitMessage(message)) { "Commit message is empty or has invalid characters" }
-        return run("$GIT add -A && $GIT commit -q -m ${quote(message.trim())}", dir, timeoutMs = 30_000)
+    /** Local branches, newest commit first, or null when git failed / this isn't a repository. */
+    suspend fun branches(dir: String?): List<GitBranch>? {
+        val result = run("$GIT branch --no-color --sort=-committerdate", dir)
+        if (!result.ok) return null
+        return parseBranches(result.output)
     }
+
+    suspend fun switchBranch(name: String, dir: String?): GitResult =
+        run(switchBranchCommand(name), dir, timeoutMs = 30_000)
+
+    suspend fun createBranch(name: String, dir: String?): GitResult =
+        run(createBranchCommand(name), dir, timeoutMs = 30_000)
+
+    suspend fun commitAll(message: String, dir: String?): GitResult =
+        run(commitCommand(GitCommitMode.ALL, message), dir, timeoutMs = 30_000)
 
     /** Commits only what is already in the index (no implicit add -A). */
-    suspend fun commitStaged(message: String, dir: String?): GitResult {
-        require(isValidCommitMessage(message)) { "Commit message is empty or has invalid characters" }
-        return run("$GIT commit -q -m ${quote(message.trim())}", dir, timeoutMs = 30_000)
-    }
+    suspend fun commitStaged(message: String, dir: String?): GitResult =
+        run(commitCommand(GitCommitMode.STAGED, message), dir, timeoutMs = 30_000)
 
     suspend fun stage(paths: List<String>, dir: String?): GitResult =
-        run("$GIT add -- ${gitPaths(paths)}", dir, timeoutMs = 30_000)
+        run("$GIT add -A -- ${gitPaths(paths)}", dir, timeoutMs = 30_000)
 
     suspend fun unstage(paths: List<String>, dir: String?): GitResult =
         run("$GIT restore --staged -- ${gitPaths(paths)} 2>/dev/null || $GIT reset -q HEAD -- ${gitPaths(paths)}", dir, timeoutMs = 30_000)
 
     suspend fun discardTracked(paths: List<String>, dir: String?): GitResult =
-        run("$GIT restore --worktree -- ${gitPaths(paths)} 2>/dev/null || $GIT checkout -- ${gitPaths(paths)}", dir, timeoutMs = 30_000)
+        run(discardPaths(paths, untracked = false), dir, timeoutMs = 30_000)
 
     /** Untracked files are removed with git clean; callers must confirm first. */
     suspend fun discardUntracked(paths: List<String>, dir: String?): GitResult =
-        run("$GIT clean -f -- ${gitPaths(paths)}", dir, timeoutMs = 30_000)
+        run(discardPaths(paths, untracked = true), dir, timeoutMs = 30_000)
+
+    /** Discards [change]'s working-tree edits (or deletes it when untracked). Callers must confirm. */
+    suspend fun discard(change: GitChange, dir: String?): GitResult =
+        run(discardPaths(change.paths, change.untracked), dir, timeoutMs = 30_000)
 
     fun parse(raw: String): GitResult {
         val clean = PtyOneShot.stripAnsi(raw).replace("\r\n", "\n").replace('\r', '\n')
@@ -126,6 +149,45 @@ class GitRunner(
             require(paths.isNotEmpty()) { "No paths" }
             for (p in paths) require(isSafePath(p)) { "Unsafe path" }
             return paths.joinToString(" ") { quote("./" + it.trimStart('/')) }
+        }
+
+        /** A commit that either includes the index only, or stages everything first. */
+        fun commitCommand(mode: GitCommitMode, message: String): String {
+            require(isValidCommitMessage(message)) { "Commit message is empty or has invalid characters" }
+            val commit = "$GIT commit -q -m ${quote(message.trim())}"
+            return when (mode) {
+                GitCommitMode.STAGED -> commit
+                GitCommitMode.ALL -> "$GIT add -A && $commit"
+            }
+        }
+
+        /** Restores tracked files; deletes untracked ones. Callers must show a diff + confirm first. */
+        fun discardPaths(paths: List<String>, untracked: Boolean): String {
+            val quoted = gitPaths(paths)
+            return if (untracked) "$GIT clean -f -- $quoted"
+            else "$GIT restore --worktree -- $quoted 2>/dev/null || $GIT checkout -- $quoted"
+        }
+
+        fun switchBranchCommand(name: String): String {
+            require(isValidBranch(name)) { "Invalid branch name" }
+            return "$GIT checkout ${quote(name)}"
+        }
+
+        fun createBranchCommand(name: String): String {
+            require(isValidBranch(name)) { "Invalid branch name" }
+            return "$GIT checkout -b ${quote(name)}"
+        }
+
+        /** `git branch` output: `* main` for the checked-out branch, `+` for another worktree. */
+        fun parseBranches(output: String): List<GitBranch> = output.lines().mapNotNull { raw ->
+            val line = raw.trimEnd()
+            if (line.isBlank()) return@mapNotNull null
+            val marker = line.firstOrNull()
+            if (marker != '*' && marker != '+' && marker != ' ') return@mapNotNull null
+            val name = line.substring(1).trim()
+            // `* (HEAD detached at abc123)` is a state, not a branch.
+            if (name.isEmpty() || name.startsWith('(')) return@mapNotNull null
+            GitBranch(name = name, current = marker == '*')
         }
 
         fun parseStatus(output: String): List<GitChange> = output.lines().mapNotNull { line ->
