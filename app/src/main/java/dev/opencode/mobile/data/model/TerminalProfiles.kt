@@ -1,9 +1,13 @@
 package dev.opencode.mobile.data.model
 
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
 /** Pure helpers for the terminal-profile editor; unit-tested. */
 object TerminalProfiles {
     private val ENV_KEY = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
     private val SHELLS = setOf("sh", "bash", "zsh", "fish", "ksh", "tcsh", "dash")
+    private val json = Json { ignoreUnknownKeys = true }
 
     /** One argument per line (keeps spaces inside an argument; no shell parsing). */
     fun parseArgs(text: String): List<String> =
@@ -50,4 +54,22 @@ object TerminalProfiles {
         cwd = profile.cwd?.trim()?.takeIf { it.isNotEmpty() },
         env = profile.env.filterKeys { ENV_KEY.matches(it) },
     )
+
+    // ---- Persistence (ServerStore keeps the JSON blob; these keep it one format + unit-tested).
+
+    fun decodeProfiles(raw: String?): List<TerminalProfile> =
+        runCatching { json.decodeFromString<List<TerminalProfile>>(raw ?: "[]") }.getOrDefault(emptyList())
+
+    fun encodeProfiles(profiles: List<TerminalProfile>): String = json.encodeToString(profiles)
+
+    /** Replaces a profile in place (an edit keeps its list position), or appends a new one. */
+    fun upsert(profiles: List<TerminalProfile>, profile: TerminalProfile): List<TerminalProfile> =
+        if (profiles.any { it.id == profile.id }) {
+            profiles.map { if (it.id == profile.id) profile else it }
+        } else {
+            profiles + profile
+        }
+
+    fun without(profiles: List<TerminalProfile>, id: String): List<TerminalProfile> =
+        profiles.filterNot { it.id == id }
 }
