@@ -126,7 +126,7 @@ class OpenCodeApi(
         if (v2probe) Protocol.V2 else Protocol.V1
     }
 
-    private fun baseUrl(): String = server.baseUrl.trimEnd('/') + "/"
+    private fun baseUrl(): String = ServerAddress.requestBase(server.baseUrl)
 
     // ---------------- health / projects / location ----------------
 

@@ -64,7 +64,9 @@ class NsdDiscovery(private val context: Context) {
             }
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
             override fun onDiscoveryStopped(serviceType: String) {}
-            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) { close() }
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                close(java.io.IOException("Couldn't start the network scan (error $errorCode). Check Wi-Fi and try again."))
+            }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
         }
 

@@ -7,8 +7,12 @@ import dev.opencode.mobile.data.model.PermissionReplyV2Body
 import dev.opencode.mobile.data.model.PermissionRequest
 import dev.opencode.mobile.data.model.QuestionReplyBody
 import dev.opencode.mobile.data.model.QuestionRequest
+import dev.opencode.mobile.data.net.ConnectionDoctor
 import dev.opencode.mobile.data.net.NsdDiscovery
 import dev.opencode.mobile.data.net.OpenCodeRepository
+import dev.opencode.mobile.data.net.ProbeErrors
+import dev.opencode.mobile.data.net.ServerAddress
+import dev.opencode.mobile.data.net.ServerAddressCheck
 import dev.opencode.mobile.data.net.ServerConfig
 import dev.opencode.mobile.data.net.ServerStore
 import dev.opencode.mobile.update.UpdateState
@@ -391,26 +395,22 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
     fun refreshConnection(server: ServerConfig? = activeServer.value) {
         val target = server ?: return
         viewModelScope.launch {
-            val start = System.currentTimeMillis()
             val result = probe(target)
-            val latency = System.currentTimeMillis() - start
             if (activeServer.value?.id != target.id) return@launch
             _connection.value = if (result.ok) {
                 ConnectionState(
                     status = ConnectionStatus.CONNECTED,
-                    version = result.version,
-                    latencyMs = latency,
+                    version = result.version.takeIf { it.isNotBlank() },
+                    latencyMs = result.latencyMs,
                     checkedAt = System.currentTimeMillis(),
                 )
             } else {
-                val diagnosis = runCatching { dev.opencode.mobile.data.net.ConnectionDoctor.diagnose(app, target, result.error) }.getOrNull()
-                if (activeServer.value?.id != target.id) return@launch
                 ConnectionState(
                     status = ConnectionStatus.OFFLINE,
-                    error = result.error,
-                    latencyMs = latency,
+                    error = result.error.ifBlank { result.advice ?: result.title },
+                    latencyMs = result.latencyMs,
                     checkedAt = System.currentTimeMillis(),
-                    diagnosis = diagnosis,
+                    diagnosis = result.diagnosis,
                 )
             }
             if (result.ok) app.outbox.flush(target)
@@ -437,12 +437,50 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
         }
     }
 
-    suspend fun probe(server: ServerConfig): ServerProbeResult = try {
-        val api = repository.probeApi(server)
-        val health = api.health()
-        ServerProbeResult(ok = health.healthy, version = health.version)
-    } catch (e: Exception) {
-        ServerProbeResult(ok = false, error = e.message ?: e.javaClass.simpleName)
+    /**
+     * Health-checks exactly the values in the form (never a cached client) and maps any failure to a
+     * sentence the user can act on. A malformed address is rejected before Retrofit sees it.
+     */
+    suspend fun probe(server: ServerConfig): ServerProbeResult {
+        val address = ServerAddress.check(server.baseUrl)
+        if (address !is ServerAddressCheck.Valid) {
+            val message = (address as ServerAddressCheck.Invalid).message
+            return ServerProbeResult(
+                ok = false,
+                error = message,
+                title = "Check the server address",
+                advice = message,
+            )
+        }
+        val target = server.copy(baseUrl = (address as ServerAddressCheck.Valid).url)
+        val start = System.currentTimeMillis()
+        return try {
+            val api = repository.probeApi(target)
+            val health = api.health()
+            val latency = System.currentTimeMillis() - start
+            if (health.healthy) {
+                ServerProbeResult(ok = true, version = health.version, latencyMs = latency)
+            } else {
+                ServerProbeResult(
+                    ok = false,
+                    title = "opencode isn't ready",
+                    advice = "The server answered but reported that it can't serve requests. Restart it on the Mac, then test again.",
+                    latencyMs = latency,
+                )
+            }
+        } catch (e: Exception) {
+            val latency = System.currentTimeMillis() - start
+            val diagnosis = runCatching { ConnectionDoctor.diagnose(app, target, e.message) }.getOrNull()
+            val problem = ProbeErrors.describe(e.message, e.javaClass.simpleName)
+            ServerProbeResult(
+                ok = false,
+                error = e.message ?: e.javaClass.simpleName,
+                title = diagnosis?.title ?: problem?.title.orEmpty(),
+                advice = diagnosis?.advice ?: problem?.advice,
+                latencyMs = latency,
+                diagnosis = diagnosis,
+            )
+        }
     }
 
     fun setActive(id: String) {
@@ -451,7 +489,10 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
 
     fun addServer(config: ServerConfig) {
         repository.forget(config.id)
-        viewModelScope.launch { store.add(config) }
+        viewModelScope.launch {
+            store.add(config)
+            if (activeServer.value?.id == config.id) refreshConnection(config)
+        }
     }
 
     suspend fun addServerSync(config: ServerConfig) {
@@ -476,7 +517,12 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
 data class ServerProbeResult(
     val ok: Boolean,
     val version: String = "",
+    /** Raw transport text, shown as a details line under the friendly [title]/[advice]. */
     val error: String = "",
+    val title: String = "",
+    val advice: String? = null,
+    val latencyMs: Long? = null,
+    val diagnosis: dev.opencode.mobile.data.net.Diagnosis? = null,
 )
 
 enum class ConnectionStatus { CHECKING, CONNECTED, OFFLINE }
