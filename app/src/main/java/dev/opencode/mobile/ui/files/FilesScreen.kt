@@ -321,6 +321,8 @@ fun FilesScreen(
     bottomBar: @Composable () -> Unit = {},
     /** Side-pane tree (tablet / landscape): the reusable, expand-in-place [ProjectFileTree]. */
     compact: Boolean = false,
+    /** False when the parent already draws under the status bar (the tablet Code header). */
+    compactStatusInset: Boolean = true,
     /** Extra app-bar actions before Upload (the Code tab's Metro/Android buttons). */
     actions: @Composable () -> Unit = {},
 ) {
@@ -352,7 +354,8 @@ fun FilesScreen(
                 recentFiles = recentFiles,
                 title = title,
                 actions = actions,
-                modifier = Modifier.weight(1f).fillMaxWidth().statusBarsPadding(),
+                modifier = Modifier.weight(1f).fillMaxWidth()
+                    .then(if (compactStatusInset) Modifier.statusBarsPadding() else Modifier),
             )
             bottomBar()
         }

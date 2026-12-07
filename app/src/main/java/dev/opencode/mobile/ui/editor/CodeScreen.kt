@@ -400,6 +400,7 @@ private fun WideCode(
                             selectedPath = ui.active,
                             title = "Explorer",
                             compact = true,
+                            compactStatusInset = false,
                         )
                     },
                 ) {
