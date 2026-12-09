@@ -822,6 +822,9 @@ green.
   blue send); real-phone helper QA (pairing, LSP, adb/logcat, Metro state, terminal, save).
 - **v0.1.68:** the tablet explorer pane no longer applies a second status-bar inset under the
   already-inset Code header (the phone still applies its own).
+- **Status strip:** the session badges (Working/Retrying/Shared/Reverted) share the totals row and
+  are pinned to its right edge instead of occupying a second row under it (`ChatLayoutUiTest`
+  checks same-row + right alignment).
 
 ### Code editor redesign (`opencode-android-app-5pm.3.1`)
 

@@ -45,8 +45,9 @@ class ChatSlots(
     /** Extra actions appended to a message's overflow menu. */
     val messageActions: (@Composable (MessageData) -> Unit)? = null,
     /**
-     * Extra status chips inside the status strip (the totals strip stays). Chat core should invoke
-     * this with the current session/status; the default renders Working/Retrying/Shared/Reverted.
+     * Extra status chips inside the status strip (the totals strip stays; chips are right-aligned
+     * opposite the totals). Chat core should invoke this with the current session/status; the
+     * default renders Working/Retrying/Shared/Reverted.
      */
     val sessionStatus: ChatSessionStatusSlot? = null,
     /**

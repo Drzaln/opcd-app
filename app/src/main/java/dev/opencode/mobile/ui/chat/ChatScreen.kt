@@ -332,12 +332,17 @@ fun ChatScreen(
                     onDismiss = vm::dismissError,
                 )
             }
+            val sessionStatusSlot = slots.sessionStatus
             SessionStatusStrip(
                 tokens = contextStatus.tokens,
                 percent = contextStatus.percent,
                 cost = contextStatus.cost,
+                status = if (sessionStatusSlot != null) {
+                    { sessionStatusSlot(ui.session, ui.status) }
+                } else {
+                    null
+                },
             )
-            slots.sessionStatus?.invoke(ui.session, ui.status)
             slots.aboveList?.invoke()
             val todosSlot = slots.todos
             if (todosSlot != null) todosSlot(ui.todos) else ChatTodosPanel(ui.todos)
@@ -424,33 +429,48 @@ fun ChatScreen(
     }
 }
 
+/** Totals on the left, session badges (Working/Retrying/Shared/Reverted) pinned to the right edge. */
 @Composable
-private fun SessionStatusStrip(tokens: Long, percent: Int?, cost: Double?) {
-    if (tokens <= 0 && cost == null) return
+internal fun SessionStatusStrip(
+    tokens: Long,
+    percent: Int?,
+    cost: Double?,
+    status: (@Composable () -> Unit)? = null,
+) {
     val c = OcTheme.colors
     val percentColor = when {
         (percent ?: 0) >= 90 -> c.red
         (percent ?: 0) >= 70 -> c.orange
         else -> c.textSecondary
     }
+    val hasTotals = tokens > 0 || percent != null || (cost != null && cost > 0)
+    if (!hasTotals && status == null) return
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = OcSize.statusStrip)
-            .horizontalScroll(rememberScrollState())
+            .then(if (hasTotals) Modifier.heightIn(min = OcSize.statusStrip) else Modifier)
             .padding(horizontal = OcSpace.lg),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OcSpace.md),
     ) {
-        if (tokens > 0) {
-            Text("${formatCount(tokens)} tokens", fontSize = 11.sp, color = c.textSecondary)
+        Row(
+            Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OcSpace.md),
+        ) {
+            if (tokens > 0) {
+                Text("${formatCount(tokens)} tokens", fontSize = 11.sp, color = c.textSecondary)
+            }
+            percent?.let {
+                Text("$it% used", fontSize = 11.sp, color = percentColor, fontWeight = FontWeight.Medium)
+            }
+            if (cost != null && cost > 0) {
+                Text(formatCost(cost) + " spent", fontSize = 11.sp, color = c.textSecondary)
+            }
         }
-        percent?.let {
-            Text("$it% used", fontSize = 11.sp, color = percentColor, fontWeight = FontWeight.Medium)
-        }
-        if (cost != null && cost > 0) {
-            Text(formatCost(cost) + " spent", fontSize = 11.sp, color = c.textSecondary)
-        }
+        status?.invoke()
     }
 }
 
