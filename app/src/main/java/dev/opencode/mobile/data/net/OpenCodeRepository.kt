@@ -1,7 +1,5 @@
 package dev.opencode.mobile.data.net
 
-import dev.opencode.mobile.data.model.PermissionRequest
-import dev.opencode.mobile.data.model.QuestionRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,11 +15,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -199,44 +194,24 @@ class OpenCodeRepository {
         }
 
         override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
-            val json = runCatching { Json.parseToJsonElement(data) }.getOrNull()
+            val payload = runCatching { Json.parseToJsonElement(data) }.getOrNull()
             if (protocol == Protocol.V2) {
-                if (json is JsonObject) {
-                    val v2Type = json["type"]?.jsonPrimitive?.contentOrNull ?: type ?: "event"
-                    val props = json["data"] as? JsonObject
-                    val created = (json["created"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+                if (payload is JsonObject) {
+                    val v2Type = payload["type"]?.jsonPrimitive?.contentOrNull ?: type ?: "event"
+                    val props = payload["data"] as? JsonObject
+                    val created = (payload["created"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
                     val live = runCatching { liveEvents.map(v2Type, created, props) }.getOrNull()
-                    if (live != null) live.forEach(onEvent) else mapV2Event(v2Type, props)?.let(onEvent)
+                    if (live != null) live.forEach(onEvent) else mapV2Event(v2Type, props, json)?.let(onEvent)
                 }
                 return
             }
-            val eventType = if (json is JsonObject) {
-                json["type"]?.jsonPrimitive?.contentOrNull
+            val eventType = if (payload is JsonObject) {
+                payload["type"]?.jsonPrimitive?.contentOrNull
             } else {
                 type
             }
-            val props = if (json is JsonObject) json["properties"] else json
+            val props = if (payload is JsonObject) payload["properties"] else payload
             onEvent(OcEvent(eventType ?: type ?: "event", props))
-        }
-
-        private fun mapV2Event(type: String, props: JsonObject?): OcEvent? = when {
-            type == "server.connected" -> OcEvent("server.connected", props)
-            type == "permission.asked" -> props?.let { OcEvent("permission.asked", json.encodeToJsonElement(PermissionRequest.serializer(), mapPermissionRequest(it))) }
-            type == "permission.replied" || type == "permission.rejected" ->
-                OcEvent("permission.replied", buildJsonObject { put("requestID", props?.get("id")?.jsonPrimitive?.contentOrNull ?: "") })
-            type == "form.created" -> props?.let { OcEvent("question.asked", json.encodeToJsonElement(QuestionRequest.serializer(), mapFormToQuestionRequest(it))) }
-            type == "form.replied" || type == "form.cancelled" ->
-                OcEvent("question.replied", buildJsonObject { put("requestID", props?.get("id")?.jsonPrimitive?.contentOrNull ?: "") })
-            type == "session.execution.started" -> OcEvent("session.status", buildJsonObject {
-                put("sessionID", props?.get("sessionID")?.jsonPrimitive?.contentOrNull ?: "")
-                put("status", buildJsonObject { put("type", "busy") })
-            })
-            type == "session.execution.succeeded" || type == "session.execution.failed" || type == "session.execution.interrupted" ->
-                OcEvent("session.idle", buildJsonObject { put("sessionID", props?.get("sessionID")?.jsonPrimitive?.contentOrNull ?: "") })
-            type.startsWith("session.") -> OcEvent("session.updated", buildJsonObject {
-                put("sessionID", props?.get("sessionID")?.jsonPrimitive?.contentOrNull ?: "")
-            })
-            else -> null
         }
 
         override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {

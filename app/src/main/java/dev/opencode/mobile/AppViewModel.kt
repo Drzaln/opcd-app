@@ -37,7 +37,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
@@ -343,11 +342,12 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
                 _prompts.update { if (it.permissions.any { p -> p.id == request.id }) it else it.copy(permissions = it.permissions + request) }
             }
             "permission.replied" -> {
-                val id = properties?.get("requestID")?.jsonPrimitive?.contentOrNull
-                    ?: properties?.get("permissionID")?.jsonPrimitive?.contentOrNull
-                _prompts.update { p ->
-                    if (id == null) p.copy(permissions = emptyList()) else p.copy(permissions = p.permissions.filterNot { it.id == id })
+                val id = properties?.promptId("requestID", "permissionID", "id")
+                if (id == null) {
+                    refreshPrompts()
+                    return
                 }
+                _prompts.update { p -> p.copy(permissions = p.permissions.filterNot { it.id == id }) }
             }
             "question.asked", "question.v2.asked" -> {
                 val request = properties?.let {
@@ -357,11 +357,20 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
                 _prompts.update { if (it.questions.any { q -> q.id == request.id }) it else it.copy(questions = it.questions + request) }
             }
             "question.replied", "question.v2.replied", "question.rejected", "question.v2.rejected" -> {
-                val id = properties?.get("requestID")?.jsonPrimitive?.contentOrNull ?: return
+                val id = properties?.promptId("requestID", "id")
+                if (id == null) {
+                    refreshPrompts()
+                    return
+                }
                 _prompts.update { p -> p.copy(questions = p.questions.filterNot { it.id == id }) }
             }
         }
     }
+
+    private fun kotlinx.serialization.json.JsonObject.promptId(vararg keys: String): String? =
+        keys.firstNotNullOfOrNull { key ->
+            (get(key) as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        }
 
     fun respondPermission(request: PermissionRequest, response: String) {
         viewModelScope.launch {

@@ -323,7 +323,10 @@ Single `:app` module. No DI framework.
 - A property named `android` (e.g. in a ViewModel) shadows the `android.*` package in that class — use
   imports instead of fully-qualified `android.net…` names there.
 - opencode 2.x live events (`/api/event`) are mapped to the app's 1.x-style events in
-  `data/net/V2LiveEvents.kt` (text/reasoning deltas, tool calls, steps); see the `opencode-api` skill.
+  `data/net/V2LiveEvents.kt` (text/reasoning deltas, tool calls, steps) and `data/net/V2EventMap.kt`
+  (status + permission/form events); see the `opencode-api` skill. V2 payload quirks: `permission.replied`
+  carries `data.requestID` (not `id`) and `form.created` nests the form under `data.form` — misreading
+  either leaves prompts answered on one device stuck on the other devices' screens.
 
 - **prism4j 2.0.0 bundles only:** markup, clike, css, javascript, java, kotlin, python, go, c, cpp,
   csharp, dart, swift, sql, json, yaml, markdown, git, groovy. Adding a language means it must be in

@@ -1,4 +1,4 @@
-<!-- ship: v0.1.69 (versionCode 70) -->
+<!-- ship: v0.1.70 (versionCode 71) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -89,7 +89,8 @@ V2 differences that matter (verified against 2.0.26):
   `OpenCodeRepository` maps these onto the V1 event names the UI already understands: text/reasoning
   deltas, tool calls, steps and the user's message → live `message.updated` / `message.part.updated`
   patches (`V2LiveEvents`); `execution.started/succeeded` → status busy/idle; forms/permissions →
-  prompt shapes.
+  prompt shapes (`V2EventMap.kt` — `permission.replied` carries `data.requestID`, not `id`, and
+  `form.created` nests the form under `data.form`).
 - **Removed in 2.0 (degraded):** todos (panel empty), content grep, session share/unshare links.
 - **Robustness:** the API client buffers GET bodies and retries once on `IOException` (e.g. a
   mid-stream cut surfaced as `unexpected end of stream`) — SSE and `/fs/read/` are excluded so
@@ -134,6 +135,9 @@ V2 differences that matter (verified against 2.0.26):
     `{"response":"once"|"always"|"reject"}` (works on 1.18.31, primary) → fallback
     `POST /permission/{requestID}/reply` `{"reply":…}`. Pending list: `GET /permission`
     (404s on older servers → ignored). Replied event: `permission.replied`.
+    On 2.x the payload is `{sessionID, requestID, reply}` (not `id`), and `form.created` nests the
+    form under `data.form` — reading the wrong field left an answered prompt (and its notification)
+    visible forever on other connected devices. Mapping + regression test: `data/net/V2EventMap.kt`.
 11. **File/attachment parts:** `{"type":"file","mime","filename","url"}` with a
     `data:<mime>;base64,…` URL for phone-local files — accepted by `prompt_async` and persisted.
     Server-side file parts come back with `source.path` (openable) or a `data:` URL (rendered).
