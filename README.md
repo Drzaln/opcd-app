@@ -14,7 +14,7 @@ Kotlin · Jetpack Compose · Material 3 · dark theme · minSdk 26.
 | Area | What you get |
 |---|---|
 | Code | **CodeMirror 6 editor that saves to your Mac**: tabs with dirty dots / saved checks, undo per tab, syntax highlighting (TS/TSX, JS/JSX, JSON, Kotlin + Gradle KTS, Markdown, CSS, YAML, XML), bracket matching + auto-close, auto-indent, soft wrap, find/replace, go to line, coding key row above the keyboard, always visible while a file is open (`//` toggle comment, `⇡`/`⇣` multi-cursor, `Sel+` next occurrence), hardware shortcuts (Ctrl+S/P/F/G, Ctrl+/, Ctrl+D, Ctrl+Alt+↑/↓), "Go to file" palette, recent files, project folder switch, **font size + pinch zoom** (10–24 sp), **live Markdown preview** (split when the editor is wide, full-area on the phone), **Ask agent about selection** prefills the chat (with file + line range), never sends by itself. Saves are verified by SHA-256; if the file changed on the Mac you get **Reload / Overwrite / Show diff** instead of a silent overwrite |
-| Tablet / landscape | The four tabs move to a side rail (≥ 720 dp). Sessions │ chat side by side, with the open session highlighted; the chat's **review** button opens **chat │ Changes/File** beside the conversation (resizable, back closes it). Files │ preview likewise. Code: project header + tab/status strip, file tree │ editor │ Terminal / Git / Metro / Android bottom panel (starts closed); the Terminal panel has **PTY tabs** (+ new shell, × kill); live device screen in a right-hand column (≥ 1000 dp, with the Mac helper). Settings and the server list stay a readable centered column. **Panes resize and hide like an IDE:** drag any divider (double-tap resets), drag a pane closed to hide it, tap its edge to bring it back; Code has header toggles plus Ctrl+B (tree), Ctrl+J (panel), Ctrl+` (Terminal panel), Ctrl+Alt+B (device column) — these also work while the editor/terminal has focus, and can be turned off in Settings for tmux. Sizes are remembered per orientation |
+| Tablet / landscape | The four tabs move to a side rail (≥ 720 dp). Sessions │ chat side by side, with the open session highlighted; the chat's **review** button opens **chat │ Changes/File** beside the conversation (resizable, back closes it). Files │ preview likewise. Code: project header + tab/status strip, file tree │ editor │ Terminal / Git / Metro / Android bottom panel (starts closed); the Terminal panel has **PTY tabs** (+ new shell, × kill); live device screen in a right-hand column (≥ 1000 dp, with the Mac helper). Settings and the server list stay a readable centered column. **Panes resize and hide like an IDE:** drag any divider (double-tap resets), drag a pane closed to hide it, tap its edge to bring it back; Code has header toggles plus Ctrl+B (tree), Ctrl+J (panel), Ctrl+` (Terminal panel), Ctrl+Alt+B (device column) — these also work while the editor/terminal has focus, and can be turned off in Settings for tmux. **Physical keyboard:** Tab/Shift+Tab focus with visible rings, Ctrl+1–4 / Ctrl+Tab switch tabs, Ctrl+F/N/R on Sessions, Ctrl+Enter sends chat, F1 (or Ctrl+Shift+/) opens the shortcut list; the terminal takes hardware keys (arrows, Tab, Esc, Ctrl+letters, F-keys). Sizes are remembered per orientation |
 | Git | Branch + "N changed" in the editor, Changes list with per-file diffs and **stage / unstage / discard** (diff confirmation), **Commit…** staged files only (or Stage all first); nothing is pushed |
 | Mac helper (optional) | A small companion you run on the Mac (`helper/`, see [section 6](#6-mac-helper-optional)): **TypeScript** completions, errors, go to definition, rename, find references; **project content search** (ripgrep, case/glob, cancellable); **format on save** (Prettier/ESLint); **Metro** start/stop/reload with live logs; **Android** devices — build & run, wireless connect, logcat; a **live device screen** with touch (a lighter stream on mobile data); **start/stop the Mac's emulators** (uses `avdslim` when installed); **iOS simulators** on the Mac — start/stop (slim with `simslim`), build & run, logs, live screen with touch |
 | Sessions | One context bar (project/folder + branch + changed count), **project selector** (recent / all / server default / custom path) and branch picker; list/resume, search, new (opens immediately), a visible **session actions sheet** (rename, fork, share/unshare or the 2.x unavailable state, delete confirmation, diff), status dots, tokens + cost; app-wide permission/question prompts stay in sync across devices (answering on one dismisses the others) |
@@ -27,7 +27,7 @@ Kotlin · Jetpack Compose · Material 3 · dark theme · minSdk 26.
 | Diffs / Git | Full session diff on the phone **and** tablet, per-message diff (tap `Diff` under a message), file-level before/after diff with folded unchanged runs, **Ask agent about a file's changes**, a wide chat review pane, and a Git screen/panel: branch switch/create, per-file stage/unstage/discard (confirmed), commit staged only or Stage all — nothing is pushed |
 | Offline | Room cache: sessions, messages, diffs, folder listings and opened files stay readable when the Mac can't be reached (with "saved N min ago"). Prompts sent while offline wait in an outbox, survive app restarts, and send by themselves when the server answers again |
 | Notifications | Background watch: notifies when a turn finishes, opencode needs input, or needs permission — permission notifications have **Allow once / Always / Deny** actions (validated against the pending request); tapping any notification opens the app |
-| Settings | Redesigned, readable-width page: theme, editor/terminal font size (applied live), pane shortcuts, terminal profiles, notifications + Android 13 permission, Mac helper pairing/unpair/format-on-save, OpenCode Go usage, security and About/update. 48 dp controls, dark/light |
+| Settings | Redesigned, readable-width page: theme, editor/terminal font size (applied live), pane + tab shortcuts, a keyboard shortcut cheat sheet, terminal profiles, notifications + Android 13 permission, Mac helper pairing/unpair/format-on-save, OpenCode Go usage, security and About/update. 48 dp controls, dark/light |
 | OpenCode Go | Plan usage in Settings: paste your Go API key → 5-hour / weekly / monthly bars |
 | Connection | Live/Checking/Offline chip in the app bar (tap for version + latency + recheck). When offline, a banner says **why** and what to do: phone offline, Tailscale off on the phone (with Open Tailscale), Mac asleep/unreachable, opencode not running, wrong password, or the name didn't resolve. Re-checks on every network change |
 | Discovery | mDNS auto-detect on LAN + a Tailscale (remote) field |
@@ -171,11 +171,29 @@ Screens use standard Android navigation animations (slide in/out on push, revers
   `vim`/`tmux`/`htop`, box-drawing, bracketed paste, hardware keyboards) and **Native** (the in-app
   Compose canvas, lighter, no WebView). Tap it to type; the key row gives esc/tab/arrows/^C etc.
   **Paste** sends your clipboard to the shell; **Copy** copies the selection or the visible screen.
+  With a hardware keyboard the terminal takes focus as soon as it opens: arrows/Tab/Esc, Ctrl+C/D/Z
+  and the F-keys reach the shell, and Ctrl+Shift+C/V copy the visible screen / paste (native renderer).
 - **Notifications** — Servers screen → toggle **Notify when a turn finishes**, grant the permission.
   You'll get a notification when opencode finishes or needs input, even with the app backgrounded.
 - **OpenCode Go usage** (optional) — Settings → **OpenCode Go** → paste your Go API key (copy it from
   the [Zen console](https://opencode.ai/auth)). The app then shows your 5-hour / weekly / monthly
   plan usage with reset times. The key is stored on-device and only sent to `opencode.ai`.
+
+### Physical keyboard (tablet + keyboard)
+
+A hardware keyboard works without touching the screen: **Tab / Shift+Tab** move focus (every focused
+control draws the same 2 dp ring), **Enter / Space** activate it, and the arrow keys move through the
+session list and other lists. **Ctrl+1–4** jump to Code · Sessions · Terminal · Settings,
+**Ctrl+Tab / Ctrl+Shift+Tab** cycle tabs, **F1** (Sessions/Chat/Settings) or **Ctrl+Shift+/** opens
+the full shortcut list (F1 stays with the shell on Code/Terminal). Sessions adds **Ctrl+F** (filter) / **Ctrl+N** (new) / **Ctrl+R** (refresh);
+Chat adds **Ctrl+Enter** (send), **Shift+Enter** (new line) and **Esc** (leave the composer). Code
+keeps the editor shortcuts (Ctrl+S/P/F/G etc.) and pane toggles. In the terminal, special keys go to
+the shell instead of the focus system — arrows, Tab, Esc, Ctrl+C/D/Z and F1–F12, with Ctrl+Shift+C/V
+for copy/paste in the native renderer; opening a terminal with a physical keyboard attached focuses
+it automatically and asks Android to keep the soft keyboard down.
+
+Discover the list any time in **Settings → Appearance → Keyboard shortcuts**, where **Tab shortcuts**
+can also be switched off if a shell needs Ctrl+1–4 / Ctrl+Tab.
 
 ---
 
@@ -394,6 +412,7 @@ it's off). One finger only on the simulator screen (no pinch).
 | Terminal is blank / no prompt (xterm.js renderer) | Fixed in v0.1.49 — the page was loading before the WebView had a size, which collapsed the terminal to 1 row. Update the app. |
 | xterm.js banner appears | It names the cause (JS error, load error, or "never reported ready"). Tap **Use native renderer** to keep working, and its text is worth reporting. |
 | Input hidden behind keyboard | Fixed in current builds; update the app. |
+| Soft keyboard pops up even with a tablet keyboard | Android's own **Settings → System → Languages & input → Physical keyboard → Show virtual keyboard** toggle controls this for text fields/WebViews. Turn it off for a desktop-like experience; the app focuses the terminal without asking for the IME, but Android still decides whether to show it. |
 | Can't see sessions from another folder | Tap the folder bar on the Sessions screen and pick the project folder. |
 | Auto-detect only finds the LAN IP | mDNS advertises the LAN address; use the **Tailscale (remote)** field instead. |
 | Notifications silent | Grant notification permission; re-toggle the switch; check Android battery settings. |

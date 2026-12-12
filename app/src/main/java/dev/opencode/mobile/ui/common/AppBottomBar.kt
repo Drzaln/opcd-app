@@ -31,9 +31,14 @@ import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -55,6 +60,34 @@ enum class AppTab(val label: String, val icon: ImageVector) {
     SESSIONS("Sessions", Icons.AutoMirrored.Outlined.Chat),
     TERMINAL("Terminal", Icons.Outlined.Terminal),
     SETTINGS("Settings", Icons.Outlined.Settings),
+}
+
+/**
+ * Keeps the tab strip focusable after a keyboard tab switch (Ctrl+1–4 / Ctrl+Tab): the target
+ * destination's bar registers its requester here, so focus lands on the selected tab instead of
+ * staying on the old one. Tracks whether focus actually was on a tab, so switching from the editor
+ * does not steal focus away from it.
+ */
+object TabFocus {
+    private val requesters = mutableMapOf<AppTab, FocusRequester>()
+    private var focusedTab: AppTab? = null
+
+    fun register(tab: AppTab, requester: FocusRequester) { requesters[tab] = requester }
+
+    fun unregister(tab: AppTab, requester: FocusRequester) {
+        if (requesters[tab] === requester) requesters.remove(tab)
+        if (focusedTab == tab) focusedTab = null
+    }
+
+    fun noteFocus(tab: AppTab, focused: Boolean) {
+        if (focused) focusedTab = tab else if (focusedTab == tab) focusedTab = null
+    }
+
+    fun wasOnTabs(): Boolean = focusedTab != null
+
+    fun focus(tab: AppTab) {
+        requesters[tab]?.let { runCatching { it.requestFocus() } }
+    }
 }
 
 /** True while the activity draws the tabs as a side rail (wide screens): bottom bars then stay hidden. */
@@ -96,11 +129,19 @@ fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
 @Composable
 private fun BottomTabItem(tab: AppTab, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val c = OcTheme.colors
+    val focusRequester = remember { FocusRequester() }
+    DisposableEffect(tab, focusRequester) {
+        TabFocus.register(tab, focusRequester)
+        onDispose { TabFocus.unregister(tab, focusRequester) }
+    }
     Column(
         modifier
             .testTag("tab_${tab.name.lowercase()}")
             .minTouchTarget()
             .clip(RoundedCornerShape(OcRadius.card))
+            .focusRing(RoundedCornerShape(OcRadius.card))
+            .focusRequester(focusRequester)
+            .onFocusChanged { TabFocus.noteFocus(tab, it.isFocused) }
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .semantics(mergeDescendants = true) {}
             .padding(vertical = OcSpace.xs),
@@ -176,12 +217,20 @@ fun AppNavRail(
 @Composable
 private fun RailItem(tab: AppTab, selected: Boolean, labels: Boolean, onClick: () -> Unit) {
     val c = OcTheme.colors
+    val focusRequester = remember { FocusRequester() }
+    DisposableEffect(tab, focusRequester) {
+        TabFocus.register(tab, focusRequester)
+        onDispose { TabFocus.unregister(tab, focusRequester) }
+    }
     Column(
         Modifier
             .fillMaxWidth()
             .testTag("tab_${tab.name.lowercase()}")
             .heightIn(min = if (labels) OcSize.railItem else OcSize.touch)
             .clip(RoundedCornerShape(OcRadius.card))
+            .focusRing(RoundedCornerShape(OcRadius.card))
+            .focusRequester(focusRequester)
+            .onFocusChanged { TabFocus.noteFocus(tab, it.isFocused) }
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .semantics(mergeDescendants = true) {}
             .padding(vertical = 6.dp),

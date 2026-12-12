@@ -20,10 +20,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -36,11 +39,16 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.opencode.mobile.ui.chat.ChatScreen
 import dev.opencode.mobile.ui.chat.ReviewPane
+import dev.opencode.mobile.ui.common.AppShortcutHost
 import dev.opencode.mobile.ui.common.AppTab
 import dev.opencode.mobile.ui.common.ConnectionIndicator
 import dev.opencode.mobile.ui.common.HorizontalSplit
+import dev.opencode.mobile.ui.common.KeyboardShortcutsDialog
 import dev.opencode.mobile.ui.common.OfflineBanner
+import dev.opencode.mobile.ui.common.OnAppShortcut
+import dev.opencode.mobile.ui.common.TabFocus
 import dev.opencode.mobile.ui.common.ToastHost
+import dev.opencode.mobile.ui.common.isCtrlShortcut
 import dev.opencode.mobile.ui.common.rememberPaneState
 import dev.opencode.mobile.ui.diff.DiffScreen
 import dev.opencode.mobile.ui.diff.GitScreen
@@ -68,21 +76,12 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     /**
-     * Ctrl+B / Ctrl+J / Ctrl+` while the Code screen is shown. Compose only previews key events while
-     * one of its nodes has focus, so the terminal/editor WebViews (which own focus while typing)
-     * would never reach the Code layout's handler. Dispatch at the activity instead.
+     * Hardware keys are routed before the view hierarchy: Compose's `onPreviewKeyEvent` only sees
+     * them while one of its nodes has focus, and the editor/terminal WebViews own focus while they
+     * are being typed in. Screens register their handlers on the shared host (OnAppShortcut).
      */
-    private var codeShortcut: ((android.view.KeyEvent) -> Boolean)? = null
-
-    fun setCodeShortcut(handler: ((android.view.KeyEvent) -> Boolean)?) {
-        codeShortcut = handler
-    }
-
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.isCtrlPressed) {
-            val handler = codeShortcut
-            if (handler != null && handler(event)) return true
-        }
+        if (AppShortcutHost.dispatch(event)) return true
         return super.dispatchKeyEvent(event)
     }
 
@@ -105,6 +104,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val active by appVm.activeServer.collectAsState()
                 val navController = rememberNavController()
+                val navigationShortcuts by app.serverStore.appShortcuts.collectAsState(initial = true)
+                var showShortcuts by rememberSaveable { mutableStateOf(false) }
 
                 val update by appVm.update.collectAsState()
                 val connection by appVm.connection.collectAsState()
@@ -158,6 +159,13 @@ class MainActivity : ComponentActivity() {
                         launchSingleTop = true
                     }
                 }
+
+                GlobalKeyboardShortcuts(
+                    navController = navController,
+                    serverId = active?.id,
+                    enabled = navigationShortcuts,
+                    onShowHelp = { showShortcuts = true },
+                )
 
                 // The shell measures the real window content (and its LocalConfiguration override in
                 // tests) so split-screen resizes pick the right rail/pane layout immediately.
@@ -600,11 +608,77 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         AppOverlays(slots)
+                        if (showShortcuts) {
+                            KeyboardShortcutsDialog(onDismiss = { showShortcuts = false })
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun GlobalKeyboardShortcuts(
+    navController: androidx.navigation.NavHostController,
+    serverId: String?,
+    enabled: Boolean,
+    onShowHelp: () -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    fun go(tab: AppTab) {
+        val restoreTabFocus = TabFocus.wasOnTabs()
+        if (restoreTabFocus) focusManager.clearFocus(force = true)
+        navigateTab(navController, serverId ?: return, tab)
+        if (restoreTabFocus) scope.launch {
+            // Let the target destination's rail/bottom bar compose and register its requester.
+            withFrameNanos { }
+            withFrameNanos { }
+            TabFocus.focus(tab)
+        }
+    }
+    OnAppShortcut(priority = -100) { event ->
+        if (event.action != android.view.KeyEvent.ACTION_DOWN) return@OnAppShortcut false
+        if (event.isCtrlShortcut() && event.isShiftPressed &&
+            event.keyCode == android.view.KeyEvent.KEYCODE_SLASH
+        ) {
+            onShowHelp()
+            return@OnAppShortcut true
+        }
+        // F1 goes to the terminal's shell (htop, mc) — including the terminal embedded in Code.
+        // The Settings row or Ctrl+Shift+/ opens help from those tabs.
+        val tab = currentTab(navController)
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_F1 &&
+            tab != AppTab.CODE && tab != AppTab.TERMINAL
+        ) {
+            onShowHelp()
+            return@OnAppShortcut true
+        }
+        if (!enabled || serverId == null || !event.isCtrlShortcut()) return@OnAppShortcut false
+        when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_1 -> { go(AppTab.CODE); true }
+            android.view.KeyEvent.KEYCODE_2 -> { go(AppTab.SESSIONS); true }
+            android.view.KeyEvent.KEYCODE_3 -> { go(AppTab.TERMINAL); true }
+            android.view.KeyEvent.KEYCODE_4 -> { go(AppTab.SETTINGS); true }
+            android.view.KeyEvent.KEYCODE_TAB -> {
+                val tabs = AppTab.entries
+                val current = currentTab(navController) ?: AppTab.SESSIONS
+                val step = if (event.isShiftPressed) -1 else 1
+                go(tabs[(current.ordinal + step + tabs.size) % tabs.size])
+                true
+            }
+            else -> false
+        }
+    }
+}
+
+private fun currentTab(navController: androidx.navigation.NavHostController): AppTab? {
+    val entry = navController.currentBackStackEntry ?: return null
+    return RouteContract.tabFor(
+        route = entry.destination.route,
+        settingsAsTab = entry.arguments?.getBoolean("tab") == true,
+    )
 }
 
 private fun navigateTab(

@@ -70,6 +70,7 @@ fun ConnectionIndicator(
         modifier
             .minTouchTarget()
             .clip(CircleShape)
+            .focusRing(CircleShape)
             .clickable(role = Role.Button) { showDialog = true }
             .padding(horizontal = OcSpace.sm),
         verticalAlignment = Alignment.CenterVertically,

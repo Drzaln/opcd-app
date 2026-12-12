@@ -636,6 +636,7 @@ private fun RecentFileRow(path: String, onClick: () -> Unit) {
             .fillMaxWidth()
             .heightIn(min = OcSize.touch)
             .clip(RoundedCornerShape(OcRadius.control))
+            .focusRing(RoundedCornerShape(OcRadius.control))
             .clickable(onClick = onClick)
             .padding(horizontal = OcSpace.sm),
         verticalAlignment = Alignment.CenterVertically,
@@ -1034,6 +1035,7 @@ private fun ChangeRow(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
+            .focusRing(RoundedCornerShape(8.dp))
             .clickable(onClick = onOpen)
             .heightIn(min = 48.dp)
             .padding(horizontal = 4.dp),

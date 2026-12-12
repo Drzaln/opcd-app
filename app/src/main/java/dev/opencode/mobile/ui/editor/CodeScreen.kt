@@ -40,7 +40,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,7 +62,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.opencode.mobile.AppViewModel
-import dev.opencode.mobile.MainActivity
 import dev.opencode.mobile.OpenCodeApp
 import dev.opencode.mobile.data.model.Project
 import dev.opencode.mobile.data.net.ServerConfig
@@ -76,6 +74,7 @@ import dev.opencode.mobile.ui.common.HorizontalSplit
 import dev.opencode.mobile.ui.common.LocalNavRail
 import dev.opencode.mobile.ui.common.OcIconButton
 import dev.opencode.mobile.ui.common.OcSheet
+import dev.opencode.mobile.ui.common.OnAppShortcut
 import dev.opencode.mobile.ui.common.focusRing
 import dev.opencode.mobile.ui.common.rememberPaneState
 import dev.opencode.mobile.ui.common.verticalResize
@@ -266,24 +265,22 @@ private fun WideCode(
     }
     // Ctrl+` is tmux's prefix too, so the pane shortcuts can be turned off in Settings.
     val context = androidx.compose.ui.platform.LocalContext.current
-    val activity = context as? MainActivity
     val paneShortcuts by (context.applicationContext as OpenCodeApp).serverStore.paneShortcuts
         .collectAsState(initial = true)
     // Handled at the activity so it also works while the terminal or editor WebView has focus.
-    DisposableEffect(activity, paneShortcuts, threePane) {
-        activity?.setCodeShortcut { event ->
-            if (!paneShortcuts) return@setCodeShortcut false
-            when (event.keyCode) {
-                android.view.KeyEvent.KEYCODE_B -> {
-                    if (event.isAltPressed) { if (threePane) sidePane.toggle() } else treePane.toggle()
-                    true
-                }
-                android.view.KeyEvent.KEYCODE_J -> { togglePanel(); true }
-                android.view.KeyEvent.KEYCODE_GRAVE -> { toggleTerminal(); true }
-                else -> false
-            }
+    OnAppShortcut(priority = 10) { event ->
+        if (!paneShortcuts || event.action != android.view.KeyEvent.ACTION_DOWN || !event.isCtrlPressed) {
+            return@OnAppShortcut false
         }
-        onDispose { activity?.setCodeShortcut(null) }
+        when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_B -> {
+                if (event.isAltPressed) { if (threePane) sidePane.toggle() } else treePane.toggle()
+                true
+            }
+            android.view.KeyEvent.KEYCODE_J -> { togglePanel(); true }
+            android.view.KeyEvent.KEYCODE_GRAVE -> { toggleTerminal(); true }
+            else -> false
+        }
     }
     // Ctrl+B / Ctrl+J / Ctrl+`, from the editor's keymap (a no-op now that the activity handles it,
     // kept for the WebView fallback) or anywhere else in the layout.
@@ -627,6 +624,7 @@ private fun ProjectRow(title: String, subtitle: String, selected: Boolean, onCli
             .heightIn(min = OcSize.touch)
             .clip(RoundedCornerShape(OcRadius.control))
             .background(if (selected) c.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
+            .focusRing(RoundedCornerShape(OcRadius.control))
             .clickable(onClick = onClick)
             .padding(horizontal = OcSpace.sm),
         verticalAlignment = Alignment.CenterVertically,

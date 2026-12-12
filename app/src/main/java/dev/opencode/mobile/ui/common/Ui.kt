@@ -152,6 +152,7 @@ fun Segmented(
             Box(
                 Modifier
                     .heightIn(min = OcSize.touch)
+                    .focusRing()
                     .selectable(selected = on, role = Role.RadioButton) { onSelect(i) },
                 contentAlignment = Alignment.Center,
             ) {

@@ -62,6 +62,7 @@ import dev.opencode.mobile.data.net.FileOpsScripts
 import dev.opencode.mobile.ui.common.Banner
 import dev.opencode.mobile.ui.common.EmptyState
 import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.focusRing
 import dev.opencode.mobile.ui.common.SearchField
 import dev.opencode.mobile.ui.common.SectionHeader
 import dev.opencode.mobile.ui.theme.OcRadius
@@ -621,6 +622,7 @@ private fun TreeRow(
                 .heightIn(min = OcSize.touch)
                 .clip(RoundedCornerShape(OcRadius.control))
                 .background(if (selected) c.accentSoft else Color.Transparent)
+                .focusRing(RoundedCornerShape(OcRadius.control))
                 .combinedClickable(
                     role = Role.Button,
                     onClick = onOpen,

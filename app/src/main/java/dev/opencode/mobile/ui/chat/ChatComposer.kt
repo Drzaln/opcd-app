@@ -44,6 +44,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -101,6 +111,8 @@ internal fun ChatComposer(
 ) {
     val c = OcTheme.colors
     val canSend = enabled && (value.isNotBlank() || attachments.isNotEmpty())
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     Surface(color = c.bg, modifier = modifier.navigationBarsPadding()) {
         Column(
             Modifier
@@ -145,6 +157,19 @@ internal fun ChatComposer(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = OcSize.touch, max = 160.dp)
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                if (event.key == Key.Enter && (event.isCtrlPressed || event.isMetaPressed) && !event.isAltPressed) {
+                                    if (canSend) onSend()
+                                    return@onPreviewKeyEvent true
+                                }
+                                if (event.key == Key.Escape) {
+                                    focusManager.clearFocus()
+                                    keyboard?.hide()
+                                    return@onPreviewKeyEvent true
+                                }
+                                false
+                            }
                             .padding(horizontal = OcSpace.xs, vertical = 12.dp),
                         textStyle = OcType.body().copy(fontSize = 15.sp, lineHeight = 22.sp, color = c.textPrimary),
                         maxLines = 7,
@@ -171,7 +196,7 @@ internal fun ChatComposer(
                     if (busy) {
                         FilledIconButton(
                             onClick = onStop,
-                            modifier = Modifier.size(OcSize.touch),
+                            modifier = Modifier.size(OcSize.touch).focusRing(RoundedCornerShape(14.dp)),
                             shape = RoundedCornerShape(14.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = c.red,
@@ -185,7 +210,7 @@ internal fun ChatComposer(
                     FilledIconButton(
                         onClick = onSend,
                         enabled = canSend,
-                        modifier = Modifier.size(OcSize.touch),
+                        modifier = Modifier.size(OcSize.touch).focusRing(RoundedCornerShape(14.dp)),
                         shape = RoundedCornerShape(14.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = c.accent,

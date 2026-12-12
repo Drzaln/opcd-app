@@ -442,6 +442,7 @@ private fun OptionRow(
             .clip(shape)
             .background(if (selected) c.accentSoft else c.bg)
             .border(1.dp, if (selected) c.accent else c.control, shape)
+            .focusRing(shape)
             .then(toggle)
             .padding(horizontal = OcSpace.sm, vertical = OcSpace.xs),
         verticalAlignment = Alignment.CenterVertically,

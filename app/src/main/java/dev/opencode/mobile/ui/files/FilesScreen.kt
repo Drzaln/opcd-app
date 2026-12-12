@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -53,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -76,10 +78,12 @@ import dev.opencode.mobile.data.net.ServerConfig
 import dev.opencode.mobile.ui.common.Banner
 import dev.opencode.mobile.ui.common.EmptyState
 import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.OnAppShortcut
 import dev.opencode.mobile.ui.common.SavedCopyNote
 import dev.opencode.mobile.ui.common.SearchField
 import dev.opencode.mobile.ui.common.SectionHeader
 import dev.opencode.mobile.ui.common.Segmented
+import dev.opencode.mobile.ui.common.focusRing
 import dev.opencode.mobile.ui.theme.OcRadius
 import dev.opencode.mobile.ui.theme.OcSize
 import dev.opencode.mobile.ui.theme.OcSpace
@@ -379,6 +383,19 @@ fun FilesScreen(
     var actionError by remember { mutableStateOf<String?>(null) }
     var actionBusy by remember { mutableStateOf(false) }
     var uploadError by remember { mutableStateOf<String?>(null) }
+    val searchFocus = remember { FocusRequester() }
+
+    OnAppShortcut(priority = 20) { event ->
+        if (event.action == android.view.KeyEvent.ACTION_DOWN &&
+            event.keyCode == android.view.KeyEvent.KEYCODE_F &&
+            event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed
+        ) {
+            searchFocus.requestFocus()
+            true
+        } else {
+            false
+        }
+    }
 
     val visibleFiles = remember(ui.files, showHidden) { FileSearchModel.visibleNodes(ui.files, showHidden) }
     val existingNames = remember(ui.files) { ui.files.map { it.name }.toSet() }
@@ -488,6 +505,7 @@ fun FilesScreen(
                 onCaseSensitiveChange = vm::setCaseSensitive,
                 onGlobChange = vm::setGlob,
                 onCancel = vm::clearSearch,
+                focusRequester = searchFocus,
             )
             ui.savedAt?.let { SavedCopyNote(it, onRetry = vm::refresh) }
             uploadError?.let { Banner(it, error = true, onDismiss = { uploadError = null }) }
@@ -595,12 +613,15 @@ private fun FileSearchBar(
     onCaseSensitiveChange: (Boolean) -> Unit,
     onGlobChange: (String) -> Unit,
     onCancel: () -> Unit,
+    focusRequester: FocusRequester,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = OcSpace.md, vertical = OcSpace.xs)) {
         SearchField(
             value = ui.query,
             onValueChange = onQueryChange,
             placeholder = if (ui.mode == SearchMode.FILES) "Search files (fuzzy)" else "Search in files",
+            trailingHint = "Ctrl F",
+            focusRequester = focusRequester,
             modifier = Modifier.fillMaxWidth(),
         )
         Row(
@@ -784,6 +805,7 @@ private fun FileRow(
                 .heightIn(min = OcSize.touch + 4.dp)
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(OcRadius.control))
                 .background(if (selected) c.accentSoft else Color.Transparent)
+                .focusRing(RoundedCornerShape(OcRadius.control))
                 .combinedClickable(
                     role = Role.Button,
                     onClick = onClick,

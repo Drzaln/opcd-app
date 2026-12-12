@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -25,9 +26,11 @@ import dev.opencode.mobile.ui.common.AppBottomBar
 import dev.opencode.mobile.ui.common.AppNavRail
 import dev.opencode.mobile.ui.common.AppTab
 import dev.opencode.mobile.ui.common.HorizontalSplit
+import dev.opencode.mobile.ui.common.KeyboardShortcutsDialog
 import dev.opencode.mobile.ui.common.rememberPaneState
 import dev.opencode.mobile.ui.theme.OpenCodeTheme
 import dev.opencode.mobile.ui.theme.ThemeMode
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -157,5 +160,20 @@ class ShellUiTest {
         rule.onNodeWithContentDescription("Resize session list").assertExists()
         rule.onNodeWithText("LIST").assertExists()
         rule.onNodeWithText("DETAIL").assertExists()
+    }
+
+    @Test
+    fun keyboardShortcutsDialogListsTheBindings() {
+        var dismissed = false
+        rule.setContent {
+            OpenCodeTheme(mode = ThemeMode.DARK, reducedMotion = true) {
+                KeyboardShortcutsDialog(onDismiss = { dismissed = true })
+            }
+        }
+        rule.onNodeWithText("Keyboard shortcuts").assertExists()
+        rule.onNodeWithText("Ctrl+1 / 2 / 3 / 4").assertExists()
+        rule.onNodeWithText("Ctrl+Enter").assertExists()
+        rule.onNodeWithText("Done").performClick()
+        assertTrue(dismissed)
     }
 }

@@ -143,9 +143,12 @@ Single `:app` module. No DI framework.
   lists, tables, quotes, rules, links; used by chat, the file viewer preview and the editor's live
   preview pane — no inline images, they render as links), `DiffLines`, `CodeBlock`,
   `AgentPrompt` (the 12k-capped "Ask agent" draft: editor/terminal/diff/logcat headers + fences),
-  `AppBottomBar`/`AppNavRail` (top-level nav: **Code · Sessions · Terminal · Settings**), plus the
-  redesign primitives: `OcCard`, `Segmented`, `SearchField`, `EmptyState`, `Banner`, `StatusPill`,
-  `SectionHeader`, `MutedLabel`, `OcSheet`, `ToastHost`/`Toaster`, `OcIconButton`, focus ring.
+  `AppBottomBar`/`AppNavRail` (top-level nav: **Code · Sessions · Terminal · Settings**; `TabFocus`
+  keeps keyboard focus on the selected tab after Ctrl+1–4), `KeyboardShortcuts` (activity-level
+  `ShortcutHost`/`OnAppShortcut` routing + the F1/Settings cheat sheet), `HardwareKeyboard`
+  (`rememberPhysicalKeyboard`), plus the redesign primitives: `OcCard`, `Segmented`, `SearchField`,
+  `EmptyState`, `Banner`, `StatusPill`, `SectionHeader`, `MutedLabel`, `OcSheet`, `ToastHost`/`Toaster`,
+  `OcIconButton`, focus ring.
 - `ui/files`: `FilesScreen` (breadcrumb + folders/files/Recent + grouped fuzzy/content search + upload),
   `ProjectFileTree` (published reusable expand-in-place tree used by the compact Code pane; folder
   expansion, hidden toggle, search and open/edit/read-only/new/rename/delete), `FileSearchModel`
@@ -200,6 +203,8 @@ Single `:app` module. No DI framework.
     Kotlin keeps owning the socket; `TerminalViewModel` exposes `rawOutput: ReceiveChannel<String>`
     when in raw mode (`setRawMode`), buffers output until the page reports ready, and bumps
     `attachGeneration` per attach so the page can `__ocReset()` before the replayed stream.
+  - `ui/terminal/TerminalKeys.kt` maps non-text hardware keys for the native renderer (see Gotchas);
+    `rememberPhysicalKeyboard` (in `ui/common/HardwareKeyboard.kt`) focuses the terminal on open.
 - OpenCode Go usage: `GET https://opencode.ai/zen/go/v1/usage` with `Authorization: Bearer <go key>`
   → `usage.{rolling,weekly,monthly}.{status,percent,resetsAt}`. **Not** on the local server — the app
   stores the user's Go API key (`ServerStore` `opencode_go_api_key`) and calls opencode.ai directly
@@ -289,11 +294,19 @@ Single `:app` module. No DI framework.
   non-exported receiver. It re-fetches pending permissions and checks request + session before
   replying; stale/offline falls back to opening the app. Do not put paths/credentials in the intents.
 - **Compose `onPreviewKeyEvent` doesn't see keys while an AndroidView (editor/xterm WebView) has
-  focus.** The Code layout's Ctrl+B/J/` shortcuts are therefore dispatched from `MainActivity`
-  (`codeShortcut` set by `CodeScreen`, honoured by `dispatchKeyEvent`); the editor's CodeMirror keymap
-  and terminal.html's keydown handler remain as fallbacks. `ServerStore.paneShortcuts` (Settings →
-  Appearance) disables them for tmux. Components that consume hardware keys need this pattern; a
-  Compose-only handler silently works only while a Compose node owns focus.
+  focus.** Hardware shortcuts are therefore routed at the activity: `MainActivity.dispatchKeyEvent`
+  sends keys to the shared `ShortcutHost` first, and screens register with `OnAppShortcut`
+  (`ui/common/KeyboardShortcuts.kt`, priority; newest wins on a tie). The Code layout's Ctrl+B/J/`
+  shortcuts and the global F1 / Ctrl+1–4 / Ctrl+Tab handlers use it; the editor's CodeMirror keymap,
+  terminal.html's keydown handler and Compose `onPreviewKeyEvent` remain as fallbacks. Add new
+  shortcuts there, not with a bespoke activity callback. `ServerStore.paneShortcuts` and
+  `appShortcuts` (Settings → Appearance) disable the Code and tab sets for tmux. F1 is deliberately
+  left to the Code/Terminal tabs (shell F-keys); use Ctrl+Shift+/ for help there.
+- **Terminal hardware keys:** the xterm page handles them itself; the native renderer's hidden
+  focus field routes non-text keys through `ui/terminal/TerminalKeys.kt` (arrows, Tab/Esc,
+  Ctrl+letter as control bytes, F1–F12). Backspace is only generated when the field is empty —
+  otherwise the field's own deletion would send it twice. `rememberPhysicalKeyboard` auto-focuses
+  the terminal when a real keyboard is attached (without asking for the IME).
 - `XtermTerminalView` must `vm.reattach()` on page ready: hiding the bottom panel destroys the WebView
   and the new page starts empty, so the PTY would look blank until new output arrived.
 - **WebViews (editor, xterm) can paint their first frame outside their bounds.** Keep their pages'
@@ -403,7 +416,10 @@ curl -u opencode:secret http://127.0.0.1:4199/file/content?path=settings.gradle.
   in the Sessions/Chat app bars (`ConnectionIndicator` + `AppViewModel.connection`, `/global/health`
   every 30 s), new-session auto-navigate (`createSession` → `onChat` opens the created session),
   image/file attachments from the phone (inline images; tap for fullscreen pinch-zoom), V2 user
-  attachment mapping (`files:[{data,mime,source,name?}]` → `Part(type="file")`).
+  attachment mapping (`files:[{data,mime,source,name?}]` → `Part(type="file")`), **tablet physical
+  keyboard support** (focus rings + Tab/arrow navigation, Ctrl+1–4/Ctrl+Tab tabs, Sessions
+  Ctrl+F/N/R, Chat Ctrl+Enter/Esc, F1/Ctrl+Shift+/ cheat sheet, native terminal control bytes/F-keys,
+  keyboard auto-focus, `Tab shortcuts` setting).
   SSE events are filtered by `sessionID` (`ChatViewModel.isOwnSession`) — the directory-scoped stream
   carries every session in the folder, so unfiltered patching glitched the open chat.
 - Chat header shows session totals using the TUI's exact formula (`packages/tui/src/feature-plugins/sidebar/context.tsx`):
@@ -411,7 +427,7 @@ curl -u opencode:secret http://127.0.0.1:4199/file/content?path=settings.gradle.
   % = tokens / model context limit; $ = `session.cost`.
 - Remaining ideas: remote `http(s)` image parts (only `data:` URLs render inline), share-session
   links, LazyColumn line virtualization for very large files, WorkManager/notification fallback
-  instead of a foreground service.
+  instead of a foreground service, configurable shortcut bindings and an app-wide command palette.
 - Verified against opencode 1.18.31 live server (sessions, messages, prompt_async, command, diff,
   SSE, file list/content, find/find-file, provider/agent lists) **and opencode 2.0.26** (V2 `/api/*`
   surface: auto-detect, sessions + directory filter, projects, vcs branch, chat load/render/send +

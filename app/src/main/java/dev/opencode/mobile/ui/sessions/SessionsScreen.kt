@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -89,11 +90,13 @@ import dev.opencode.mobile.ui.common.EmptyState
 import dev.opencode.mobile.ui.common.MutedLabel
 import dev.opencode.mobile.ui.common.OcIconButton
 import dev.opencode.mobile.ui.common.OfflineBanner
+import dev.opencode.mobile.ui.common.OnAppShortcut
 import dev.opencode.mobile.ui.common.SavedCopyNote
 import dev.opencode.mobile.ui.common.SearchField
 import dev.opencode.mobile.ui.common.SectionHeader
 import dev.opencode.mobile.ui.common.StatusPill
 import dev.opencode.mobile.ui.common.Ui
+import dev.opencode.mobile.ui.common.focusRing
 import dev.opencode.mobile.ui.common.shortenPath
 import dev.opencode.mobile.ui.shell.LocalShellInfo
 import dev.opencode.mobile.ui.theme.OcRadius
@@ -143,6 +146,24 @@ fun SessionsScreen(
     val ui by vm.ui.collectAsState()
     val projectDir by appVm.currentDirectory.collectAsState()
     val connection by appVm.connection.collectAsState()
+    val searchFocus = remember { FocusRequester() }
+
+    OnAppShortcut(priority = 20) { event ->
+        if (event.action != android.view.KeyEvent.ACTION_DOWN || !event.isCtrlPressed ||
+            event.isAltPressed || event.isMetaPressed
+        ) {
+            return@OnAppShortcut false
+        }
+        when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_F -> { searchFocus.requestFocus(); true }
+            android.view.KeyEvent.KEYCODE_N -> {
+                if (!ui.creating) vm.createSession { onChat(it) }
+                true
+            }
+            android.view.KeyEvent.KEYCODE_R -> { vm.refresh(); vm.refreshBranch(); true }
+            else -> false
+        }
+    }
 
     var showProjectSheet by remember { mutableStateOf(false) }
     var showBranchSheet by remember { mutableStateOf(false) }
@@ -229,6 +250,8 @@ fun SessionsScreen(
                 value = ui.query,
                 onValueChange = { vm.setQuery(it) },
                 placeholder = "Filter sessions",
+                trailingHint = "Ctrl F",
+                focusRequester = searchFocus,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = OcSpace.list, vertical = OcSpace.xs),
             )
             SectionHeader(
@@ -694,6 +717,7 @@ private fun SessionCard(
                 shape = Ui.cardShape,
             )
             .semantics { if (selected) this.selected = true }
+            .focusRing(Ui.cardShape)
             .combinedClickable(
                 role = Role.Button,
                 onClickLabel = "Open session",
@@ -767,6 +791,7 @@ private fun SessionCard(
                 onClick = onDiff,
                 contentPadding = PaddingValues(horizontal = OcSpace.md),
                 colors = ButtonDefaults.textButtonColors(contentColor = c.link),
+                modifier = Modifier.focusRing(),
             ) {
                 Text("Diff", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }

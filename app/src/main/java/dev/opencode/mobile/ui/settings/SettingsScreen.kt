@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Code
@@ -108,6 +109,7 @@ import dev.opencode.mobile.data.net.HelperState
 import dev.opencode.mobile.notify.NotificationPermission
 import dev.opencode.mobile.notify.NotificationStatus
 import dev.opencode.mobile.ui.common.Banner
+import dev.opencode.mobile.ui.common.KeyboardShortcutsDialog
 import dev.opencode.mobile.ui.common.LocalToaster
 import dev.opencode.mobile.ui.common.OcCard
 import dev.opencode.mobile.ui.common.OcIconButton
@@ -115,6 +117,7 @@ import dev.opencode.mobile.ui.common.OcSheet
 import dev.opencode.mobile.ui.common.SectionHeader
 import dev.opencode.mobile.ui.common.Segmented
 import dev.opencode.mobile.ui.common.StatusPill
+import dev.opencode.mobile.ui.common.focusRing
 import dev.opencode.mobile.ui.common.readableWidth
 import dev.opencode.mobile.ui.theme.OcSize
 import dev.opencode.mobile.ui.theme.OcSpace
@@ -151,6 +154,7 @@ fun SettingsScreen(
 
     val themeMode by appVm.themeMode.collectAsState()
     val paneShortcuts by store.paneShortcuts.collectAsState(initial = true)
+    val appShortcuts by store.appShortcuts.collectAsState(initial = true)
     val editorFont by store.editorFontSize.collectAsState(initial = dev.opencode.mobile.ui.common.FontScale.DEFAULT_EDITOR)
     val terminalFont by store.terminalFontSize.collectAsState(initial = dev.opencode.mobile.ui.common.FontScale.DEFAULT_TERMINAL)
     val terminalProfiles by store.terminalProfiles.collectAsState(initial = emptyList())
@@ -217,6 +221,7 @@ fun SettingsScreen(
     var deletingProfile by remember { mutableStateOf<TerminalProfile?>(null) }
     var confirmUnpair by remember { mutableStateOf(false) }
     var confirmClearCache by remember { mutableStateOf(false) }
+    var showShortcuts by rememberSaveable { mutableStateOf(false) }
 
     var pairingCode by remember { mutableStateOf<String?>(null) }
     var pairingJob by remember { mutableStateOf<Job?>(null) }
@@ -306,6 +311,9 @@ fun SettingsScreen(
                     onTerminalFont = { value -> scope.launch { store.setTerminalFontSize(value) } },
                     paneShortcuts = paneShortcuts,
                     onPaneShortcuts = { value -> scope.launch { store.setPaneShortcuts(value) } },
+                    appShortcuts = appShortcuts,
+                    onAppShortcuts = { value -> scope.launch { store.setAppShortcuts(value) } },
+                    onShowShortcuts = { showShortcuts = true },
                 )
             }
 
@@ -551,6 +559,10 @@ fun SettingsScreen(
             },
         )
     }
+
+    if (showShortcuts) {
+        KeyboardShortcutsDialog(onDismiss = { showShortcuts = false })
+    }
 }
 
 @Composable
@@ -563,6 +575,9 @@ private fun AppearanceCard(
     onTerminalFont: (Float) -> Unit,
     paneShortcuts: Boolean,
     onPaneShortcuts: (Boolean) -> Unit,
+    appShortcuts: Boolean,
+    onAppShortcuts: (Boolean) -> Unit,
+    onShowShortcuts: () -> Unit,
 ) {
     val modes = listOf("System" to ThemeMode.SYSTEM, "Dark" to ThemeMode.DARK, "Light" to ThemeMode.LIGHT)
     OcCard {
@@ -603,6 +618,29 @@ private fun AppearanceCard(
             description = "Ctrl+B file tree · Ctrl+J panel · Ctrl+` terminal. Turn off when a shell (tmux) uses Ctrl+B.",
             checked = paneShortcuts,
             onCheckedChange = onPaneShortcuts,
+        )
+        HorizontalDivider(color = OcTheme.colors.borderSoft)
+        SwitchRow(
+            icon = Icons.Filled.Keyboard,
+            title = "Tab shortcuts",
+            description = "Ctrl+1–4 switch tabs · Ctrl+Tab cycles. Turn off when the terminal needs those keys.",
+            checked = appShortcuts,
+            onCheckedChange = onAppShortcuts,
+        )
+        HorizontalDivider(color = OcTheme.colors.borderSoft)
+        SettingRow(
+            icon = Icons.Filled.Keyboard,
+            title = "Keyboard shortcuts",
+            description = "F1 opens the full list · Tab moves focus · Enter activates.",
+            onClick = onShowShortcuts,
+            trailing = {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = OcTheme.colors.faint,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
         )
     }
 }
@@ -1320,7 +1358,7 @@ private fun SettingRow(
     val c = OcTheme.colors
     val click = if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier
     Row(
-        modifier.fillMaxWidth().heightIn(min = OcSize.touch).then(click)
+        modifier.fillMaxWidth().heightIn(min = OcSize.touch).focusRing().then(click)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1368,7 +1406,7 @@ private fun SwitchRow(
 ) {
     val c = OcTheme.colors
     Row(
-        Modifier.fillMaxWidth().heightIn(min = OcSize.touch)
+        Modifier.fillMaxWidth().heightIn(min = OcSize.touch).focusRing()
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1415,7 +1453,7 @@ private fun RadioRow(
     onSelect: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = OcSize.touch)
+        Modifier.fillMaxWidth().heightIn(min = OcSize.touch).focusRing()
             .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
             .padding(start = 12.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,

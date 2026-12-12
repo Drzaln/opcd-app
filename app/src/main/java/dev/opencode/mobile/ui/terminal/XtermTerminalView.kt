@@ -35,12 +35,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.opencode.mobile.R
 import dev.opencode.mobile.ui.common.Banner
+import dev.opencode.mobile.ui.common.rememberPhysicalKeyboard
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -91,6 +93,8 @@ internal fun XtermTerminalView(
     val ui by vm.ui.collectAsState()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val physicalKeyboard = rememberPhysicalKeyboard()
+    val keyboard = LocalSoftwareKeyboardController.current
     val defaultBg = TerminalPalette.background
     val defaultFg = TerminalPalette.foreground
     val webVersion = remember(context) { webViewVersionLabel(context) }
@@ -213,6 +217,16 @@ internal fun XtermTerminalView(
     LaunchedEffect(ready, defaultBg, defaultFg) {
         if (ready == 0) return@LaunchedEffect
         holder.js("window.__ocTheme && window.__ocTheme('${themeJson(defaultBg, defaultFg)}')")
+    }
+
+    // A tablet keyboard should type into the shell as soon as a PTY is attached, instead of
+    // activating whatever nav item happened to keep focus. The soft keyboard stays down.
+    LaunchedEffect(ready, ui.active?.id, physicalKeyboard) {
+        if (ready == 0 || !physicalKeyboard) return@LaunchedEffect
+        holder.web?.requestFocus()
+        holder.js("window.__ocFocus && window.__ocFocus()")
+        delay(120)
+        keyboard?.hide()
     }
 
     // Live font size (Settings / pinch). fit() runs inside the page and reports new cols/rows.

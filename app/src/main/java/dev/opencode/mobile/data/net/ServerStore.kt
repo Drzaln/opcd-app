@@ -49,6 +49,7 @@ class ServerStore(private val context: Context) {
     private val editorFontSizeKey = androidx.datastore.preferences.core.floatPreferencesKey("editor_font_size")
     private val terminalFontSizeKey = androidx.datastore.preferences.core.floatPreferencesKey("terminal_font_size")
     private val paneShortcutsKey = androidx.datastore.preferences.core.booleanPreferencesKey("editor_pane_shortcuts")
+    private val appShortcutsKey = androidx.datastore.preferences.core.booleanPreferencesKey("navigation_shortcuts")
 
     val servers: Flow<List<ServerConfig>> = context.dataStore.data.map { prefs ->
         val raw = prefs[serversKey] ?: "[]"
@@ -241,6 +242,13 @@ class ServerStore(private val context: Context) {
 
     suspend fun setPaneShortcuts(value: Boolean) {
         context.dataStore.edit { it[paneShortcutsKey] = value }
+    }
+
+    /** Ctrl+1–4 / Ctrl+Tab tab switching (off while a shell wants those keys). */
+    val appShortcuts: Flow<Boolean> = context.dataStore.data.map { it[appShortcutsKey] ?: true }
+
+    suspend fun setAppShortcuts(value: Boolean) {
+        context.dataStore.edit { it[appShortcutsKey] = value }
     }
 
     /** Mac-helper pairing for a server (host, port, bearer token), or null when not paired. */

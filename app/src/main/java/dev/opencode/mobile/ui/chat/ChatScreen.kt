@@ -89,9 +89,11 @@ import dev.opencode.mobile.ui.common.OcCard
 import dev.opencode.mobile.ui.common.OcIconButton
 import dev.opencode.mobile.ui.common.OcSheet
 import dev.opencode.mobile.ui.common.OfflineBanner
+import dev.opencode.mobile.ui.common.OnAppShortcut
 import dev.opencode.mobile.ui.common.SavedCopyNote
 import dev.opencode.mobile.ui.common.SheetDivider
 import dev.opencode.mobile.ui.common.StatusPill
+import dev.opencode.mobile.ui.common.isSendShortcut
 import dev.opencode.mobile.ui.common.shortenPath
 import dev.opencode.mobile.ui.theme.OcRadius
 import dev.opencode.mobile.ui.theme.OcSize
@@ -168,6 +170,15 @@ fun ChatScreen(
     val queuedPrompts by vm.outbox.collectAsState()
     val connection by appVm.connection.collectAsState()
     val draft by appVm.draft.collectAsState()
+
+    OnAppShortcut(priority = 20) { event ->
+        if (!event.isSendShortcut()) return@OnAppShortcut false
+        if (input.isNotBlank() || attachments.isNotEmpty()) {
+            vm.send()
+            scrollToBottomSignal++
+        }
+        true
+    }
 
     // Sketch copies live in cache; delete them once they leave the composer (removed or sent).
     LaunchedEffect(attachments) {

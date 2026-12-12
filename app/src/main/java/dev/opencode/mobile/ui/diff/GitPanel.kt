@@ -79,6 +79,7 @@ import dev.opencode.mobile.ui.common.OcSheet
 import dev.opencode.mobile.ui.common.SavedCopyNote
 import dev.opencode.mobile.ui.common.SectionHeader
 import dev.opencode.mobile.ui.common.SheetDivider
+import dev.opencode.mobile.ui.common.focusRing
 import dev.opencode.mobile.ui.theme.OcRadius
 import dev.opencode.mobile.ui.theme.OcSize
 import dev.opencode.mobile.ui.theme.OcSpace
@@ -533,6 +534,7 @@ private fun GitChangeRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = OcSize.touch)
+            .focusRing()
             .clickable(role = Role.Button, onClick = onOpen)
             .padding(start = OcSpace.md, end = OcSpace.xxs),
         verticalAlignment = Alignment.CenterVertically,

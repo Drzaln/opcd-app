@@ -1,4 +1,4 @@
-<!-- ship: v0.1.70 (versionCode 71) -->
+<!-- ship: v0.1.71 (versionCode 72) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -1093,8 +1093,27 @@ route or atomic PTY writer), conflict prompt (Reload/Overwrite/Show diff), unsav
 tablet/landscape IDE layout (tree │ editor │ Terminal/Git panel, emulator slot), git branch + N changed,
 Changes sheet with diffs, Commit (see "Code editor (Phase 1)").
 
+**Physical keyboard support** (tablet/phone, `opencode-android-app-10s`): activity-level
+`ShortcutHost` (`OnAppShortcut`), Ctrl+1–4 / Ctrl+Tab tab switching, F1 / Ctrl+Shift+/ cheat sheet,
+Sessions Ctrl+F/N/R, Chat Ctrl+Enter + Esc, Files Ctrl+F, Tab/Shift+Tab + arrow focus trails with
+visible rings on every control, native terminal control bytes/arrows/F-keys + keyboard auto-focus,
+`Tab shortcuts` setting (see "Keyboard support" below).
+
 ## Gotchas
 
+- **Keyboard focus on the tab strip:** Compose keeps focus on the rail item when a tab switch only
+  changes `selected`; calling `FocusManager.clearFocus()` during `dispatchKeyEvent` did **not** clear
+  it (the target survives and focus restoration brings it back). `TabFocus` (in `AppBottomBar.kt`)
+  registers each tab's `FocusRequester`, tracks whether the tab strip actually had focus, and the
+  global shortcut handler requests the newly selected tab after two frames. Don't move focus to a tab
+  when the editor/terminal had it. Also skip F1 on the Terminal tab so shell F-keys reach the PTY.
+- **Native terminal Backspace:** generate `\u007f` in `TerminalKeys` only when the hidden field is
+  empty; otherwise the text field's own deletion already reports the removed char and the sequence
+  would be sent twice. xterm handles its own keys.
+- **Soft IME with a physical keyboard:** Android's "Show virtual keyboard" setting decides this for
+  text fields and WebViews. The app focuses the terminal without asking for the IME, but cannot stop
+  the system from opening it; the F1/Ctrl+Shift+/ cheat sheet and Ctrl+1–4 do not reach the activity
+  while the IME window has the keys.
 - **Protocol detection** (`OpenCodeApi.detect`) must not fall back to V1 on a *network* error: the
   result is cached per process, so opening the app with Tailscale off pinned a 2.x server to 1.x routes
   and every call parsed the web UI HTML (`Unexpected JSON token … '<'`) until a force-stop. Now the
@@ -1445,6 +1464,58 @@ emulator (`wm size`/`wm density`, reset afterwards).
   metadata) and model resolved through the providers list to its short name. A pick still shows the
   override; an empty new chat shows "Default". The per-message byline uses the same agent precedence,
   so the chip and byline agree (`build · DeepSeek V4.1 Flash 1017`).
+
+## Keyboard support (tablet + physical keyboard) (`opencode-android-app-10s`)
+
+Built for a tablet with a keyboard case/USB/Bluetooth keyboard. The app now works without touching
+the screen, and the terminal behaves like a real terminal instead of a text field.
+
+- **Routing:** `MainActivity.dispatchKeyEvent` sends every hardware key to the shared
+  `ShortcutHost` before the view hierarchy, so shortcuts still work while the editor/xterm WebViews
+  own focus. Screens register with `OnAppShortcut(priority)` (`ui/common/KeyboardShortcuts.kt`);
+  newest wins on a tie, higher priority first. The old single-purpose `setCodeShortcut` callback is
+  gone; `CodeScreen` registers Ctrl+B / Ctrl+J / Ctrl+` through the host.
+- **Global:** Ctrl+1–4 Code · Sessions · Terminal · Settings, Ctrl+Tab / Ctrl+Shift+Tab cycle,
+  F1 (Sessions/Chat/Settings — Code/Terminal keep it for the shell) or Ctrl+Shift+/ opens the cheat
+  sheet. `AppShell`/`AppBottomBar` show a focus ring on every tab; `TabFocus` remembers whether focus
+  was on the tab strip and moves it to the newly selected tab after a keyboard switch (instead of
+  leaving the ring on the old one).
+- **Focus/interaction:** Tab/Shift+Tab traversal works through Compose; arrows move between session
+  cards. Focus rings were added to the nav bar/rail, session cards, file rows, project tree, diff
+  files, Git changes, editor recent files/changes, Settings rows/switches/radios, segmented controls,
+  prompt options and the connection chip. Enter/Space activate the focused control.
+- **Sessions:** Ctrl+F focuses the filter (SearchField `FocusRequester`), Ctrl+N creates a session
+  (opens it), Ctrl+R refreshes sessions + branch.
+- **Chat:** Ctrl+Enter (or Cmd/Meta+Enter) sends from anywhere in the chat; in the composer Esc
+  clears focus and hides the IME, Shift+Enter keeps inserting a newline.
+- **Files:** Ctrl+F focuses the Files search; Enter opens a focused file/folder.
+- **Terminal:** `TerminalKeys.kt` maps non-text hardware keys for the native renderer — arrows,
+  Tab/Shift+Tab, Esc, Backspace (only generated when the hidden field is empty), forward Delete,
+  Home/End, PageUp/PageDown, Insert, F1–F12, Ctrl+A–Z as control bytes, Alt+letter as ESC+letter,
+  Ctrl+Space as NUL, plus Ctrl+Shift+C/V for copy-visible/paste. xterm handles hardware keys itself.
+  `rememberPhysicalKeyboard` auto-focuses the terminal when a real keyboard is attached and hides the
+  IME; the hidden field is focused without opening the soft keyboard.
+- **Settings → Appearance:** `Tab shortcuts` switch (default on, turn off when a shell needs
+  Ctrl+1–4/Ctrl+Tab) and a `Keyboard shortcuts` row that opens the same F1 cheat sheet. The catalog
+  lives in `KeyboardShortcutCatalog` — keep it in step with handlers.
+- **State:** `ServerStore.appShortcuts` (`navigation_shortcuts`) stores the toggle; the help dialog
+  is `KeyboardShortcutsDialog`.
+
+### Verification (Medium_Tablet emulator, Android 17, hardware keyboard enabled)
+
+opencode 2.5.1 via `make serve` on :4199, `adb reverse tcp:4199 tcp:4199`, debug build on a
+2560×1600 (1280×800 dp) tablet. Confirmed: Ctrl+1/2/3/4 switch tabs; the target rail item receives
+focus (not the old tab); F1 opens the cheat sheet on the Servers/Settings surfaces; Tab/Shift+Tab
+move focus; Ctrl+F focuses the session filter; arrow Down moves to the next session; Enter opens it;
+Ctrl+B toggles the Code tree; Settings shows the new Tab shortcuts toggle and shortcut row. Terminal
+opened with the hardware keyboard attached and received injected text without tapping the terminal
+area. Connected `ShellUiTest` (9 tests, including the dialog) and all JVM tests pass;
+`TerminalKeysTest` covers the control/arrow/function sequences. **Not verified:** a physical tablet
+keyboard (emulator only), and whether Android shows the soft IME on a real device (the system
+"Show virtual keyboard" setting decides for WebViews; the terminal asks to hide it, and shortcuts
+only reach the activity when the IME is not taking the keys).
+
+---
 
 ## Verification
 

@@ -87,6 +87,7 @@ import dev.opencode.mobile.ui.common.EmptyState
 import dev.opencode.mobile.ui.common.OcIconButton
 import dev.opencode.mobile.ui.common.SavedCopyNote
 import dev.opencode.mobile.ui.common.Segmented
+import dev.opencode.mobile.ui.common.focusRing
 import dev.opencode.mobile.ui.theme.OcBreakpoints
 import dev.opencode.mobile.ui.theme.OcRadius
 import dev.opencode.mobile.ui.theme.OcSize
@@ -566,6 +567,7 @@ private fun DiffFileRow(diff: FileDiff, selected: Boolean, onClick: () -> Unit) 
             .fillMaxWidth()
             .then(if (selected) Modifier.background(c.accentSoft) else Modifier)
             .heightIn(min = 60.dp)
+            .focusRing()
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open file diff", onClick = onClick)
             .padding(horizontal = OcSpace.md, vertical = OcSpace.sm),
         verticalAlignment = Alignment.CenterVertically,

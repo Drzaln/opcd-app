@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -74,8 +75,10 @@ import dev.opencode.mobile.R
 import dev.opencode.mobile.terminal.Attr
 import dev.opencode.mobile.terminal.Cell
 import dev.opencode.mobile.ui.common.AgentPrompt
+import dev.opencode.mobile.ui.common.rememberPhysicalKeyboard
 import dev.opencode.mobile.ui.theme.OcTheme
 import dev.opencode.mobile.ui.theme.minTouchTarget
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -116,6 +119,15 @@ internal fun NativeTerminalView(
 
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val physicalKeyboard = rememberPhysicalKeyboard()
+    // Tablet keyboard: give the shell focus on open without pulling up the soft keyboard.
+    LaunchedEffect(ui.active?.id, physicalKeyboard) {
+        if (physicalKeyboard && ui.active != null) {
+            focusRequester.requestFocus()
+            delay(120)
+            keyboard?.hide()
+        }
+    }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -347,7 +359,38 @@ internal fun NativeTerminalView(
             modifier = Modifier
                 .size(1.dp)
                 .alpha(0f)
-                .focusRequester(focusRequester),
+                .focusRequester(focusRequester)
+                .onPreviewKeyEvent { event ->
+                    val native = event.nativeKeyEvent
+                    if (native.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                    if (native.isCtrlPressed && native.isShiftPressed) {
+                        when (native.keyCode) {
+                            android.view.KeyEvent.KEYCODE_C -> {
+                                copyVisible()
+                                return@onPreviewKeyEvent true
+                            }
+                            android.view.KeyEvent.KEYCODE_V -> {
+                                clipboard.getText()?.text?.takeIf { it.isNotEmpty() }?.let(vm::send)
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                    }
+                    val sequence = TerminalKeys.sequence(
+                        keyCode = native.keyCode,
+                        ctrl = native.isCtrlPressed,
+                        alt = native.isAltPressed,
+                        shift = native.isShiftPressed,
+                        inputEmpty = input.isEmpty(),
+                    ) ?: return@onPreviewKeyEvent false
+                    vm.send(sequence)
+                    if (native.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
+                        native.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                        (native.isCtrlPressed && native.keyCode == android.view.KeyEvent.KEYCODE_C)
+                    ) {
+                        input = ""
+                    }
+                    true
+                },
         )
     }
 }

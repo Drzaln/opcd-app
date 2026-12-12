@@ -60,6 +60,7 @@ import dev.opencode.mobile.ui.common.OcSheet
 import dev.opencode.mobile.ui.common.SearchField
 import dev.opencode.mobile.ui.common.SectionHeader
 import dev.opencode.mobile.ui.common.SheetDivider
+import dev.opencode.mobile.ui.common.focusRing
 import dev.opencode.mobile.ui.common.shortenPath
 import dev.opencode.mobile.ui.shell.LocalShellInfo
 import dev.opencode.mobile.ui.theme.OcRadius
@@ -485,6 +486,7 @@ private fun SheetRow(
             .heightIn(min = OcSize.touch)
             .clip(RoundedCornerShape(OcRadius.control))
             .background(if (selected) c.accentSoft else Color.Transparent)
+            .focusRing(RoundedCornerShape(OcRadius.control))
             .semantics(mergeDescendants = true) {}
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = OcSpace.md, vertical = 6.dp),
