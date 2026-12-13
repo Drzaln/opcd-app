@@ -155,7 +155,8 @@ object KeyboardShortcutCatalog {
                 Shortcut("Ctrl+B", "File tree"),
                 Shortcut("Ctrl+J", "Bottom panel"),
                 Shortcut("Ctrl+`", "Terminal panel"),
-                Shortcut("Ctrl+Alt+B", "Device column"),
+                Shortcut("Ctrl+Shift+J", "Agent chat dock"),
+                Shortcut("Ctrl+Alt+B", "Chat / device column"),
             ),
         ),
         ShortcutGroup(

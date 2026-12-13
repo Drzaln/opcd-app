@@ -119,8 +119,18 @@ class ChatViewModel(
     private val _foreground = MutableStateFlow(true)
     @Volatile private var subscribedOnce = false
 
-    fun setForeground(value: Boolean) {
-        if (_foreground.value != value) _foreground.value = value
+    /**
+     * Ref-counted so several surfaces can show one activity-scoped chat (the Code dock and the
+     * Sessions pane). The chat only goes background when the last visible host drops it, which also
+     * avoids a second SSE subscriber when a tab transition briefly overlaps both hosts.
+     */
+    private val foregroundHolders = mutableSetOf<Any>()
+
+    fun holdForeground(owner: Any, active: Boolean) {
+        val changed = if (active) foregroundHolders.add(owner) else foregroundHolders.remove(owner)
+        if (changed && _foreground.value != foregroundHolders.isNotEmpty()) {
+            _foreground.value = foregroundHolders.isNotEmpty()
+        }
     }
 
     private val _input = MutableStateFlow("")

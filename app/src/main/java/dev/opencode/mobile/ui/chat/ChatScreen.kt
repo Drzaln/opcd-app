@@ -3,6 +3,7 @@
 package dev.opencode.mobile.ui.chat
 
 import android.net.Uri
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -16,6 +17,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,6 +41,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
@@ -53,6 +57,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -76,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -128,6 +134,21 @@ fun ChatScreen(
     onToggleReview: (() -> Unit)? = null,
     reviewOpen: Boolean = false,
     slots: ChatSlots = DefaultChatSlots,
+    /**
+     * The Code dock / bottom-panel chat: no app bar, no back handling and no IME inset of its own
+     * (the Code layout pads for the keyboard). The host draws the pane chrome; this still renders
+     * the status strip, the conversation, the composer and every attachment/ask path.
+     */
+    embedded: Boolean = false,
+    /**
+     * Own the VM at the activity so the Code dock and the Sessions chat share one conversation:
+     * same messages, input, attachments and a single SSE subscriber while either is visible.
+     */
+    sharedChatViewModel: Boolean = false,
+    /** Embedded: open this chat in the Sessions tab (dock header). */
+    onExpand: (() -> Unit)? = null,
+    /** Overrides the composer's navigation-bar padding; null = padded everywhere but the dock. */
+    composerNavigationBars: Boolean? = null,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpenCodeApp
@@ -161,7 +182,14 @@ fun ChatScreen(
     var scrollToBottomSignal by remember { mutableIntStateOf(0) }
     var sketchUris by remember { mutableStateOf<Set<String>>(emptySet()) }
 
+    // The Code dock and the wide Sessions pane use the activity store, so picking the chat up in
+    // either place shows the same conversation (and never a second subscriber for one session).
+    val activityOwner = LocalContext.current as? ComponentActivity
+    val storeOwner: ViewModelStoreOwner =
+        if (sharedChatViewModel && activityOwner != null) activityOwner
+        else androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner.current!!
     val vm: ChatViewModel = viewModel(
+        viewModelStoreOwner = storeOwner,
         key = "chat_${serverId}_$sessionId",
         factory = viewModelFactory {
             initializer {
@@ -176,7 +204,12 @@ fun ChatScreen(
         },
     )
     val ui by vm.ui.collectAsState()
-    LaunchedEffect(foreground) { vm.setForeground(foreground) }
+    // Ref-counted: a tab transition may briefly compose both hosts of a shared VM.
+    val foregroundOwner = remember(vm) { Any() }
+    LaunchedEffect(vm, foreground) { vm.holdForeground(foregroundOwner, foreground) }
+    // A surface that leaves composition (the dock collapsing, a tab switch) stops counting as a
+    // foreground host; a shared activity-scoped VM would otherwise keep its SSE stream subscribed.
+    DisposableEffect(vm) { onDispose { vm.holdForeground(foregroundOwner, false) } }
     val input by vm.input.collectAsState()
     val attachments by vm.attachments.collectAsState()
     val queuedPrompts by vm.outbox.collectAsState()
@@ -198,13 +231,18 @@ fun ChatScreen(
         }
     }
 
-    OnAppShortcut(priority = 20) { event ->
-        if (!event.isSendShortcut()) return@OnAppShortcut false
-        if (input.isNotBlank() || attachments.isNotEmpty()) {
-            vm.send()
-            scrollToBottomSignal++
+    // Activity-wide Ctrl+Enter belongs to the chat route. Embedded in Code it would swallow the
+    // shortcut while the editor WebView has focus, so the dock relies on the composer's own key
+    // handler (it sends only when the composer itself has focus).
+    if (!embedded) {
+        OnAppShortcut(priority = 20) { event ->
+            if (!event.isSendShortcut()) return@OnAppShortcut false
+            if (input.isNotBlank() || attachments.isNotEmpty()) {
+                vm.send()
+                scrollToBottomSignal++
+            }
+            true
         }
-        true
     }
 
     // Sketch copies live in cache; delete them once they leave the composer (removed or sent).
@@ -284,105 +322,40 @@ fun ChatScreen(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize().imePadding(),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            ui.session?.title?.ifEmpty { "Session" } ?: "Session",
-                            style = OcType.appBarTitle(),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        ui.session?.directory?.takeIf { it.isNotBlank() }?.let { dir ->
-                            Text(
-                                shortenPath(dir),
-                                style = OcType.meta(),
-                                color = OcTheme.colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    OcIconButton(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack,
-                    )
-                },
-                actions = {
-                    ConnectionIndicator(state = connection, onRecheck = { appVm.refreshConnection() })
-                    if (media.isNotEmpty()) {
-                        BadgedBox(
-                            badge = {
-                                Badge(
-                                    containerColor = OcTheme.colors.accent,
-                                    contentColor = OcTheme.colors.onAccent,
-                                ) {
-                                    Text("${media.size}", fontSize = 10.sp)
-                                }
-                            },
-                        ) {
-                            OcIconButton(
-                                Icons.Outlined.PhotoLibrary,
-                                contentDescription = if (media.size == 1) "Media, 1 image" else "Media, ${media.size} images",
-                                onClick = { showMedia = true },
-                                modifier = Modifier.testTag(OcTags.CHAT_MEDIA),
-                            )
-                        }
-                    }
-                    if (onToggleReview != null) {
-                        OcIconButton(
-                            Icons.AutoMirrored.Outlined.ViewSidebar,
-                            contentDescription = if (reviewOpen) "Hide review pane" else "Review changes",
-                            tint = if (reviewOpen) OcTheme.colors.link else OcTheme.colors.textSecondary,
-                            onClick = onToggleReview,
-                        )
-                    }
-                    OcIconButton(
-                        Icons.Filled.MoreVert,
-                        contentDescription = "Session actions",
-                        onClick = { showSessionSheet = true },
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            )
-        },
-        bottomBar = {
-            ChatComposer(
-                value = input,
-                onValueChange = { vm.onInputChange(it) },
-                onSend = { vm.send(); scrollToBottomSignal++ },
-                onStop = { vm.abort() },
-                busy = ui.busy,
-                enabled = true,
-                queued = ui.queued,
-                onCancelQueued = { vm.cancelQueued() },
-                commands = ui.commands,
-                agents = ui.agents,
-                models = ui.models,
-                selectedAgent = ui.selectedAgent,
-                selectedModel = ui.selectedModel,
-                selectedVariant = ui.selectedVariant,
-                effectiveAgent = effectiveAgent,
-                effectiveModel = effectiveModel,
-                effectiveModelOption = effectiveModelOption,
-                onSelectAgent = { vm.selectAgent(it) },
-                onSelectModel = { vm.selectModel(it) },
-                onSelectVariant = { vm.selectVariant(it) },
-                attachments = attachments,
-                onRemoveAttachment = { vm.removeAttachment(it) },
-                onPickPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                onPickFile = { filePicker.launch(arrayOf("*/*")) },
-                onSketch = { showSketch = true },
-                slots = slots,
-            )
-        },
-    ) { padding ->
+    val composerBar: @Composable () -> Unit = {
+        ChatComposer(
+            value = input,
+            onValueChange = { vm.onInputChange(it) },
+            onSend = { vm.send(); scrollToBottomSignal++ },
+            onStop = { vm.abort() },
+            busy = ui.busy,
+            enabled = true,
+            queued = ui.queued,
+            onCancelQueued = { vm.cancelQueued() },
+            commands = ui.commands,
+            agents = ui.agents,
+            models = ui.models,
+            selectedAgent = ui.selectedAgent,
+            selectedModel = ui.selectedModel,
+            selectedVariant = ui.selectedVariant,
+            effectiveAgent = effectiveAgent,
+            effectiveModel = effectiveModel,
+            effectiveModelOption = effectiveModelOption,
+            onSelectAgent = { vm.selectAgent(it) },
+            onSelectModel = { vm.selectModel(it) },
+            onSelectVariant = { vm.selectVariant(it) },
+            attachments = attachments,
+            onRemoveAttachment = { vm.removeAttachment(it) },
+            onPickPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onPickFile = { filePicker.launch(arrayOf("*/*")) },
+            onSketch = { showSketch = true },
+            slots = slots,
+            // The dock lives inside the Code layout, which already pads for the system bars — unless
+            // that layout is a pushed Code route with no side rail, where the composer must pad itself.
+            navigationBarsInset = composerNavigationBars ?: !embedded,
+        )
+    }
+    val conversation: @Composable (PaddingValues) -> Unit = { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             OfflineBanner(
                 connection,
@@ -464,6 +437,97 @@ fun ChatScreen(
             }
         }
     }
+
+    if (embedded) {
+        // No Scaffold and no imePadding: the host (Code) owns the window chrome and keyboard inset.
+        // Nothing here requests focus — the composer only focuses on an explicit tap.
+        Column(Modifier.fillMaxSize().background(OcTheme.colors.bg)) {
+            EmbeddedChatHeader(
+                title = ui.session?.title?.ifEmpty { null } ?: "New session",
+                directory = ui.session?.directory,
+                agent = effectiveAgent,
+                model = effectiveModel,
+                status = ui.status?.type,
+                mediaCount = media.size,
+                onOpenMedia = { showMedia = true },
+                onActions = { showSessionSheet = true },
+                onExpand = onExpand,
+            )
+            Box(Modifier.weight(1f).fillMaxWidth()) { conversation(PaddingValues.Zero) }
+            composerBar()
+        }
+    } else {
+        Scaffold(
+            modifier = Modifier.fillMaxSize().imePadding(),
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                ui.session?.title?.ifEmpty { "Session" } ?: "Session",
+                                style = OcType.appBarTitle(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            ui.session?.directory?.takeIf { it.isNotBlank() }?.let { dir ->
+                                Text(
+                                    shortenPath(dir),
+                                    style = OcType.meta(),
+                                    color = OcTheme.colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        OcIconButton(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            onClick = onBack,
+                        )
+                    },
+                    actions = {
+                        ConnectionIndicator(state = connection, onRecheck = { appVm.refreshConnection() })
+                        if (media.isNotEmpty()) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(
+                                        containerColor = OcTheme.colors.accent,
+                                        contentColor = OcTheme.colors.onAccent,
+                                    ) {
+                                        Text("${media.size}", fontSize = 10.sp)
+                                    }
+                                },
+                            ) {
+                                OcIconButton(
+                                    Icons.Outlined.PhotoLibrary,
+                                    contentDescription = if (media.size == 1) "Media, 1 image" else "Media, ${media.size} images",
+                                    onClick = { showMedia = true },
+                                    modifier = Modifier.testTag(OcTags.CHAT_MEDIA),
+                                )
+                            }
+                        }
+                        if (onToggleReview != null) {
+                            OcIconButton(
+                                Icons.AutoMirrored.Outlined.ViewSidebar,
+                                contentDescription = if (reviewOpen) "Hide review pane" else "Review changes",
+                                tint = if (reviewOpen) OcTheme.colors.link else OcTheme.colors.textSecondary,
+                                onClick = onToggleReview,
+                            )
+                        }
+                        OcIconButton(
+                            Icons.Filled.MoreVert,
+                            contentDescription = "Session actions",
+                            onClick = { showSessionSheet = true },
+                        )
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                )
+            },
+            bottomBar = composerBar,
+        ) { padding -> conversation(padding) }
+    }
     if (showSketch) {
         SketchDialog(
             onDismiss = { showSketch = false },
@@ -530,6 +594,86 @@ fun ChatScreen(
                 onStop = { showSessionSheet = false; vm.abort() },
             )
         }
+    }
+}
+
+/**
+ * The dock's own header: session title, the agent/model actually in use, a live status dot and the
+ * shortcuts out (open in Sessions, session actions). It is plain clickable chrome — nothing here
+ * asks for focus, so opening the dock leaves the editor's caret and IME alone.
+ */
+@Composable
+private fun EmbeddedChatHeader(
+    title: String,
+    directory: String?,
+    agent: String?,
+    model: String?,
+    status: String?,
+    mediaCount: Int,
+    onOpenMedia: () -> Unit,
+    onActions: () -> Unit,
+    onExpand: (() -> Unit)?,
+) {
+    val c = OcTheme.colors
+    val dot = when (status) {
+        "busy" -> c.link
+        "retry" -> c.orange
+        "idle" -> c.green
+        else -> c.faint
+    }
+    val meta = listOfNotNull(
+        agent?.takeIf { it.isNotBlank() },
+        model?.takeIf { it.isNotBlank() },
+    ).joinToString(" · ").ifBlank {
+        directory?.takeIf { it.isNotBlank() }?.let(::shortenPath).orEmpty()
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = OcSpace.md, end = OcSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+        Spacer(Modifier.width(OcSpace.sm))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = c.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (meta.isNotBlank()) {
+                Text(
+                    meta,
+                    fontSize = 10.5.sp,
+                    color = c.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (mediaCount > 0) {
+            OcIconButton(
+                Icons.Outlined.PhotoLibrary,
+                contentDescription = if (mediaCount == 1) "Media, 1 image" else "Media, $mediaCount images",
+                onClick = onOpenMedia,
+                tint = c.textSecondary,
+            )
+        }
+        if (onExpand != null) {
+            OcIconButton(
+                Icons.Outlined.OpenInFull,
+                contentDescription = "Open in Sessions",
+                onClick = onExpand,
+                tint = c.textSecondary,
+            )
+        }
+        OcIconButton(
+            Icons.Filled.MoreVert,
+            contentDescription = "Session actions",
+            onClick = onActions,
+            tint = c.textSecondary,
+        )
     }
 }
 

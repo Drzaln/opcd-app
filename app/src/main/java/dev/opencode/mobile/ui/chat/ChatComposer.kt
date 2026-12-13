@@ -110,12 +110,15 @@ internal fun ChatComposer(
     onSketch: () -> Unit,
     slots: ChatSlots,
     modifier: Modifier = Modifier,
+    /** False when the host layout already pads for the navigation bar (the Code dock). */
+    navigationBarsInset: Boolean = true,
 ) {
     val c = OcTheme.colors
     val canSend = enabled && (value.isNotBlank() || attachments.isNotEmpty())
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    Surface(color = c.bg, modifier = modifier.navigationBarsPadding()) {
+    val inset = if (navigationBarsInset) Modifier.navigationBarsPadding() else Modifier
+    Surface(color = c.bg, modifier = modifier.then(inset)) {
         Column(
             Modifier
                 .fillMaxWidth()

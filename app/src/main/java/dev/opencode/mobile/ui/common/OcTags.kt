@@ -37,6 +37,10 @@ object OcTags {
     const val CODE_SAVE = "oc.code.save"
     const val CODE_GOTO_FILE = "oc.code.gotofile"
     const val EDITOR_TABS = "oc.editor.tabs"
+    /** The docked agent chat (side column at ≥ 1000 dp, bottom-panel Chat tab below it). */
+    const val CODE_CHAT = "oc.code.chat"
+    const val CODE_CHAT_TOGGLE = "oc.code.chat.toggle"
+    const val CODE_CHAT_TAB = "oc.code.chat.tab"
 
     const val FILES_LIST = "oc.files.list"
     const val FILES_SEARCH = "oc.files.search"

@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -220,11 +221,17 @@ class MainActivity : ComponentActivity() {
                     var selectedLine by remember { mutableStateOf<Int?>(null) }
                     var reviewOpen by remember { mutableStateOf(false) }
                     var reviewMessageId by remember { mutableStateOf<String?>(null) }
+                    // The Code dock's chat. MainActivity owns it so "Ask agent" and the dock agree;
+                    // the request counter asks CodeScreen to open it without navigating.
+                    var codeChatSession by remember { mutableStateOf<String?>(null) }
+                    var codeChatRequest by remember { mutableIntStateOf(0) }
                     LaunchedEffect(active?.id) {
                         selectedSession = null
                         selectedFile = null
                         reviewOpen = false
                         reviewMessageId = null
+                        codeChatSession = null
+                        codeChatRequest = 0
                     }
 
                     // "Ask agent" from the editor / terminal / diff / logcat: put the prompt in the chat
@@ -248,8 +255,24 @@ class MainActivity : ComponentActivity() {
                         val dir = appVm.currentDirectory.value
                         appVm.setDraft(serverId, text)
                         val lastChat = appVm.lastChat.value?.takeIf { it.serverId == serverId && it.directory == dir }
-                        if (lastChat != null) openChat(serverId, lastChat.sessionId)
-                        else scope.launch {
+                        // Wide + Code: prefill the docked chat in place. No navigation, no focus
+                        // change, nothing sent; the editor keeps its caret and IME.
+                        if (wide && currentTab(navController) == AppTab.CODE) {
+                            if (lastChat != null) {
+                                codeChatSession = lastChat.sessionId
+                                codeChatRequest++
+                            } else scope.launch {
+                                val created = appVm.createSession(serverId, dir)
+                                if (created != null) {
+                                    codeChatSession = created
+                                    codeChatRequest++
+                                } else {
+                                    slots.toaster.show("Couldn't start a chat")
+                                }
+                            }
+                        } else if (lastChat != null) {
+                            openChat(serverId, lastChat.sessionId)
+                        } else scope.launch {
                             val created = appVm.createSession(serverId, dir)
                             if (created != null) openChat(serverId, created)
                             else if (wide) navigateTab(navController, serverId, AppTab.SESSIONS)
@@ -495,6 +518,8 @@ class MainActivity : ComponentActivity() {
                                                             onOpenSession = { selectedSession = it },
                                                             onToggleReview = { if (reviewOpen) closeReview() else openReview(null) },
                                                             reviewOpen = reviewOpen,
+                                                            // Same activity-scoped chat as the Code dock.
+                                                            sharedChatViewModel = true,
                                                         )
                                                     }
                                                     if (reviewOpen) {
@@ -641,6 +666,13 @@ class MainActivity : ComponentActivity() {
                                             onViewReadOnly = { path -> navController.navigate(Routes.file(serverId, path)) },
                                             onTab = { tab -> navigateTab(navController, serverId, tab) },
                                             onAskAgent = { text -> askAgent(serverId, text) },
+                                            chatSessionId = codeChatSession,
+                                            chatRequest = codeChatRequest,
+                                            onChatSession = { codeChatSession = it },
+                                            onOpenChat = { chatId -> openChat(serverId, chatId) },
+                                            onChatDiff = { chatId, messageId ->
+                                                navController.navigate(Routes.diff(serverId, chatId, messageId)) { launchSingleTop = true }
+                                            },
                                         )
                                     }
                                     composable(
@@ -671,6 +703,13 @@ class MainActivity : ComponentActivity() {
                                                 openPath = path,
                                                 openLine = line,
                                                 onAskAgent = { text -> askAgent(serverId, text) },
+                                                chatSessionId = codeChatSession,
+                                                chatRequest = codeChatRequest,
+                                                onChatSession = { codeChatSession = it },
+                                                onOpenChat = { chatId -> openChat(serverId, chatId) },
+                                                onChatDiff = { chatId, messageId ->
+                                                    navController.navigate(Routes.diff(serverId, chatId, messageId)) { launchSingleTop = true }
+                                                },
                                             )
                                         } else {
                                             EditorScreen(
