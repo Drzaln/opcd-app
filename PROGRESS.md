@@ -1,4 +1,4 @@
-<!-- ship: v0.1.75 (versionCode 76) -->
+<!-- ship: v0.1.76 (versionCode 77) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -1241,7 +1241,11 @@ shortcuts (Ctrl+S/P/F/G, Ctrl+/, Ctrl+D select next occurrence, Ctrl+Alt+↑/↓
 multi-cursor key row (`//`, `⇡`, `⇣`, `Sel+`), Go-to-file palette, hash-verified saves (native 2.2
 route or atomic PTY writer), conflict prompt (Reload/Overwrite/Show diff), unsaved-changes guards,
 tablet/landscape IDE layout (tree │ editor │ Terminal/Git panel, emulator slot), git branch + N changed,
-Changes sheet with diffs, Commit (see "Code editor (Phase 1)").
+Changes sheet with diffs, Commit (see "Code editor (Phase 1)") ·
+**Code chat dock toggle** (`ServerStore.codeChatDock`, off by default): Settings → Appearance →
+"Agent chat in Code" enables the right-side chat dock (≥1000 dp) / **Chat** bottom tab (720–999 dp).
+The Code header toggle uses a right-sidebar icon, and Ask agent opens the session chat when the dock
+is off.
 
 **Physical keyboard support** (tablet/phone, `opencode-android-app-10s`): activity-level
 `ShortcutHost` (`OnAppShortcut`), Ctrl+1–4 / Ctrl+Tab tab switching, F1 / Ctrl+Shift+/ cheat sheet,

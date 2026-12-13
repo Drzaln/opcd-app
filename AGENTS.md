@@ -185,8 +185,10 @@ Single `:app` module. No DI framework.
   SharedPreferences (`EditorWorkspace.kt`, 500 ms debounce) and restore on process start; unsaved
   buffers are not restored. `ChatDock.kt` + an embedded `ChatScreen` put the real session chat in a
   Code side column (≥1000 dp, `Chat | Device`) or bottom-panel tab (720–999 dp); it shares the chat
-  VM and must never move keyboard focus/IME/caret while streaming or resizing. See PROGRESS.md
-  "Code editor (Phase 1)" and "Phase 2 design".
+  VM and must never move keyboard focus/IME/caret while streaming or resizing. The dock is **off by
+  default** (`ServerStore.codeChatDock`): Settings → Appearance → "Agent chat in Code" enables it,
+  the Code header toggle uses the right-sidebar (`LastPage`) icon, and Ask agent opens the session
+  chat instead when the dock is off. See PROGRESS.md "Code editor (Phase 1)" and "Phase 2 design".
 - `helper/` (Node/TS, optional Mac daemon): pairing + bearer tokens, a `typescript-language-server`
   relay, Prettier/ESLint format-on-save and Metro (`helper/src/metro.ts`, one process per project root,
   owned by the helper) over one WebSocket. App side: `data/net/HelperClient.kt` (`HelperManager`,
@@ -398,8 +400,8 @@ Single `:app` module. No DI framework.
   `NavHost` for tab destinations and provides `LocalNavRail = true`, which makes `AppBottomBar` render
   nothing (labels on the rail when the screen is ≥ 480 dp tall). Sessions │ chat and Files │ preview
   use `WideTwoPane`; Code uses the IDE layout (`CodeScreen.WideCode`: tree │ editor + bottom panel,
-  plus a device-screen column at ≥ 1000 dp; the bottom panel starts closed with only its tab strip
-  visible, and opens at the last-used panel).
+  plus a chat/device column at ≥ 1000 dp when the dock is enabled; the bottom panel starts closed
+  with only its tab strip visible, and opens at the last-used panel).
 - **Resizable panes:** every wide split goes through `ui/common/SplitPane.kt` — `rememberPaneState(key,
   default, min, max)` (size + visible, saved in the `pane_layout` SharedPreferences per key and
   orientation) and `HorizontalSplit` (drag divider, double-tap reset, drag closed to hide, edge to

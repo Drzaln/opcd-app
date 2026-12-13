@@ -55,6 +55,7 @@ class ServerStore(
     private val terminalFontSizeKey = androidx.datastore.preferences.core.floatPreferencesKey("terminal_font_size")
     private val paneShortcutsKey = androidx.datastore.preferences.core.booleanPreferencesKey("editor_pane_shortcuts")
     private val appShortcutsKey = androidx.datastore.preferences.core.booleanPreferencesKey("navigation_shortcuts")
+    private val codeChatDockKey = androidx.datastore.preferences.core.booleanPreferencesKey("code_chat_dock")
 
     val servers: Flow<List<ServerConfig>> = context.dataStore.data.map { prefs ->
         val stored = decodeServers(prefs[serversKey])
@@ -278,6 +279,13 @@ class ServerStore(
 
     suspend fun setAppShortcuts(value: Boolean) {
         context.dataStore.edit { it[appShortcutsKey] = value }
+    }
+
+    /** Agent chat dock/sidebar in the Code tab (off by default; Ask agent opens the session chat). */
+    val codeChatDock: Flow<Boolean> = context.dataStore.data.map { it[codeChatDockKey] ?: false }
+
+    suspend fun setCodeChatDock(value: Boolean) {
+        context.dataStore.edit { it[codeChatDockKey] = value }
     }
 
     /** Mac-helper pairing for a server (host, port, bearer token), or null when not paired. */

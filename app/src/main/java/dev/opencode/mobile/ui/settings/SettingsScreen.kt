@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.LastPage
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Computer
@@ -155,6 +156,7 @@ fun SettingsScreen(
     val themeMode by appVm.themeMode.collectAsState()
     val paneShortcuts by store.paneShortcuts.collectAsState(initial = true)
     val appShortcuts by store.appShortcuts.collectAsState(initial = true)
+    val codeChatDock by store.codeChatDock.collectAsState(initial = false)
     val editorFont by store.editorFontSize.collectAsState(initial = dev.opencode.mobile.ui.common.FontScale.DEFAULT_EDITOR)
     val terminalFont by store.terminalFontSize.collectAsState(initial = dev.opencode.mobile.ui.common.FontScale.DEFAULT_TERMINAL)
     val terminalProfiles by store.terminalProfiles.collectAsState(initial = emptyList())
@@ -314,6 +316,8 @@ fun SettingsScreen(
                     onPaneShortcuts = { value -> scope.launch { store.setPaneShortcuts(value) } },
                     appShortcuts = appShortcuts,
                     onAppShortcuts = { value -> scope.launch { store.setAppShortcuts(value) } },
+                    codeChatDock = codeChatDock,
+                    onCodeChatDock = { value -> scope.launch { store.setCodeChatDock(value) } },
                     onShowShortcuts = { showShortcuts = true },
                 )
             }
@@ -583,6 +587,8 @@ private fun AppearanceCard(
     onPaneShortcuts: (Boolean) -> Unit,
     appShortcuts: Boolean,
     onAppShortcuts: (Boolean) -> Unit,
+    codeChatDock: Boolean,
+    onCodeChatDock: (Boolean) -> Unit,
     onShowShortcuts: () -> Unit,
 ) {
     val modes = listOf("System" to ThemeMode.SYSTEM, "Dark" to ThemeMode.DARK, "Light" to ThemeMode.LIGHT)
@@ -624,6 +630,14 @@ private fun AppearanceCard(
             description = "Ctrl+B file tree · Ctrl+J panel · Ctrl+` terminal. Turn off when a shell (tmux) uses Ctrl+B.",
             checked = paneShortcuts,
             onCheckedChange = onPaneShortcuts,
+        )
+        HorizontalDivider(color = OcTheme.colors.borderSoft)
+        SwitchRow(
+            icon = Icons.AutoMirrored.Outlined.LastPage,
+            title = "Agent chat in Code",
+            description = "Right-side chat sidebar in the Code tab (tablet/landscape). Off by default; Ask agent opens the session chat instead.",
+            checked = codeChatDock,
+            onCheckedChange = onCodeChatDock,
         )
         HorizontalDivider(color = OcTheme.colors.borderSoft)
         SwitchRow(

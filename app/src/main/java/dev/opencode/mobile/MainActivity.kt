@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
                 val active by appVm.activeServer.collectAsState()
                 val navController = rememberNavController()
                 val navigationShortcuts by app.serverStore.appShortcuts.collectAsState(initial = true)
+                val codeChatDock by app.serverStore.codeChatDock.collectAsState(initial = false)
                 var showShortcuts by rememberSaveable { mutableStateOf(false) }
 
                 val update by appVm.update.collectAsState()
@@ -257,7 +258,7 @@ class MainActivity : ComponentActivity() {
                         val lastChat = appVm.lastChat.value?.takeIf { it.serverId == serverId && it.directory == dir }
                         // Wide + Code: prefill the docked chat in place. No navigation, no focus
                         // change, nothing sent; the editor keeps its caret and IME.
-                        if (wide && currentTab(navController) == AppTab.CODE) {
+                        if (wide && codeChatDock && currentTab(navController) == AppTab.CODE) {
                             if (lastChat != null) {
                                 codeChatSession = lastChat.sessionId
                                 codeChatRequest++

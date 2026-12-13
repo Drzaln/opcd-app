@@ -27,8 +27,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.LastPage
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -312,6 +312,9 @@ private fun WideCode(
     val ui by vm.ui.collectAsState()
     val shell = LocalShellInfo.current
     val connection by appVm.connection.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val codeChatDock by (context.applicationContext as OpenCodeApp).serverStore.codeChatDock
+        .collectAsState(initial = false)
     // Resizable / hideable panes, remembered per orientation (see SplitPane.kt).
     val treePane = rememberPaneState("code.tree", default = CODE_TREE_DEFAULT, min = 180.dp, max = 440.dp)
     // The side column hosts the agent chat at ≥ 1000 dp (and the device screen too when the helper
@@ -349,6 +352,7 @@ private fun WideCode(
         else { panel = BottomPanel.TERMINAL; lastPanel = BottomPanel.TERMINAL }
     }
     fun showChatPanel() {
+        if (!codeChatDock) return
         panel = BottomPanel.CHAT
         lastPanel = BottomPanel.CHAT
         val wanted = if (roomy) 320.dp else 240.dp
@@ -356,6 +360,7 @@ private fun WideCode(
     }
     // Ctrl+Shift+J toggles the dock whatever is focused (the editor/terminal WebView included).
     fun toggleChatDock() {
+        if (!codeChatDock) return
         if (threePane) {
             if (sidePane.visible && sideTab == 0) sidePane.show(false)
             else { sideTab = 0; sidePane.show(true) }
@@ -368,9 +373,10 @@ private fun WideCode(
     // Ask agent on wide Code: open the dock on the chat tab and prefill — never navigate, never focus.
     // Handled once per request so a tab switch does not replay the last one.
     var handledChatRequest by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(chatRequest, threePane) {
+    LaunchedEffect(chatRequest, threePane, codeChatDock) {
         if (chatRequest <= handledChatRequest) return@LaunchedEffect
         handledChatRequest = chatRequest
+        if (!codeChatDock) return@LaunchedEffect
         if (threePane) {
             sideTab = 0
             sidePane.show(true)
@@ -379,14 +385,14 @@ private fun WideCode(
         }
     }
     // The Chat bottom tab only exists below 1000 dp; a resize must not leave two chat hosts composed.
-    LaunchedEffect(threePane) {
-        if (threePane) {
+    // Turning the dock off also closes whatever host was showing it.
+    LaunchedEffect(threePane, codeChatDock) {
+        if (threePane || !codeChatDock) {
             if (panel == BottomPanel.CHAT) panel = null
             if (lastPanel == BottomPanel.CHAT) lastPanel = BottomPanel.TERMINAL
         }
     }
     // Ctrl+` is tmux's prefix too, so the pane shortcuts can be turned off in Settings.
-    val context = androidx.compose.ui.platform.LocalContext.current
     val paneShortcuts by (context.applicationContext as OpenCodeApp).serverStore.paneShortcuts
         .collectAsState(initial = true)
     // Handled at the activity so it also works while the terminal or editor WebView has focus.
@@ -431,7 +437,12 @@ private fun WideCode(
     val androidUi by vm.android.ui.collectAsState()
     val screenAvailable = ScreenController.available(helperState)
     // No helper: the side column is chat only; don't strand it on a device tab that cannot render.
-    LaunchedEffect(screenAvailable) { if (!screenAvailable) sideTab = 0 }
+    // With the chat dock off, the column only exists for the device screen.
+    LaunchedEffect(screenAvailable, codeChatDock) {
+        if (!screenAvailable) sideTab = 0
+        else if (!codeChatDock) sideTab = 1
+        if (!screenAvailable && !codeChatDock) sidePane.show(false)
+    }
     // The helper went away (or never advertised Metro): don't leave an empty Metro panel open.
     LaunchedEffect(metroAvailable) {
         if (!metroAvailable && panel == BottomPanel.METRO) panel = BottomPanel.TERMINAL
@@ -496,6 +507,7 @@ private fun WideCode(
                     tree = treePane.visible,
                     panel = panel != null,
                     chat = if (threePane) sidePane.visible && sideTab == 0 else panel == BottomPanel.CHAT,
+                    showChat = codeChatDock,
                     onTree = { treePane.toggle() },
                     onPanel = { togglePanel() },
                     onChat = { toggleChatDock() },
@@ -567,7 +579,7 @@ private fun WideCode(
                                         for (tab in BottomPanel.values().filter {
                                             (it != BottomPanel.METRO || metroAvailable) &&
                                                 (it != BottomPanel.ANDROID || androidAvailable) &&
-                                                (it != BottomPanel.CHAT || !threePane)
+                                                (it != BottomPanel.CHAT || (!threePane && codeChatDock))
                                         }) {
                                             val selected = panel == tab
                                             Box(
@@ -644,16 +656,17 @@ private fun WideCode(
                             }
                         }
                     }
-                    if (threePane) {
+                    if (threePane && (codeChatDock || screenAvailable)) {
                         // Side column ≥ 1000 dp: agent chat by default, with the device screen as a
-                        // second tab when the helper advertises it. The divider resizes it, dragging
-                        // it closed leaves the edge chevron, and the header toggle hides it.
+                        // second tab when the helper advertises it. With the dock off, the column is
+                        // only there for the device screen. The divider resizes it, dragging it
+                        // closed leaves the edge chevron, and the header toggle hides it.
                         HorizontalSplit(
                             state = sidePane,
                             modifier = Modifier.fillMaxSize(),
                             sizedAtEnd = true,
                             restMin = CODE_EDITOR_MIN,
-                            paneLabel = "chat dock",
+                            paneLabel = if (codeChatDock) "chat dock" else "device screen",
                             sized = {
                                 Column(Modifier.fillMaxSize().background(c.bg)) {
                                     Row(
@@ -661,7 +674,7 @@ private fun WideCode(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(OcSpace.xs),
                                     ) {
-                                        if (screenAvailable) {
+                                        if (screenAvailable && codeChatDock) {
                                             Segmented(
                                                 labels = listOf("Chat", "Device"),
                                                 selected = sideTab,
@@ -670,7 +683,7 @@ private fun WideCode(
                                             )
                                         } else {
                                             Text(
-                                                "Agent chat",
+                                                if (screenAvailable) "Device" else "Agent chat",
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = c.textSecondary,
@@ -685,18 +698,7 @@ private fun WideCode(
                                     }
                                     EditorDivider()
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                                        if (sideTab == 1 && screenAvailable) {
-                                            // The live device screen (scrcpy through the Mac helper) for
-                                            // the device picked in the Android panel.
-                                            val device = androidUi.device?.takeIf { it.ready }
-                                            DeviceScreen(
-                                                screen = vm.screen,
-                                                serial = device?.serial,
-                                                deviceLabel = device?.label,
-                                                isThisPhone = device?.let { isThisPhone(it) } == true,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        } else {
+                                        if (codeChatDock && (sideTab == 0 || !screenAvailable)) {
                                             ChatDock(
                                                 appVm = appVm,
                                                 serverId = serverId,
@@ -708,6 +710,17 @@ private fun WideCode(
                                                 onOpenFile = { path -> vm.open(path, null) },
                                                 modifier = Modifier.fillMaxSize().testTag(OcTags.CODE_CHAT),
                                                 navigationBarsInset = !railed,
+                                            )
+                                        } else if (screenAvailable) {
+                                            // The live device screen (scrcpy through the Mac helper) for
+                                            // the device picked in the Android panel.
+                                            val device = androidUi.device?.takeIf { it.ready }
+                                            DeviceScreen(
+                                                screen = vm.screen,
+                                                serial = device?.serial,
+                                                deviceLabel = device?.label,
+                                                isThisPhone = device?.let { isThisPhone(it) } == true,
+                                                modifier = Modifier.fillMaxSize(),
                                             )
                                         }
                                     }
@@ -844,6 +857,7 @@ private fun LayoutToggles(
     tree: Boolean,
     panel: Boolean,
     chat: Boolean,
+    showChat: Boolean,
     onTree: () -> Unit,
     onPanel: () -> Unit,
     onChat: () -> Unit,
@@ -862,12 +876,14 @@ private fun LayoutToggles(
             onClick = onPanel,
             tint = if (panel) c.link else c.textSecondary,
         )
-        OcIconButton(
-            icon = Icons.AutoMirrored.Outlined.Chat,
-            contentDescription = if (chat) "Hide agent chat" else "Show agent chat",
-            onClick = onChat,
-            tint = if (chat) c.link else c.textSecondary,
-            modifier = Modifier.testTag(OcTags.CODE_CHAT_TOGGLE),
-        )
+        if (showChat) {
+            OcIconButton(
+                icon = Icons.AutoMirrored.Outlined.LastPage,
+                contentDescription = if (chat) "Hide agent chat" else "Show agent chat",
+                onClick = onChat,
+                tint = if (chat) c.link else c.textSecondary,
+                modifier = Modifier.testTag(OcTags.CODE_CHAT_TOGGLE),
+            )
+        }
     }
 }
