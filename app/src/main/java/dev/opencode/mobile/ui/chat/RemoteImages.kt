@@ -3,7 +3,6 @@ package dev.opencode.mobile.ui.chat
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.util.Base64
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -36,26 +35,34 @@ object RemoteImages {
     suspend fun load(context: Context, url: String): Bitmap? = withContext(Dispatchers.IO) {
         val key = key(url)
         memory.get(key)?.let { return@withContext it }
-        if (url.startsWith("data:")) {
-            val decoded = decodeDataUrl(url) ?: return@withContext null
-            memory.put(key, decoded)
-            return@withContext decoded
-        }
-        if (!RemoteImagePolicy.isAllowed(url)) return@withContext null
-        val file = cacheFile(context, key)
+        val bytes = bytesBlocking(context, url) ?: return@withContext null
+        val bitmap = decode(bytes) ?: return@withContext null
+        memory.put(key, bitmap)
+        bitmap
+    }
+
+    /**
+     * The original image bytes, for save/share. Data URLs are decoded in memory (never written to
+     * disk); http(s) URLs reuse the same unauthenticated download and disk cache as [load].
+     */
+    suspend fun readBytes(context: Context, url: String): ByteArray? = withContext(Dispatchers.IO) {
+        bytesBlocking(context, url)
+    }
+
+    private fun bytesBlocking(context: Context, url: String): ByteArray? {
+        if (url.startsWith("data:")) return MediaBytes.decodeDataUrl(url)
+        if (!RemoteImagePolicy.isAllowed(url)) return null
+        val file = cacheFile(context, key(url))
         val cached = file.isFile && file.length() in 1..RemoteImagePolicy.MAX_BYTES &&
             !RemoteImagePolicy.isExpired(file.lastModified(), System.currentTimeMillis())
-        val bytes = runCatching {
+        return runCatching {
             if (cached) {
                 file.readBytes()
             } else {
                 if (file.exists()) file.delete()
-                download(url)?.also { writeCache(file, it) } ?: return@withContext null
+                download(url)?.also { writeCache(file, it) }
             }
-        }.getOrNull() ?: return@withContext null
-        val bitmap = decode(bytes) ?: return@withContext null
-        memory.put(key, bitmap)
-        bitmap
+        }.getOrNull()
     }
 
     private fun download(url: String): ByteArray? {
@@ -88,20 +95,6 @@ object RemoteImages {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         if (RemoteImagePolicy.tooManyPixels(bounds.outWidth, bounds.outHeight)) return null
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = RemoteImagePolicy.sampleSize(bounds.outWidth, bounds.outHeight)
-        }
-        return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }.getOrNull()
-    }
-
-    /** `data:<mime>;base64,<payload>`, decoded at the same 1600 px target as remote images. */
-    private fun decodeDataUrl(url: String): Bitmap? {
-        val comma = url.indexOf(',')
-        if (comma <= 0) return null
-        val bytes = runCatching { Base64.decode(url.substring(comma + 1), Base64.DEFAULT) }.getOrNull() ?: return null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         val options = BitmapFactory.Options().apply {
             inSampleSize = RemoteImagePolicy.sampleSize(bounds.outWidth, bounds.outHeight)
         }

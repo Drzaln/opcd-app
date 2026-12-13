@@ -18,6 +18,11 @@ object OcTags {
     const val CHAT_STOP = "oc.chat.stop"
     const val CHAT_MEDIA = "oc.chat.media"
     const val MEDIA_GRID = "oc.media.grid"
+    const val MEDIA_ACTION_MENU = "oc.media.action.menu"
+    const val MEDIA_ACTION_SAVE = "oc.media.action.save"
+    const val MEDIA_ACTION_SHARE = "oc.media.action.share"
+    const val MEDIA_ACTION_OPEN = "oc.media.action.open"
+    const val MEDIA_TARGET = "oc.media.target"
 
     const val CODE_TREE = "oc.code.tree"
     const val CODE_EDITOR = "oc.code.editor"

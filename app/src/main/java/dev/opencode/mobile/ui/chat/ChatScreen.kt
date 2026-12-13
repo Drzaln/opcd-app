@@ -152,6 +152,8 @@ fun ChatScreen(
     var showSessionSheet by remember { mutableStateOf(false) }
     var showMedia by rememberSaveable(sessionId) { mutableStateOf(false) }
     var mediaAt by rememberSaveable(sessionId) { mutableStateOf<Int?>(null) }
+    var openMediaRequest by remember(sessionId) { mutableStateOf<MediaOpenRequest?>(null) }
+    var mediaOpenNonce by remember(sessionId) { mutableIntStateOf(0) }
     var showSketch by remember { mutableStateOf(false) }
     var scrollToBottomSignal by remember { mutableIntStateOf(0) }
     var sketchUris by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -238,6 +240,12 @@ fun ChatScreen(
         sessionTotals(ui.messages, ui.models, ui.session?.cost)
     }
     val media = remember(ui.messages) { sessionImages(ui.messages) }
+
+    fun revealMessage(messageId: String) {
+        showMedia = false
+        mediaAt = null
+        openMediaRequest = MediaOpenRequest(messageId, ++mediaOpenNonce)
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize().imePadding(),
@@ -397,6 +405,7 @@ fun ChatScreen(
                         hasMore = ui.hasMore,
                         refreshAt = ui.refreshAt,
                         scrollToBottomSignal = scrollToBottomSignal,
+                        openMessage = openMediaRequest,
                         onLoadOlder = { vm.loadOlder() },
                         onRefresh = { vm.refresh() },
                         onOpenFile = onOpenFile,
@@ -430,9 +439,17 @@ fun ChatScreen(
             images = media,
             onDismiss = { showMedia = false },
             onOpen = { mediaAt = it },
+            onOpenMessage = { revealMessage(it) },
         )
     }
-    mediaAt?.let { index -> ImagePager(media, index, onDismiss = { mediaAt = null }) }
+    mediaAt?.let { index ->
+        ImagePager(
+            images = media,
+            start = index,
+            onDismiss = { mediaAt = null },
+            onOpenMessage = { revealMessage(it) },
+        )
+    }
     if (showSummarize) {
         AlertDialog(
             onDismissRequest = { showSummarize = false },

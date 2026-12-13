@@ -2,6 +2,8 @@ package dev.opencode.mobile.ui.chat
 
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
@@ -10,8 +12,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +39,6 @@ import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -77,10 +76,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -91,11 +88,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import dev.opencode.mobile.data.model.MessageData
 import dev.opencode.mobile.data.model.Part
 import dev.opencode.mobile.ui.common.EmptyState
+import dev.opencode.mobile.ui.common.ImageViewerDialog
 import dev.opencode.mobile.ui.common.JsonUtil
 import dev.opencode.mobile.ui.common.LocalToaster
 import dev.opencode.mobile.ui.common.MarkdownText
@@ -111,6 +107,7 @@ import dev.opencode.mobile.ui.theme.OcRadius
 import dev.opencode.mobile.ui.theme.OcSize
 import dev.opencode.mobile.ui.theme.OcSpace
 import dev.opencode.mobile.ui.theme.OcTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -130,6 +127,7 @@ internal fun ChatMessageList(
     hasMore: Boolean,
     refreshAt: Long,
     scrollToBottomSignal: Int,
+    openMessage: MediaOpenRequest? = null,
     onLoadOlder: () -> Unit,
     onRefresh: () -> Unit,
     onOpenFile: (String) -> Unit,
@@ -143,10 +141,13 @@ internal fun ChatMessageList(
     val entries = remember(messages) { groupChatTurns(messages) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val toaster = LocalToaster.current
     var refreshing by remember { mutableStateOf(false) }
     val atBottom by remember { derivedStateOf { !listState.canScrollForward } }
     var autoFollow by remember { mutableStateOf(true) }
     var userHasScrolled by remember { mutableStateOf(false) }
+    var highlightKey by remember { mutableStateOf<String?>(null) }
+    var handledOpen by remember { mutableStateOf<MediaOpenRequest?>(null) }
     // The item the reader was looking at when "load older" started; restoring it after the prepend
     // is what keeps the viewport from jumping.
     var olderAnchor by remember { mutableStateOf<OlderAnchor?>(null) }
@@ -192,6 +193,30 @@ internal fun ChatMessageList(
             autoFollow = true
             scrollToEnd()
         }
+    }
+    // "Open message" from the media gallery: page older messages until it is loaded, then scroll to
+    // its turn. Streamed updates keep the same request, so they must not yank the list again.
+    LaunchedEffect(openMessage, entries, hasMore, loadingOlder) {
+        val request = openMessage ?: return@LaunchedEffect
+        if (request == handledOpen) return@LaunchedEffect
+        val index = chatEntryIndexOfMessage(entries, request.messageId)
+        if (index != null) {
+            handledOpen = request
+            autoFollow = false
+            olderAnchor = null
+            listState.scrollToItem(lazyItemIndex(index, hasMore || loadingOlder))
+            highlightKey = entries[index].key
+        } else if (hasMore && !loadingOlder) {
+            requestOlder()
+        } else if (!hasMore && !loadingOlder) {
+            handledOpen = request
+            toaster.show("Couldn't find that message")
+        }
+    }
+    LaunchedEffect(highlightKey) {
+        val key = highlightKey ?: return@LaunchedEffect
+        delay(1_800)
+        if (highlightKey == key) highlightKey = null
     }
     LaunchedEffect(listState, hasMore, loadingOlder, userHasScrolled) {
         if (!hasMore || loadingOlder) return@LaunchedEffect
@@ -274,25 +299,39 @@ internal fun ChatMessageList(
                     items = entries,
                     key = { it.key },
                 ) { entry ->
-                    when (entry) {
-                        is ChatEntry.User -> UserMessageRow(
-                            message = entry.message,
-                            onOpenFile = onOpenFile,
-                            onMessageDiff = onMessageDiff,
-                            onFork = { onFork(entry.message.info.id) },
-                            onRevert = { onRevert(entry.message.info.id) },
-                            onDelete = { onDelete(entry.message.info.id) },
-                            slots = slots,
-                        )
-                        is ChatEntry.Turn -> AssistantTurnRow(
-                            turn = entry,
-                            models = models,
-                            busy = busy,
-                            isLast = entry === entries.last(),
-                            onOpenFile = onOpenFile,
-                            onDelete = { onDelete(entry.steps.last().info.id) },
-                            slots = slots,
-                        )
+                    val highlighted = entry.key == highlightKey
+                    val highlight by animateColorAsState(
+                        targetValue = if (highlighted) OcTheme.colors.accentSoft else Color.Transparent,
+                        animationSpec = tween(durationMillis = if (highlighted) 140 else 600),
+                        label = "mediaTarget",
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(OcRadius.card))
+                            .background(highlight)
+                            .then(if (highlighted) Modifier.testTag(OcTags.MEDIA_TARGET) else Modifier),
+                    ) {
+                        when (entry) {
+                            is ChatEntry.User -> UserMessageRow(
+                                message = entry.message,
+                                onOpenFile = onOpenFile,
+                                onMessageDiff = onMessageDiff,
+                                onFork = { onFork(entry.message.info.id) },
+                                onRevert = { onRevert(entry.message.info.id) },
+                                onDelete = { onDelete(entry.message.info.id) },
+                                slots = slots,
+                            )
+                            is ChatEntry.Turn -> AssistantTurnRow(
+                                turn = entry,
+                                models = models,
+                                busy = busy,
+                                isLast = entry === entries.last(),
+                                onOpenFile = onOpenFile,
+                                onDelete = { onDelete(entry.steps.last().info.id) },
+                                slots = slots,
+                            )
+                        }
                     }
                 }
                 if (busy) {
@@ -924,41 +963,6 @@ private fun ImagePart(url: String, filename: String) {
 }
 
 private data class LoadedImage(val bitmap: android.graphics.Bitmap?)
-
-@Composable
-private fun ImageViewerDialog(bitmap: android.graphics.Bitmap, filename: String, onDismiss: () -> Unit) {
-    var scale by remember { mutableStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    val transform = rememberTransformableState { zoomChange, panChange, _ ->
-        scale = (scale * zoomChange).coerceIn(1f, 6f)
-        offset = if (scale == 1f) Offset.Zero else offset + panChange
-    }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = filename,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer(
-                        scaleX = scale,
-                        scaleY = scale,
-                        translationX = offset.x,
-                        translationY = offset.y,
-                    )
-                    .transformable(transform),
-            )
-            OcIconButton(
-                Icons.Filled.Close,
-                contentDescription = "Close image",
-                onClick = onDismiss,
-                tint = Color.White,
-                modifier = Modifier.align(Alignment.TopEnd).padding(OcSpace.md),
-            )
-        }
-    }
-}
 
 fun contextLimitOf(models: List<ModelOption>, providerId: String?, modelId: String?): Long =
     models.firstOrNull { it.providerId == providerId && it.modelId == modelId }?.contextLimit ?: 0L
