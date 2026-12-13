@@ -16,6 +16,9 @@ object OcTags {
     const val CHAT_INPUT = "oc.chat.input"
     const val CHAT_SEND = "oc.chat.send"
     const val CHAT_STOP = "oc.chat.stop"
+    const val CHAT_MEDIA = "oc.chat.media"
+
+    const val MEDIA_GRID = "oc.media.grid"
 
     const val CODE_TREE = "oc.code.tree"
     const val CODE_EDITOR = "oc.code.editor"

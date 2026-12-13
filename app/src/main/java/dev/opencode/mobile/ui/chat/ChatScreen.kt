@@ -38,9 +38,12 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -64,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +92,7 @@ import dev.opencode.mobile.ui.common.MutedLabel
 import dev.opencode.mobile.ui.common.OcCard
 import dev.opencode.mobile.ui.common.OcIconButton
 import dev.opencode.mobile.ui.common.OcSheet
+import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.OfflineBanner
 import dev.opencode.mobile.ui.common.OnAppShortcut
 import dev.opencode.mobile.ui.common.SavedCopyNote
@@ -145,6 +150,8 @@ fun ChatScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { foreground = false }
     var showSummarize by remember { mutableStateOf(false) }
     var showSessionSheet by remember { mutableStateOf(false) }
+    var showMedia by rememberSaveable(sessionId) { mutableStateOf(false) }
+    var mediaAt by rememberSaveable(sessionId) { mutableStateOf<Int?>(null) }
     var showSketch by remember { mutableStateOf(false) }
     var scrollToBottomSignal by remember { mutableIntStateOf(0) }
     var sketchUris by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -230,6 +237,7 @@ fun ChatScreen(
     val contextStatus = remember(ui.messages, ui.models, ui.session) {
         sessionTotals(ui.messages, ui.models, ui.session?.cost)
     }
+    val media = remember(ui.messages) { sessionImages(ui.messages) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize().imePadding(),
@@ -263,6 +271,25 @@ fun ChatScreen(
                 },
                 actions = {
                     ConnectionIndicator(state = connection, onRecheck = { appVm.refreshConnection() })
+                    if (media.isNotEmpty()) {
+                        BadgedBox(
+                            badge = {
+                                Badge(
+                                    containerColor = OcTheme.colors.accent,
+                                    contentColor = OcTheme.colors.onAccent,
+                                ) {
+                                    Text("${media.size}", fontSize = 10.sp)
+                                }
+                            },
+                        ) {
+                            OcIconButton(
+                                Icons.Outlined.PhotoLibrary,
+                                contentDescription = if (media.size == 1) "Media, 1 image" else "Media, ${media.size} images",
+                                onClick = { showMedia = true },
+                                modifier = Modifier.testTag(OcTags.CHAT_MEDIA),
+                            )
+                        }
+                    }
                     if (onToggleReview != null) {
                         OcIconButton(
                             Icons.AutoMirrored.Outlined.ViewSidebar,
@@ -398,6 +425,14 @@ fun ChatScreen(
             },
         )
     }
+    if (showMedia) {
+        MediaSheet(
+            images = media,
+            onDismiss = { showMedia = false },
+            onOpen = { mediaAt = it },
+        )
+    }
+    mediaAt?.let { index -> ImagePager(media, index, onDismiss = { mediaAt = null }) }
     if (showSummarize) {
         AlertDialog(
             onDismissRequest = { showSummarize = false },

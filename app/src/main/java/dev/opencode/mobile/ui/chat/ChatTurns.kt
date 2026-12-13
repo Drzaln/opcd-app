@@ -1,8 +1,6 @@
 package dev.opencode.mobile.ui.chat
 
-import android.graphics.BitmapFactory
 import android.text.format.DateUtils
-import android.util.Base64
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -11,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -111,11 +111,9 @@ import dev.opencode.mobile.ui.theme.OcRadius
 import dev.opencode.mobile.ui.theme.OcSize
 import dev.opencode.mobile.ui.theme.OcSpace
 import dev.opencode.mobile.ui.theme.OcTheme
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * The conversation: grouped turns, pull-to-refresh, load-older paging that keeps the reader's
@@ -440,16 +438,10 @@ private fun AssistantTurnRow(
     val usageLine = remember(usage) { formatUsage(usage) }
     val agent = remember(turn) { turnAgent(turn) ?: "opencode" }
     val modelLabel = remember(turn, models) { turnModelLabel(turn, models) }
-    val activity = remember(turn) { activityParts(turn) }
-    val body = remember(turn) { bodyParts(turn) }
+    val blocks = remember(turn) { turnBlocks(turn) }
+    val lastActivityIndex = remember(blocks) { blocks.indexOfLast { it is TurnBlock.Activity } }
     val text = remember(turn) { turnText(turn) }
     var menu by remember { mutableStateOf(false) }
-    var touched by rememberSaveable(turn.key) { mutableStateOf(false) }
-    var expanded by rememberSaveable(turn.key) { mutableStateOf(busy && isLast) }
-    LaunchedEffect(busy, isLast) {
-        if (!touched && busy && isLast) expanded = true
-    }
-    val hasActivity = activity.isNotEmpty() && (stats.toolCalls > 0 || stats.hasReasoning)
     val time = relativeTime(turn.steps.first().info.time?.created)
     val turnError = remember(turn) { turn.steps.firstNotNullOfOrNull { it.info.error } }
 
@@ -520,18 +512,17 @@ private fun AssistantTurnRow(
                 }
             }
         }
-        if (hasActivity) {
-            ActivityCard(
-                entries = activity,
-                stats = stats,
-                expanded = expanded,
-                onToggle = {
-                    touched = true
-                    expanded = !expanded
-                },
-            )
+        blocks.forEachIndexed { index, block ->
+            when (block) {
+                is TurnBlock.Content -> PartView(block.part, onOpenFile)
+                is TurnBlock.Activity -> ActivityCard(
+                    stateKey = "${turn.key}:$index",
+                    entries = block.parts,
+                    stats = remember(block.parts) { activityStats(block.parts) },
+                    defaultExpanded = busy && isLast && index == lastActivityIndex,
+                )
+            }
         }
-        for (part in body) PartView(part, onOpenFile)
         Row(
             Modifier.fillMaxWidth().padding(top = OcSpace.xs),
             verticalAlignment = Alignment.CenterVertically,
@@ -583,12 +574,17 @@ private fun MessageMenu(
 
 @Composable
 private fun ActivityCard(
+    stateKey: String,
     entries: List<Part>,
     stats: TurnStats,
-    expanded: Boolean,
-    onToggle: () -> Unit,
+    defaultExpanded: Boolean,
 ) {
     val c = OcTheme.colors
+    var touched by rememberSaveable(stateKey) { mutableStateOf(false) }
+    var expanded by rememberSaveable(stateKey) { mutableStateOf(defaultExpanded) }
+    LaunchedEffect(defaultExpanded) {
+        if (!touched && defaultExpanded) expanded = true
+    }
     val title = when {
         stats.toolCalls > 0 -> "${stats.toolCalls} tool ${if (stats.toolCalls == 1) "call" else "calls"}"
         stats.hasReasoning -> "Thinking"
@@ -604,7 +600,13 @@ private fun ActivityCard(
                 .fillMaxWidth()
                 .heightIn(min = OcSize.touch)
                 .focusRing(RoundedCornerShape(OcRadius.card))
-                .clickable(onClick = onToggle, role = androidx.compose.ui.semantics.Role.Button)
+                .clickable(
+                    onClick = {
+                        touched = true
+                        expanded = !expanded
+                    },
+                    role = androidx.compose.ui.semantics.Role.Button,
+                )
                 .padding(horizontal = OcSpace.md, vertical = OcSpace.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -693,6 +695,12 @@ private fun ToolCard(part: Part) {
     val c = OcTheme.colors
     val state = part.state
     var expanded by rememberSaveable(part.id) { mutableStateOf(false) }
+    var viewerAt by rememberSaveable(part.id) { mutableStateOf<Int?>(null) }
+    val attachments = state?.attachments.orEmpty()
+    val images = remember(attachments) { mediaImages(attachments) }
+    val files = remember(attachments) {
+        attachments.filter { it.type == "file" && !it.mime.startsWith("image/") }
+    }
     val status = state?.status.orEmpty()
     val running = status == "running" || status == "pending"
     val failed = status == "error"
@@ -753,6 +761,39 @@ private fun ToolCard(part: Part) {
                 )
             }
         }
+        if (images.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(bottom = OcSpace.xs),
+                horizontalArrangement = Arrangement.spacedBy(OcSpace.sm),
+            ) {
+                images.forEachIndexed { index, image ->
+                    MediaThumb(
+                        image = image,
+                        modifier = Modifier.height(MediaThumbHeight).width(MediaThumbHeight),
+                        onClick = { viewerAt = index },
+                    )
+                }
+            }
+        }
+        files.forEach { file ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = OcSpace.xxs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Description, contentDescription = null, tint = c.link, modifier = Modifier.size(OcSize.iconSmall))
+                Spacer(Modifier.width(OcSpace.sm))
+                Text(
+                    file.filename?.takeIf { it.isNotBlank() } ?: file.url,
+                    color = c.link,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         if (failed && error.isNotBlank() && !expanded) {
             Text(
                 error,
@@ -772,6 +813,7 @@ private fun ToolCard(part: Part) {
             }
         }
     }
+    if (viewerAt != null) ImagePager(images, viewerAt!!, onDismiss = { viewerAt = null })
 }
 
 @Composable
@@ -852,10 +894,7 @@ private fun FilePart(part: Part, onOpenFile: (String) -> Unit) {
 private fun ImagePart(url: String, filename: String) {
     val context = LocalContext.current.applicationContext
     val loaded by produceState<LoadedImage?>(initialValue = null, url) {
-        val bitmap = withContext(Dispatchers.IO) {
-            if (url.startsWith("data:")) decodeDataUrl(url) else RemoteImages.load(context, url)
-        }
-        value = LoadedImage(bitmap)
+        value = LoadedImage(RemoteImages.load(context, url))
     }
     val image = loaded?.bitmap
     when {
@@ -919,18 +958,6 @@ private fun ImageViewerDialog(bitmap: android.graphics.Bitmap, filename: String,
             )
         }
     }
-}
-
-private fun decodeDataUrl(url: String): android.graphics.Bitmap? {
-    val comma = url.indexOf(',')
-    if (comma <= 0) return null
-    val bytes = runCatching { Base64.decode(url.substring(comma + 1), Base64.DEFAULT) }.getOrNull() ?: return null
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
-    val options = BitmapFactory.Options().apply { inSampleSize = sample }
-    return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }.getOrNull()
 }
 
 fun contextLimitOf(models: List<ModelOption>, providerId: String?, modelId: String?): Long =

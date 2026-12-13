@@ -624,6 +624,26 @@ an MCP server inside the helper; all four phases done.
   failure rollback (code review only), USB phone, `build_and_run` on this repo (fixture used to avoid a
   concurrent build).
 
+**Chat media (`opencode-android-app-asl`):** so an agent's screenshots are visible on the tablet.
+- `data/net/ToolContent.kt` splits a tool's `state.content` into text + `Part(type="file")` attachments;
+  used by both `V2LiveEvents` (`session.tool.success/failed`) and `OpenCodeApi.mapContent` (reload), so
+  images survive live streaming and refetch. Text-only output unchanged. V1 `state.attachments` already
+  decoded; `ToolCard` now renders it.
+- `ui/chat/Media.kt`: `mediaImages(parts)` / `sessionImages(messages)` = direct image file parts +
+  tool attachments, same `data:`/`RemoteImagePolicy` allow-list, deduped by URL, message order.
+  `ui/chat/MediaUi.kt`: 112 dp grid sheet + `HorizontalPager` (`N / total`, swipe, close), tool-card
+  thumbnail strip (140 dp) opens the tool's own pager.
+- `RemoteImages` now owns data-URL decode too, behind a 24 MB LRU keyed by SHA-256(url), 1600 px sample —
+  inline parts, tool thumbs and the gallery share it instead of decoding a screenshot three times.
+- Mock fixture gained a user image and a tool `state.content` file block; tests: `ToolContentTest`,
+  `V2ContentMappingTest`, `MediaTest`, `V2LiveEventsTest` tool-image case; helper 61/61.
+- Verified on Medium_Tablet against `make mock`: badge 2, grid paints both, pager 1/2 → 2/2, tool thumb
+  opens 1/1, empty session has no button. V2 against a real 2.5.1 server: mapping unit-tested only.
+- Tags `oc.chat.media` / `oc.media.grid` exist but `testTagsAsResourceId` is applied to the main window
+  only, so uiautomator does not see tags inside `ModalBottomSheet` (grid verified by content-desc).
+- Inside a collapsed activity card, tool thumbnails appear after expanding it; the Media button is
+  always one tap from the chat.
+
 ### iOS simulators — slice 1 (`opencode-android-app-scg`)
 
 Asked after Phase 2: "is it possible to have iOS simulator with simslim like the android emulator?"
@@ -1096,7 +1116,9 @@ picker** (tappable folder card + scrollable sheet, filter when the project list 
 checkmark, server-default + custom-path entries, no stale-session flash on switch) ·
 message pagination (load-older on scroll + pull-to-refresh) · in-app permission prompts
 (Allow once / Always / Deny) · image + file attachments from the phone (rendered inline; tap an image
-for fullscreen pinch-zoom; V2 user `files` attachments are mapped back on load) ·
+for fullscreen pinch-zoom; V2 user `files` attachments are mapped back on load) · **per-session Media
+gallery** (top-bar count → grid → swipe pager; includes agent/tool screenshots, which also render as
+thumbnails inside tool cards — V2 `state.content` file blocks mapped to `attachments`) ·
 agent questions in-app (single/multi-select + custom text, answer or dismiss) ·
 in-app update check (launch-time prompt → download → install APK) · session actions (fork / revert /
 unrevert / delete message, from long-press menus) · share/unshare session links · sessions search +

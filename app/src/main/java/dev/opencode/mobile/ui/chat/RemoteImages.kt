@@ -3,6 +3,7 @@ package dev.opencode.mobile.ui.chat
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Base64
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,10 +14,13 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
- * Bounded remote-image loader for chat file parts: memory LRU + disk cache under `cacheDir`, both
- * capped, off the main thread. It deliberately owns a bare OkHttp client with no interceptor, no
- * Authorization header and no cookies reference: an arbitrary URL from a message must never see the
- * opencode server's credentials. Local `data:` URLs stay in ChatTurns' decoder.
+ * Bounded image loader for chat file parts, tool output and the session gallery: one memory LRU
+ * (24 MB, keyed by a URL digest) plus a capped disk cache for remote URLs, both off the main thread.
+ * It deliberately owns a bare OkHttp client with no interceptor, no Authorization header and no
+ * cookies reference: an arbitrary URL from a message must never see the opencode server's
+ * credentials. `data:` URLs (agent screenshots, pasted images) are decoded here too and never
+ * written to disk; both paths keep the 1600 px sampling so a 4K screenshot does not sit in RAM at
+ * full size.
  */
 object RemoteImages {
     private val client = OkHttpClient.Builder()
@@ -25,14 +29,20 @@ object RemoteImages {
         .followRedirects(true)
         .build()
 
-    private val memory = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+    private val memory = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
     suspend fun load(context: Context, url: String): Bitmap? = withContext(Dispatchers.IO) {
+        val key = key(url)
+        memory.get(key)?.let { return@withContext it }
+        if (url.startsWith("data:")) {
+            val decoded = decodeDataUrl(url) ?: return@withContext null
+            memory.put(key, decoded)
+            return@withContext decoded
+        }
         if (!RemoteImagePolicy.isAllowed(url)) return@withContext null
-        memory.get(url)?.let { return@withContext it }
-        val file = cacheFile(context, url)
+        val file = cacheFile(context, key)
         val cached = file.isFile && file.length() in 1..RemoteImagePolicy.MAX_BYTES &&
             !RemoteImagePolicy.isExpired(file.lastModified(), System.currentTimeMillis())
         val bytes = runCatching {
@@ -44,7 +54,7 @@ object RemoteImages {
             }
         }.getOrNull() ?: return@withContext null
         val bitmap = decode(bytes) ?: return@withContext null
-        memory.put(url, bitmap)
+        memory.put(key, bitmap)
         bitmap
     }
 
@@ -84,6 +94,20 @@ object RemoteImages {
         return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }.getOrNull()
     }
 
+    /** `data:<mime>;base64,<payload>`, decoded at the same 1600 px target as remote images. */
+    private fun decodeDataUrl(url: String): Bitmap? {
+        val comma = url.indexOf(',')
+        if (comma <= 0) return null
+        val bytes = runCatching { Base64.decode(url.substring(comma + 1), Base64.DEFAULT) }.getOrNull() ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = RemoteImagePolicy.sampleSize(bounds.outWidth, bounds.outHeight)
+        }
+        return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }.getOrNull()
+    }
+
     /**
      * Drops temp files, expired downloads and keeps the disk cache under its cap. Called when a
      * chat opens (see `AttachmentCache`) so a long-lived install doesn't accumulate screenshots.
@@ -100,9 +124,12 @@ object RemoteImages {
 
     private fun cacheDir(context: Context): File = File(context.cacheDir, "remote-images").apply { mkdirs() }
 
-    private fun cacheFile(context: Context, url: String): File {
+    private fun cacheFile(context: Context, key: String): File = File(cacheDir(context), key)
+
+    /** URL digest: the LRU and the disk cache must not key megabytes of base64 by the raw string. */
+    private fun key(url: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray())
-        return File(cacheDir(context), digest.joinToString("") { "%02x".format(it) })
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     private fun writeCache(target: File, bytes: ByteArray) {

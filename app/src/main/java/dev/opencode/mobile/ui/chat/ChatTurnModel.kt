@@ -159,31 +159,45 @@ data class TurnStats(
 )
 
 fun turnStats(turn: ChatEntry.Turn): TurnStats {
-    var tools = 0
-    var running = false
-    var failed = false
-    var reasoning = false
     val files = LinkedHashSet<String>()
+    var failed = false
+    val activity = ArrayList<Part>()
     for (step in turn.steps) {
         if (step.info.error != null) failed = true
         for (part in step.parts) {
             when (part.type) {
-                "tool" -> {
-                    tools++
-                    val status = part.state?.status.orEmpty()
-                    if (status == "running" || status == "pending") running = true
-                    if (status == "error") failed = true
-                    if (isEditTool(part.tool)) {
-                        toolSubjectPath(part.state?.input)?.let { files += it }
-                    }
-                }
-                "reasoning" -> if (part.text.isNotBlank()) reasoning = true
-                "patch" -> part.files.forEach { files += it }
+                "tool", "reasoning" -> activity += part
+                "patch" -> files += part.files
             }
         }
     }
+    val stats = collectActivityStats(activity, files)
+    return stats.copy(steps = turn.steps.size, failed = stats.failed || failed)
+}
+
+/** Summary for one collapsible run of tool/reasoning parts (each turn may have several). */
+fun activityStats(parts: List<Part>): TurnStats = collectActivityStats(parts, LinkedHashSet())
+
+private fun collectActivityStats(parts: List<Part>, files: MutableSet<String>): TurnStats {
+    var tools = 0
+    var running = false
+    var failed = false
+    var reasoning = false
+    for (part in parts) {
+        when (part.type) {
+            "tool" -> {
+                tools++
+                val status = part.state?.status.orEmpty()
+                if (status == "running" || status == "pending") running = true
+                if (status == "error") failed = true
+                if (isEditTool(part.tool)) {
+                    toolSubjectPath(part.state?.input)?.let { files += it }
+                }
+            }
+            "reasoning" -> if (part.text.isNotBlank()) reasoning = true
+        }
+    }
     return TurnStats(
-        steps = turn.steps.size,
         toolCalls = tools,
         filesChanged = files.size,
         running = running,
@@ -235,17 +249,36 @@ fun tailSignature(messages: List<MessageData>): TailSignature {
     return TailSignature(last?.info?.id, last?.parts?.size ?: 0, length / 120)
 }
 
-/** The part list rendered in a turn's body (activity parts collapse into the steps card). */
-fun bodyParts(turn: ChatEntry.Turn): List<Part> = turn.steps.flatMap { message ->
-    message.parts.filter {
-        it.type == "text" || it.type == "file" || it.type == "snapshot" || it.type == "patch" ||
-            it.type == "compaction" || it.type == "agent" || it.type == "subtask" || it.type == "retry"
-    }
+/**
+ * One rendered piece of a turn, in stream order: content parts stay where the model emitted
+ * them, and each consecutive run of tool/reasoning parts collapses into its own activity card.
+ */
+@Immutable
+sealed interface TurnBlock {
+    @Immutable
+    data class Content(val part: Part) : TurnBlock
+
+    @Immutable
+    data class Activity(val parts: List<Part>) : TurnBlock
 }
 
-/** Tool/reasoning parts shown inside the expandable activity card, in order. */
-fun activityParts(turn: ChatEntry.Turn): List<Part> = turn.steps.flatMap { message ->
-    message.parts.filter {
-        it.type == "tool" || it.type == "reasoning"
+fun turnBlocks(turn: ChatEntry.Turn): List<TurnBlock> {
+    val blocks = ArrayList<TurnBlock>()
+    for (step in turn.steps) {
+        for (part in step.parts) {
+            when {
+                part.type == "tool" || part.type == "reasoning" -> {
+                    val last = blocks.lastOrNull()
+                    if (last is TurnBlock.Activity) {
+                        blocks[blocks.lastIndex] = last.copy(parts = last.parts + part)
+                    } else {
+                        blocks += TurnBlock.Activity(listOf(part))
+                    }
+                }
+                part.type == "text" && part.text.isBlank() -> Unit
+                else -> blocks += TurnBlock.Content(part)
+            }
+        }
     }
+    return blocks
 }

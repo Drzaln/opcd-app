@@ -207,7 +207,7 @@ class ChatTurnModelTest {
     }
 
     @Test
-    fun `text body and activity parts are separated without losing order`() {
+    fun `turn blocks keep stream order and collapse each activity run`() {
         val turn = ChatEntry.Turn(
             listOf(
                 message(
@@ -215,16 +215,47 @@ class ChatTurnModelTest {
                     parts = listOf(
                         text("a1", "First"),
                         tool("a1", "c1", "read", "completed"),
+                        Part(id = "a1:reason", messageID = "a1", type = "reasoning", text = "hmm"),
                         text("a1", "Second"),
+                        tool("a1", "c2", "edit", "error", path = "a.kt"),
+                    ),
+                ),
+            ),
+        )
+
+        val blocks = turnBlocks(turn)
+
+        assertEquals(4, blocks.size)
+        assertEquals("First", (blocks[0] as TurnBlock.Content).part.text)
+        assertEquals(listOf("tool", "reasoning"), (blocks[1] as TurnBlock.Activity).parts.map { it.type })
+        assertEquals("Second", (blocks[2] as TurnBlock.Content).part.text)
+        assertEquals(listOf("tool"), (blocks[3] as TurnBlock.Activity).parts.map { it.type })
+        assertEquals("First\nSecond", turnText(turn))
+        val last = activityStats((blocks[3] as TurnBlock.Activity).parts)
+        assertEquals(1, last.toolCalls)
+        assertEquals(1, last.filesChanged)
+        assertTrue(last.failed)
+    }
+
+    @Test
+    fun `blank text does not split an activity run`() {
+        val turn = ChatEntry.Turn(
+            listOf(
+                message(
+                    "a1", "assistant", 1,
+                    parts = listOf(
+                        tool("a1", "c1", "read", "completed"),
+                        text("a1", " "),
                         Part(id = "a1:reason", messageID = "a1", type = "reasoning", text = "hmm"),
                     ),
                 ),
             ),
         )
 
-        assertEquals(listOf("text", "text"), bodyParts(turn).map { it.type })
-        assertEquals(listOf("tool", "reasoning"), activityParts(turn).map { it.type })
-        assertEquals("First\nSecond", turnText(turn))
+        val blocks = turnBlocks(turn)
+
+        assertEquals(1, blocks.size)
+        assertEquals(listOf("tool", "reasoning"), (blocks[0] as TurnBlock.Activity).parts.map { it.type })
     }
 
     @Test

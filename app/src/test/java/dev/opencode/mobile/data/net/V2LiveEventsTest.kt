@@ -101,4 +101,24 @@ class V2LiveEventsTest {
         assertEquals(10L, infos[1].tokens?.input)
         assertEquals(1000L, infos[1].time?.completed)
     }
+
+    @Test
+    fun toolImageContentArrivesAsAttachments() {
+        val live = V2LiveEvents()
+        val started = """{"sessionID":"$sid","assistantMessageID":"$m1","id":"call_img","name":"device_snapshot"}"""
+        live.map("session.tool.input.started", 1000L, json.parseToJsonElement(started).jsonObject)
+        val success = """{"sessionID":"$sid","assistantMessageID":"$m1","id":"call_img","content":[
+            {"type":"text","text":"captured"},
+            {"type":"file","uri":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQ","mime":"image/png","name":"screen.png"}
+        ]}"""
+        val event = live.map("session.tool.success", 1000L, json.parseToJsonElement(success).jsonObject)!!.single()
+        val part = event.part()
+        assertEquals("captured\nscreen.png", part.state?.output)
+        val image = part.state?.attachments?.single()!!
+        assertEquals("file", image.type)
+        assertEquals("image/png", image.mime)
+        assertEquals("screen.png", image.filename)
+        assertTrue(image.url.startsWith("data:image/png;base64,"))
+        assertEquals("call_img:att:1", image.id)
+    }
 }

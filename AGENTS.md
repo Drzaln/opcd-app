@@ -234,7 +234,12 @@ Single `:app` module. No DI framework.
 - Don't hard-code user-specific things (paths, hostnames, Tailscale IPs, passwords) in code or docs;
   use placeholders like `100.x.y.z` and `<your-password>`.
 - No comments unless they explain a non-obvious decision.
-- Chat renders messages by `part.type` in `PartView` (ChatScreen.kt). Add new part types there.
+- Chat renders a turn's parts in stream order: `turnBlocks` (`ChatTurnModel.kt`) keeps content where
+  the model emitted it and collapses each consecutive tool/reasoning run into its own activity card;
+  new part types render in `PartView` (`ChatTurns.kt`). Tool images (`state.attachments`, filled from
+  V2 `state.content` file blocks by `ToolContent.kt`) render as thumbnails in `ToolCard`; the chat's
+  top-bar **Media** action uses `sessionImages()` (`ui/chat/Media.kt`) for a per-session gallery +
+  pager (`MediaUi.kt`), sharing the `RemoteImages` LRU loader with inline image parts.
 - **Redesign routes:** `git/{serverId}?path={path}` is a pushed `GitScreen` (file viewer's View
   changes action, Diff's Git tab). The Code bottom panel uses `TerminalPanel` and `GitPane`; chat
   runs `.2.2` extras through `ChatSlots.sessionStatus`/`sessionSheet`.

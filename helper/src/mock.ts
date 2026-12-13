@@ -2,10 +2,10 @@
 //
 //   node dist/mock.mjs --port 4199 --password secret [--host 0.0.0.0]
 //
-// One project at /mock/project, two sessions, canned messages (text, reasoning, tool), a two-file diff
-// and an SSE /event stream that plays a fixed assistant reply after a prompt. Everything is in memory:
-// the mock writes nothing to disk. Basic auth is `opencode` / the --password value; request bodies,
-// expressions and auth values are never logged.
+// One project at /mock/project, two sessions, canned messages (text, reasoning, tool, images), a
+// two-file diff and an SSE /event stream that plays a fixed assistant reply after a prompt.
+// Everything is in memory: the mock writes nothing to disk. Basic auth is `opencode` / the
+// --password value; request bodies, expressions and auth values are never logged.
 import { timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { pathToFileURL } from "node:url"
@@ -19,6 +19,11 @@ const USER = "opencode"
 const MAX_BODY = 64 * 1024
 const MAX_TEXT = 4000
 const MAX_MESSAGES = 100
+
+// Real 4x4 PNGs (solid red and blue): the app decodes and paints them, so a device check can tell
+// an image from a tree node. Kept inline so the fixture stays deterministic and disk-free.
+const TOOL_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGO442DyHxkzkC4AAOV4JPFi5agmAAAAAElFTkSuQmCC"
+const USER_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGPQ6LnzHxkzkC4AAFnHKPEgqUlNAAAAAElFTkSuQmCC"
 
 const PROJECT = { id: "prj_mock", worktree: DIR, vcs: "git", vcsDir: ".git", time: { created: T0, initialized: T0 } }
 
@@ -266,7 +271,16 @@ function state() {
     tokens: { input: 1200, output: 96, reasoning: 24, cache: { read: 0, write: 0 } },
   }
   messages.set(session1.id, [
-    { info: userInfo, parts: [textPart("prt_mock_user", session1.id, userInfo.id, "Show me the mock diff.", T0 + 1000, T0 + 1000)] },
+    {
+      info: userInfo,
+      parts: [
+        textPart("prt_mock_user", session1.id, userInfo.id, "Show me the mock diff.", T0 + 1000, T0 + 1000),
+        {
+          id: "prt_mock_user_image", sessionID: session1.id, messageID: userInfo.id, type: "file",
+          mime: "image/png", filename: "user-shot.png", url: USER_PNG, time: { start: T0 + 1000, end: T0 + 1000 },
+        },
+      ],
+    },
     {
       info: assistantInfo,
       parts: [
@@ -277,6 +291,14 @@ function state() {
           state: {
             status: "completed", input: { filePath: `${DIR}/src/app.ts` }, raw: "", output: APP_AFTER, error: "",
             title: "Read src/app.ts", metadata: {}, time: { start: T0 + 1300, end: T0 + 1350 },
+            attachments: [{
+              id: "prt_mock_tool_image", sessionID: session1.id, messageID: assistantInfo.id, type: "file",
+              mime: "image/png", filename: "tool-shot.png", url: TOOL_PNG, time: { start: T0 + 1300, end: T0 + 1350 },
+            }],
+            content: [
+              { type: "text", text: "Captured a screenshot." },
+              { type: "file", uri: TOOL_PNG, mime: "image/png", name: "tool-shot.png" },
+            ],
           },
           time: { start: T0 + 1300, end: T0 + 1350 },
         },

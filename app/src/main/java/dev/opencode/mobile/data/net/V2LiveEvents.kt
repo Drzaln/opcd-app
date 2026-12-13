@@ -7,8 +7,6 @@ import dev.opencode.mobile.data.model.PartTime
 import dev.opencode.mobile.data.model.Tokens
 import dev.opencode.mobile.data.model.ToolState
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -100,9 +98,11 @@ class V2LiveEvents(private val json: Json = Json { ignoreUnknownKeys = true; exp
             }
             "session.tool.success" -> tool(d, sessionId, messageId, done = true) {
                 val state = it.state ?: ToolState()
+                val content = ToolContent.parse(d["content"], it.id, sessionId, messageId)
                 it.copy(state = state.copy(
                     status = "completed",
-                    output = contentText(d["content"]),
+                    output = content.text,
+                    attachments = content.attachments.takeIf { list -> list.isNotEmpty() } ?: state.attachments,
                     metadata = d["metadata"] as? JsonObject ?: state.metadata,
                     time = (state.time ?: PartTime(start = now)).copy(end = now),
                 ))
@@ -111,10 +111,12 @@ class V2LiveEvents(private val json: Json = Json { ignoreUnknownKeys = true; exp
                 val state = it.state ?: ToolState()
                 val err = d["error"]
                 val message = (err as? JsonObject)?.str("message") ?: (err as? JsonPrimitive)?.contentOrNull ?: err?.toString()
+                val content = ToolContent.parse(d["content"], it.id, sessionId, messageId)
                 it.copy(state = state.copy(
                     status = "error",
                     error = message ?: "Tool failed",
-                    output = contentText(d["content"]),
+                    output = content.text,
+                    attachments = content.attachments.takeIf { list -> list.isNotEmpty() } ?: state.attachments,
                     time = (state.time ?: PartTime(start = now)).copy(end = now),
                 ))
             }
@@ -140,15 +142,6 @@ class V2LiveEvents(private val json: Json = Json { ignoreUnknownKeys = true; exp
         if (done) tools.remove(callId) else tools[callId] = part
         return listOf(partUpdated(part))
     }
-
-    private fun contentText(content: JsonElement?): String = (content as? JsonArray).orEmpty().mapNotNull { item ->
-        val o = item as? JsonObject ?: return@mapNotNull null
-        when (o.str("type")) {
-            "text" -> o.str("text")
-            "file" -> o.str("name") ?: o.str("uri")
-            else -> null
-        }
-    }.joinToString("\n")
 
     private fun messageUpdated(info: Message) =
         OcEvent("message.updated", buildJsonObject { put("info", json.encodeToJsonElement(info)) })

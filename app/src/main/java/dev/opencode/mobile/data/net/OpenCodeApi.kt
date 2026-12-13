@@ -755,7 +755,7 @@ class OpenCodeApi(
         return MessageData(info = info, parts = parts)
     }
 
-    private fun mapContent(c: JsonObject, messageId: String, sessionId: String, index: Int): Part? {
+    internal fun mapContent(c: JsonObject, messageId: String, sessionId: String, index: Int): Part? {
         val type = c.field("type").str().orEmpty()
         return when (type) {
             "text" -> Part(id = "$messageId:$index", sessionID = sessionId, messageID = messageId, type = "text", text = c.field("text").str().orEmpty())
@@ -765,19 +765,13 @@ class OpenCodeApi(
                 val status = state?.field("status").str().orEmpty()
                 val input = state?.field("input")?.asObjectOrNull()
                 val metadata = state?.field("metadata")?.asObjectOrNull()
-                val contentText = (state?.field("content")?.arr() ?: JsonArray(emptyList())).mapNotNull { item ->
-                    val io = item.asObjectOrNull() ?: return@mapNotNull null
-                    when (io.field("type").str()) {
-                        "text" -> io.field("text").str()
-                        "file" -> io.field("name").str() ?: io.field("uri").str()
-                        else -> null
-                    }
-                }.joinToString("\n")
+                val partId = c.field("id").str() ?: "$messageId:t:$index"
+                val content = ToolContent.parse(state?.field("content"), partId, sessionId, messageId)
                 val errorText = state?.field("error")?.let { err ->
                     (err.asObjectOrNull()?.field("message").str()) ?: err.toString()
                 }.orEmpty()
                 Part(
-                    id = c.field("id").str() ?: "$messageId:t:$index",
+                    id = partId,
                     sessionID = sessionId,
                     messageID = messageId,
                     type = "tool",
@@ -786,12 +780,13 @@ class OpenCodeApi(
                     state = dev.opencode.mobile.data.model.ToolState(
                         status = status,
                         input = input,
-                        output = contentText,
+                        output = content.text,
                         error = errorText,
                         metadata = metadata,
                         time = c.field("time")?.asObjectOrNull()?.let {
                             PartTime(start = it.field("created").long() ?: 0, end = it.field("completed").long())
                         },
+                        attachments = content.attachments.takeIf { it.isNotEmpty() },
                     ),
                 )
             }
