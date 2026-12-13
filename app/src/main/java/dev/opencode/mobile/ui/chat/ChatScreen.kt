@@ -52,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -59,6 +60,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -106,6 +108,7 @@ import dev.opencode.mobile.ui.theme.OcSpace
 import dev.opencode.mobile.ui.theme.OcTheme
 import dev.opencode.mobile.ui.theme.OcType
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
  * Chat route: one conversation with live streaming, grouped turns, paging and a composer that
@@ -179,6 +182,21 @@ fun ChatScreen(
     val queuedPrompts by vm.outbox.collectAsState()
     val connection by appVm.connection.collectAsState()
     val draft by appVm.draft.collectAsState()
+    val toaster = LocalToaster.current
+    val scope = rememberCoroutineScope()
+
+    /** Adds a viewer image to this composer; the loader/toast run off-thread, nothing is sent. */
+    fun attachToComposer(image: MediaImage) {
+        scope.launch {
+            when (val result = vm.attachImage(image)) {
+                is MediaAttachResult.Attached -> toaster.show(
+                    if (result.alreadyPresent) "${result.attachment.name} is already in the message"
+                    else "${result.attachment.name} added to the message",
+                )
+                is MediaAttachResult.Failed -> toaster.show(result.message)
+            }
+        }
+    }
 
     OnAppShortcut(priority = 20) { event ->
         if (!event.isSendShortcut()) return@OnAppShortcut false
@@ -203,6 +221,11 @@ fun ChatScreen(
         if (d.serverId != serverId) return@LaunchedEffect
         vm.prefill(d.text)
         appVm.consumeDraft(d)
+    }
+    // "Ask agent about this image" from another chat's viewer: attach the image it handed over.
+    LaunchedEffect(serverId, sessionId) {
+        val pending = MediaAskQueue.take(serverId, sessionId) ?: return@LaunchedEffect
+        attachToComposer(pending)
     }
     LaunchedEffect(serverId, sessionId, ui.session?.directory) {
         appVm.noteChat(serverId, sessionId, ui.session?.directory ?: appVm.currentDirectory.value)
@@ -245,6 +268,20 @@ fun ChatScreen(
         showMedia = false
         mediaAt = null
         openMediaRequest = MediaOpenRequest(messageId, ++mediaOpenNonce)
+    }
+
+    // "Ask agent about this image": hand the image to the composer (never send, never focus the
+    // keyboard). An image from another chat's message goes through the pending hand-off instead.
+    fun askAboutImage(image: MediaImage) {
+        showMedia = false
+        mediaAt = null
+        val otherChat = appVm.lastChat.value?.takeIf { it.serverId == serverId && it.sessionId != sessionId }
+        if (mediaAskTarget(image, ui.messages) == MediaAskTarget.OTHER_CHAT && otherChat != null) {
+            MediaAskQueue.offer(serverId, otherChat.sessionId, image)
+            onOpenSession(otherChat.sessionId)
+        } else {
+            attachToComposer(image)
+        }
     }
 
     Scaffold(
@@ -396,25 +433,27 @@ fun ChatScreen(
                 // Fresh list state per session: the wide layout reuses this ChatScreen slot when
                 // another session is picked, so remembered scroll/selection state must not leak.
                 key(sessionId) {
-                    ChatMessageList(
-                        messages = ui.messages,
-                        models = ui.models,
-                        busy = ui.busy,
-                        loading = ui.loading,
-                        loadingOlder = ui.loadingOlder,
-                        hasMore = ui.hasMore,
-                        refreshAt = ui.refreshAt,
-                        scrollToBottomSignal = scrollToBottomSignal,
-                        openMessage = openMediaRequest,
-                        onLoadOlder = { vm.loadOlder() },
-                        onRefresh = { vm.refresh() },
-                        onOpenFile = onOpenFile,
-                        onMessageDiff = onMessageDiff,
-                        onFork = { messageId -> vm.forkFrom(messageId, onOpenSession) },
-                        onRevert = { messageId -> vm.revertTo(messageId) },
-                        onDelete = { messageId -> vm.deleteMessage(messageId) },
-                        slots = slots,
-                    )
+                    CompositionLocalProvider(LocalMediaAsk provides { image -> askAboutImage(image) }) {
+                        ChatMessageList(
+                            messages = ui.messages,
+                            models = ui.models,
+                            busy = ui.busy,
+                            loading = ui.loading,
+                            loadingOlder = ui.loadingOlder,
+                            hasMore = ui.hasMore,
+                            refreshAt = ui.refreshAt,
+                            scrollToBottomSignal = scrollToBottomSignal,
+                            openMessage = openMediaRequest,
+                            onLoadOlder = { vm.loadOlder() },
+                            onRefresh = { vm.refresh() },
+                            onOpenFile = onOpenFile,
+                            onMessageDiff = onMessageDiff,
+                            onFork = { messageId -> vm.forkFrom(messageId, onOpenSession) },
+                            onRevert = { messageId -> vm.revertTo(messageId) },
+                            onDelete = { messageId -> vm.deleteMessage(messageId) },
+                            slots = slots,
+                        )
+                    }
                 }
             }
             val outboxSlot = slots.outbox
@@ -440,6 +479,7 @@ fun ChatScreen(
             onDismiss = { showMedia = false },
             onOpen = { mediaAt = it },
             onOpenMessage = { revealMessage(it) },
+            onAsk = { askAboutImage(it) },
         )
     }
     mediaAt?.let { index ->
@@ -448,6 +488,7 @@ fun ChatScreen(
             start = index,
             onDismiss = { mediaAt = null },
             onOpenMessage = { revealMessage(it) },
+            onAsk = { askAboutImage(it) },
         )
     }
     if (showSummarize) {

@@ -1,5 +1,6 @@
 package dev.opencode.mobile.ui.chat
 
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
@@ -66,7 +67,16 @@ data class Attachment(
     val uri: String,
     val name: String,
     val mime: String,
+    /** Set for images added from the transcript, so asking about the same one keeps a single chip. */
+    val sourceKey: String? = null,
 )
+
+/** Outcome of "Ask agent about this image". */
+sealed interface MediaAttachResult {
+    /** [alreadyPresent] means the composer already had this image and nothing was added. */
+    data class Attached(val attachment: Attachment, val alreadyPresent: Boolean = false) : MediaAttachResult
+    data class Failed(val message: String) : MediaAttachResult
+}
 
 class ChatViewModel(
     private val app: OpenCodeApp,
@@ -256,6 +266,36 @@ class ChatViewModel(
             val resolved = withContext(Dispatchers.IO) { describe(uri) } ?: return@launch
             _attachments.update { it + resolved }
         }
+    }
+
+    /**
+     * "Ask agent about this image": copies an image that is already in the transcript (a data URL
+     * or a policy-allowed http(s) URL) into the composer attachments. Never sends, never focuses
+     * the composer. Limits are the same as a picked image (10 MB / 24 MP), and the cache copy is
+     * what the normal send path reads.
+     */
+    suspend fun attachImage(image: MediaImage): MediaAttachResult = withContext(Dispatchers.IO) {
+        if (!MediaAttach.isEligible(image)) {
+            return@withContext MediaAttachResult.Failed("That image can't be attached")
+        }
+        _attachments.value.firstOrNull { it.sourceKey == image.key }?.let {
+            return@withContext MediaAttachResult.Attached(it, alreadyPresent = true)
+        }
+        val bytes = RemoteImages.readBytes(app, image.url)
+            ?: return@withContext MediaAttachResult.Failed("Couldn't load image")
+        val mime = MediaAttach.mimeFor(image, bytes)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds) }
+        val problem = MediaAttach.problem(mime, bytes.size.toLong(), bounds.outWidth, bounds.outHeight)
+        if (problem != null) {
+            return@withContext MediaAttachResult.Failed(MediaAttach.message(image, mime, problem))
+        }
+        val name = MediaAttach.nameFor(image, mime)
+        val file = MediaFiles.writeAttachment(app, bytes, name)
+            ?: return@withContext MediaAttachResult.Failed("Couldn't attach image")
+        val attachment = Attachment(uri = Uri.fromFile(file).toString(), name = name, mime = mime, sourceKey = image.key)
+        _attachments.update { list -> if (list.any { it.sourceKey == image.key }) list else list + attachment }
+        MediaAttachResult.Attached(attachment)
     }
 
     fun removeAttachment(uri: String) {

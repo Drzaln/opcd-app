@@ -31,5 +31,20 @@ object MediaFiles {
         file
     }.getOrNull()
 
+    /**
+     * Copies an image the user asked about into the cache so the composer can attach it like a
+     * picked file. No sweep here: a fresh attachment must not race the file it just wrote.
+     */
+    fun writeAttachment(
+        context: Context,
+        bytes: ByteArray,
+        name: String,
+        now: Long = System.currentTimeMillis(),
+    ): File? = runCatching {
+        val file = File(cacheDir(context), "$now-attach-$name")
+        file.writeBytes(bytes)
+        file
+    }.getOrNull()
+
     private fun cacheDir(context: Context): File = File(context.cacheDir, DIR).apply { mkdirs() }
 }

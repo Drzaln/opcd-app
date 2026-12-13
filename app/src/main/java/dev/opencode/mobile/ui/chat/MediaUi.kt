@@ -9,33 +9,43 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
@@ -51,12 +61,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +81,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -85,6 +98,7 @@ import dev.opencode.mobile.ui.common.OcSheet
 import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.shareUri
 import dev.opencode.mobile.ui.theme.OcRadius
+import dev.opencode.mobile.ui.theme.OcSize
 import dev.opencode.mobile.ui.theme.OcSpace
 import dev.opencode.mobile.ui.theme.OcTheme
 import kotlinx.coroutines.Dispatchers
@@ -94,12 +108,23 @@ import kotlinx.coroutines.withContext
 /** Tool-card strip height; the one place that visual size lives. */
 internal val MediaThumbHeight = 140.dp
 private val GridCell = 112.dp
+private val StripThumb = 56.dp
+
+/** Drag distance that commits a swipe-down dismissal of the full-screen pager. */
+private val DismissThreshold = 120.dp
+
+/**
+ * "Ask agent about this image" for image viewers outside ChatScreen's own dialogs (the tool-card
+ * pager). ChatScreen provides it around the message list; null hides the action.
+ */
+val LocalMediaAsk = staticCompositionLocalOf<((MediaImage) -> Unit)?> { null }
 
 /** A tappable, rounded, cropped image thumbnail. Callers size it; loading goes through the shared LRU. */
 @Composable
 fun MediaThumb(
     image: MediaImage,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
@@ -108,6 +133,7 @@ fun MediaThumb(
         value = LoadedMedia(RemoteImages.load(context, image.url))
     }
     val c = OcTheme.colors
+    val shape = RoundedCornerShape(OcRadius.control)
     val interaction = when {
         onClick != null && onLongClick != null -> Modifier.combinedClickable(
             role = Role.Button,
@@ -119,7 +145,7 @@ fun MediaThumb(
     }
     Box(
         modifier
-            .clip(RoundedCornerShape(OcRadius.control))
+            .clip(shape)
             .background(c.surfaceVariant.copy(alpha = 0.6f))
             .then(interaction),
         contentAlignment = Alignment.Center,
@@ -140,6 +166,8 @@ fun MediaThumb(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        // Drawn after the image: a border on the same node would sit underneath the crop.
+        if (selected) Box(Modifier.matchParentSize().border(2.dp, c.accent, shape))
     }
 }
 
@@ -150,8 +178,10 @@ fun MediaSheet(
     onDismiss: () -> Unit,
     onOpen: (Int) -> Unit,
     onOpenMessage: ((String) -> Unit)? = null,
+    onAsk: ((MediaImage) -> Unit)? = null,
 ) {
     if (images.isEmpty()) return
+    val ask = onAsk ?: LocalMediaAsk.current
     val context = LocalContext.current.applicationContext
     val height = LocalConfiguration.current.screenHeightDp.dp * 0.8f
     val save = rememberMediaSave()
@@ -203,6 +233,7 @@ fun MediaSheet(
                         onSave = save,
                         onShare = share,
                         onOpenMessage = onOpenMessage,
+                        onAsk = ask,
                     )
                 }
             }
@@ -217,8 +248,10 @@ fun ImagePager(
     start: Int,
     onDismiss: () -> Unit,
     onOpenMessage: ((String) -> Unit)? = null,
+    onAsk: ((MediaImage) -> Unit)? = null,
 ) {
     if (images.isEmpty()) return
+    val ask = onAsk ?: LocalMediaAsk.current
     val context = LocalContext.current.applicationContext
     val pager = rememberPagerState(initialPage = start.coerceIn(0, images.lastIndex)) { images.size }
     val zoom = remember { mutableStateMapOf<Int, Float>() }
@@ -226,71 +259,150 @@ fun ImagePager(
     val pageZoomed = (zoom[pager.currentPage] ?: 1f) > 1.01f
     val save = rememberMediaSave()
     val share = rememberMediaShare()
+    val scope = rememberCoroutineScope()
+    val strip = rememberLazyListState()
+    val dismissAt = with(LocalDensity.current) { DismissThreshold.toPx() }
+    // Swipe-down-to-close only at 1x: a zoomed page uses vertical drags to pan its image.
+    val drag = remember { Animatable(0f) }
+    var viewportHeight by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { MediaFiles.sweep(context) } }
+    LaunchedEffect(pager.currentPage) {
+        if (images.size > 1) strip.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0))
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            HorizontalPager(
-                state = pager,
-                modifier = Modifier.fillMaxSize(),
-                key = { page -> images[page].key },
-                userScrollEnabled = !pageZoomed,
-            ) { page ->
-                PagerImage(images[page], onScale = { scale -> zoom[page] = scale })
-            }
-            val current = images[pager.currentPage.coerceIn(0, images.lastIndex)]
-            val messageId = current.messageId
-            Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(OcSpace.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OcIconButton(
-                    Icons.Filled.Close,
-                    contentDescription = "Close media",
-                    onClick = onDismiss,
-                    tint = Color.White,
-                )
-                Spacer(Modifier.weight(1f))
+        val fade = (drag.value / dismissAt).coerceIn(0f, 1f)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 1f - fade))
+                .onSizeChanged { viewportHeight = it.height }
+                .testTag(OcTags.MEDIA_DISMISS)
+                .pointerInput(pageZoomed, dismissAt) {
+                    if (pageZoomed) return@pointerInput
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { change, amount ->
+                            change.consume()
+                            scope.launch { drag.snapTo((drag.value + amount).coerceAtLeast(0f)) }
+                        },
+                        onDragEnd = {
+                            scope.launch {
+                                val dismiss = drag.value > dismissAt
+                                drag.animateTo(
+                                    targetValue = if (dismiss) viewportHeight.toFloat().coerceAtLeast(dismissAt) else 0f,
+                                    animationSpec = tween(if (dismiss) 160 else 220),
+                                )
+                                if (dismiss) onDismiss()
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch { drag.animateTo(0f, tween(220)) }
+                        },
+                    )
+                },
+        ) {
+            Box(Modifier.fillMaxSize().graphicsLayer { translationY = drag.value }) {
+                HorizontalPager(
+                    state = pager,
+                    modifier = Modifier.fillMaxSize(),
+                    key = { page -> images[page].key },
+                    userScrollEnabled = !pageZoomed,
+                ) { page ->
+                    PagerImage(images[page], onScale = { scale -> zoom[page] = scale })
+                }
+                val current = images[pager.currentPage.coerceIn(0, images.lastIndex)]
+                val messageId = current.messageId
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(OcSpace.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OcIconButton(
+                        Icons.Filled.Close,
+                        contentDescription = "Close media",
+                        onClick = onDismiss,
+                        tint = Color.White,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (ask != null) {
+                        OcIconButton(
+                            Icons.AutoMirrored.Outlined.Chat,
+                            contentDescription = "Ask agent about this image",
+                            onClick = { ask(current) },
+                            tint = Color.White,
+                            modifier = Modifier.testTag(OcTags.MEDIA_ASK),
+                        )
+                    }
+                    OcIconButton(
+                        Icons.Filled.Download,
+                        contentDescription = "Save image",
+                        onClick = { save(current) },
+                        tint = Color.White,
+                        modifier = Modifier.testTag(OcTags.MEDIA_ACTION_SAVE),
+                    )
+                    OcIconButton(
+                        Icons.Filled.Share,
+                        contentDescription = "Share image",
+                        onClick = { share(current) },
+                        tint = Color.White,
+                        modifier = Modifier.testTag(OcTags.MEDIA_ACTION_SHARE),
+                    )
+                    if (messageId != null && onOpenMessage != null) {
+                        OcIconButton(
+                            Icons.Outlined.ChatBubbleOutline,
+                            contentDescription = "Open message",
+                            onClick = { onOpenMessage(messageId) },
+                            tint = Color.White,
+                            modifier = Modifier.testTag(OcTags.MEDIA_ACTION_OPEN),
+                        )
+                    }
+                    Text(
+                        "${pager.currentPage + 1} / ${images.size}",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(OcRadius.control))
+                            .background(Color.Black.copy(alpha = 0.5f))
+                            .padding(horizontal = OcSpace.md, vertical = OcSpace.xs),
+                    )
+                }
                 if (pageZoomed) {
                     Text(
                         "Pinch to zoom out",
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = Color.White.copy(alpha = 0.8f),
                         fontSize = 11.sp,
-                        modifier = Modifier.padding(end = OcSpace.sm),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = OcSize.appBar)
+                            .clip(RoundedCornerShape(OcRadius.control))
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .padding(horizontal = OcSpace.md, vertical = OcSpace.xs),
                     )
                 }
-                OcIconButton(
-                    Icons.Filled.Download,
-                    contentDescription = "Save image",
-                    onClick = { save(current) },
-                    tint = Color.White,
-                    modifier = Modifier.testTag(OcTags.MEDIA_ACTION_SAVE),
-                )
-                OcIconButton(
-                    Icons.Filled.Share,
-                    contentDescription = "Share image",
-                    onClick = { share(current) },
-                    tint = Color.White,
-                    modifier = Modifier.testTag(OcTags.MEDIA_ACTION_SHARE),
-                )
-                if (messageId != null && onOpenMessage != null) {
-                    OcIconButton(
-                        Icons.Outlined.ChatBubbleOutline,
-                        contentDescription = "Open message",
-                        onClick = { onOpenMessage(messageId) },
-                        tint = Color.White,
-                        modifier = Modifier.testTag(OcTags.MEDIA_ACTION_OPEN),
-                    )
+                if (images.size > 1) {
+                    LazyRow(
+                        state = strip,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(vertical = OcSpace.sm)
+                            .testTag(OcTags.MEDIA_STRIP),
+                        contentPadding = PaddingValues(horizontal = OcSpace.md),
+                        horizontalArrangement = Arrangement.spacedBy(OcSpace.sm),
+                    ) {
+                        items(count = images.size, key = { index -> images[index].key }) { index ->
+                            MediaThumb(
+                                image = images[index],
+                                selected = index == pager.currentPage,
+                                modifier = Modifier
+                                    .size(StripThumb)
+                                    .testTag("${OcTags.MEDIA_STRIP_ITEM}.$index"),
+                                onClick = { scope.launch { pager.animateScrollToPage(index) } },
+                            )
+                        }
+                    }
                 }
-                Text(
-                    "${pager.currentPage + 1} / ${images.size}",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(OcRadius.control))
-                        .background(Color.Black.copy(alpha = 0.5f))
-                        .padding(horizontal = OcSpace.md, vertical = OcSpace.xs),
-                )
             }
         }
     }
@@ -304,6 +416,7 @@ private fun MediaActionMenu(
     onSave: (MediaImage) -> Unit,
     onShare: (MediaImage) -> Unit,
     onOpenMessage: ((String) -> Unit)?,
+    onAsk: ((MediaImage) -> Unit)? = null,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
@@ -322,6 +435,16 @@ private fun MediaActionMenu(
                 onShare(image)
             },
         )
+        if (onAsk != null) {
+            DropdownMenuItem(
+                text = { Text("Ask agent about this image") },
+                modifier = Modifier.testTag(OcTags.MEDIA_ASK),
+                onClick = {
+                    onDismiss()
+                    onAsk(image)
+                },
+            )
+        }
         val messageId = image.messageId
         if (messageId != null && onOpenMessage != null) {
             DropdownMenuItem(
