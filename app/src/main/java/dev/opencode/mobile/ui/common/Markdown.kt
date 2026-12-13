@@ -1,6 +1,10 @@
 package dev.opencode.mobile.ui.common
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,21 +13,34 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -37,15 +54,24 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.opencode.mobile.data.net.FileWriter
+import dev.opencode.mobile.ui.chat.RemoteImagePolicy
+import dev.opencode.mobile.ui.chat.RemoteImages
+import dev.opencode.mobile.ui.theme.OcRadius
 import dev.opencode.mobile.ui.theme.OcTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-private sealed class Block {
+internal sealed class Block {
     data class Code(val language: String?, val code: String) : Block()
     data class Paragraph(val lines: List<String>) : Block()
     data class Table(val header: List<String>, val rows: List<List<String>>) : Block()
     data class ListRow(val level: Int, val marker: String, val text: String) : Block()
     data class Heading(val level: Int, val text: String) : Block()
     data class Quote(val lines: List<String>) : Block()
+    data class Image(val alt: String, val url: String) : Block()
+    /** Images beyond [MarkdownImages.MAX_PER_MESSAGE], collapsed into one line. */
+    data class ImageOverflow(val count: Int) : Block()
     data object Rule : Block()
 }
 
@@ -53,11 +79,12 @@ private val listRegex = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)$")
 private val tableSeparatorRegex = Regex("^\\s*\\|?[\\s:|-]+\\|?\\s*$")
 private val headingRegex = Regex("^(#{1,6})\\s+(.*\\S)\\s*$")
 private val ruleRegex = Regex("^(-{3,}|\\*{3,}|_{3,})$")
+private val imageRegex = Regex("!\\[([^\\]]*)\\]\\(([^)\\s]+)\\)")
 
 private fun splitTableRow(line: String): List<String> =
     line.trim().trim('|').split('|').map { it.trim() }
 
-private fun parseBlocks(markdown: String): List<Block> {
+internal fun parseBlocks(markdown: String): List<Block> {
     val blocks = mutableListOf<Block>()
     val para = mutableListOf<String>()
     var inFence = false
@@ -67,10 +94,8 @@ private fun parseBlocks(markdown: String): List<Block> {
     var index = 0
 
     fun flushPara() {
-        if (para.isNotEmpty()) {
-            blocks.add(Block.Paragraph(para.toList()))
-            para.clear()
-        }
+        if (para.isNotEmpty()) flushParagraphLines(para, blocks)
+        para.clear()
     }
 
     while (index < lines.size) {
@@ -150,7 +175,63 @@ private fun parseBlocks(markdown: String): List<Block> {
     }
     flushPara()
     if (inFence) blocks.add(Block.Code(fenceLang, fence.joinToString("\n")))
-    return blocks
+    return capImages(blocks)
+}
+
+/**
+ * Emits a paragraph's lines, splitting `![alt](url)` occurrences into image blocks so an image on
+ * its own line (or inline in prose) renders as an image and the text keeps stream order.
+ */
+private fun flushParagraphLines(lines: List<String>, blocks: MutableList<Block>) {
+    val text = mutableListOf<String>()
+    fun flushText() {
+        if (text.isNotEmpty()) {
+            blocks.add(Block.Paragraph(text.toList()))
+            text.clear()
+        }
+    }
+    for (line in lines) {
+        val matches = imageRegex.findAll(line).toList()
+        if (matches.isEmpty()) {
+            text.add(line)
+            continue
+        }
+        var cursor = 0
+        for (match in matches) {
+            val before = line.substring(cursor, match.range.first)
+            if (before.isNotBlank()) text.add(before)
+            flushText()
+            blocks.add(Block.Image(match.groupValues[1], match.groupValues[2]))
+            cursor = match.range.last + 1
+        }
+        val after = line.substring(cursor)
+        if (after.isNotBlank()) text.add(after)
+    }
+    flushText()
+}
+
+/** Keeps the first [MarkdownImages.MAX_PER_MESSAGE] images and reports the rest once. */
+internal fun capImages(blocks: List<Block>): List<Block> {
+    val images = blocks.count { it is Block.Image }
+    if (images <= MarkdownImages.MAX_PER_MESSAGE) return blocks
+    val extra = images - MarkdownImages.MAX_PER_MESSAGE
+    val capped = mutableListOf<Block>()
+    var seen = 0
+    var overflowAdded = false
+    for (block in blocks) {
+        if (block is Block.Image) {
+            if (seen < MarkdownImages.MAX_PER_MESSAGE) {
+                capped.add(block)
+                seen++
+            } else if (!overflowAdded) {
+                capped.add(Block.ImageOverflow(extra))
+                overflowAdded = true
+            }
+        } else {
+            capped.add(block)
+        }
+    }
+    return capped
 }
 
 @Composable
@@ -158,6 +239,10 @@ fun MarkdownText(
     markdown: String,
     modifier: Modifier = Modifier,
     bodySize: TextUnit = 15.sp,
+    /** Path of the rendered document: relative image URLs resolve against its folder when set. */
+    imageBasePath: String? = null,
+    /** Reads a project image (path already resolved by [MarkdownImages]); null keeps alt text. */
+    loadProjectImage: (suspend (String) -> Bitmap?)? = null,
 ) {
     val blocks = remember(markdown) { parseBlocks(markdown) }
     val codeColor = MaterialTheme.colorScheme.primary
@@ -206,6 +291,18 @@ fun MarkdownText(
                         )
                     }
                 }
+                is Block.Image -> MarkdownImage(
+                    alt = block.alt,
+                    url = block.url,
+                    bodySize = bodySize,
+                    imageBasePath = imageBasePath,
+                    loadProjectImage = loadProjectImage,
+                )
+                is Block.ImageOverflow -> Text(
+                    text = "${block.count} more image${if (block.count == 1) "" else "s"} not shown",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = bodySize, color = OcTheme.colors.textSecondary),
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp),
+                )
                 is Block.Heading -> Text(
                     text = renderInline(block.text, codeColor, linkColor),
                     style = MaterialTheme.typography.bodyMedium.copy(
@@ -306,12 +403,18 @@ private fun renderInline(line: String, codeColor: Color, linkColor: Color): Anno
         when {
             imageUrl.isNotEmpty() -> {
                 val label = match.groupValues[1].ifBlank { imageUrl }
-                withLink(
-                    LinkAnnotation.Url(
-                        imageUrl,
-                        TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
-                    ),
-                ) { append(label) }
+                // Lists/tables/headings can't hold a block image; link only sources the app may
+                // actually open (no javascript:/file:, no remote URL with credentials).
+                if (MarkdownImages.classify(imageUrl, basePath = null) != null) {
+                    withLink(
+                        LinkAnnotation.Url(
+                            imageUrl,
+                            TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+                        ),
+                    ) { append(label) }
+                } else {
+                    append(label)
+                }
             }
             linkUrl.isNotEmpty() -> withLink(
                 LinkAnnotation.Url(
@@ -353,9 +456,108 @@ private fun renderInline(line: String, codeColor: Color, linkColor: Color): Anno
     }
 }
 
+/**
+ * One Markdown image block: bounded height/width, rounded, tappable for the shared zoom viewer.
+ * Loading goes through the shared [RemoteImages] LRU for data:/http(s); project files come from
+ * [loadProjectImage]. No source, or a failed decode, falls back to the alt/link text.
+ */
+@Composable
+private fun MarkdownImage(
+    alt: String,
+    url: String,
+    bodySize: TextUnit,
+    imageBasePath: String?,
+    loadProjectImage: (suspend (String) -> Bitmap?)?,
+) {
+    val source = remember(url, imageBasePath) { MarkdownImages.classify(url, imageBasePath) }
+    val label = alt.ifBlank { url }
+    val linkColor = MaterialTheme.colorScheme.primary
+    val context = LocalContext.current.applicationContext
+    val loaded by produceState<ImageLoad?>(initialValue = null, source) {
+        val bitmap = when (val src = source) {
+            null -> null
+            is MarkdownImageSource.Data -> RemoteImages.load(context, src.url)
+            is MarkdownImageSource.Remote -> RemoteImages.load(context, src.url)
+            is MarkdownImageSource.Project -> loadProjectImage?.invoke(src.path)
+        }
+        value = ImageLoad(bitmap)
+    }
+    val bitmap = loaded?.bitmap
+    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
+        when {
+            loaded == null && source != null -> Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+                    .clip(RoundedCornerShape(OcRadius.card))
+                    .background(OcTheme.colors.surfaceVariant.copy(alpha = 0.5f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(color = OcTheme.colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            }
+            bitmap == null -> Text(
+                text = imageFallback(label, url, linkColor),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = bodySize, color = MaterialTheme.colorScheme.onSurface),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            else -> {
+                var viewer by rememberSaveable(url) { mutableStateOf(false) }
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = label,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .clip(RoundedCornerShape(OcRadius.card))
+                        .background(OcTheme.colors.surfaceVariant.copy(alpha = 0.3f))
+                        .clickable { viewer = true },
+                )
+                if (viewer) ImageViewerDialog(bitmap = bitmap, filename = label, onDismiss = { viewer = false })
+            }
+        }
+    }
+}
+
+private class ImageLoad(val bitmap: Bitmap?)
+
+/** Alt text, linkable only for sources the app may open; unsafe schemes stay plain text. */
+private fun imageFallback(label: String, url: String, linkColor: Color): AnnotatedString = buildAnnotatedString {
+    if (RemoteImagePolicy.isAllowed(url)) {
+        withLink(
+            LinkAnnotation.Url(
+                url,
+                TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+            ),
+        ) { append(label) }
+    } else {
+        append(label)
+    }
+}
+
+/** Reads and downsamples a project image for the preview; same 1600 px target as chat images. */
+suspend fun loadProjectImage(writer: FileWriter, path: String, projectDir: String?): Bitmap? =
+    withContext(Dispatchers.IO) {
+        val bytes = (writer.readBytes(path, projectDir, RemoteImagePolicy.MAX_BYTES) as? FileWriter.BytesResult.Ok)
+            ?.bytes ?: return@withContext null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+        if (RemoteImagePolicy.tooManyPixels(bounds.outWidth, bounds.outHeight)) return@withContext null
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = RemoteImagePolicy.sampleSize(bounds.outWidth, bounds.outHeight)
+        }
+        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }.getOrNull()
+    }
+
 /** Scrollable, selectable read-only preview. Shared by the file viewer and the editor's preview pane. */
 @Composable
-fun MarkdownPreview(markdown: String, modifier: Modifier = Modifier) {
+fun MarkdownPreview(
+    markdown: String,
+    modifier: Modifier = Modifier,
+    imageBasePath: String? = null,
+    loadProjectImage: (suspend (String) -> Bitmap?)? = null,
+) {
     Box(
         modifier
             .fillMaxSize()
@@ -366,6 +568,8 @@ fun MarkdownPreview(markdown: String, modifier: Modifier = Modifier) {
             MarkdownText(
                 markdown = markdown,
                 bodySize = 15.sp,
+                imageBasePath = imageBasePath,
+                loadProjectImage = loadProjectImage,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             )
         }

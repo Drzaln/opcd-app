@@ -1,5 +1,6 @@
 package dev.opencode.mobile.ui.file
 
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -83,6 +84,7 @@ import dev.opencode.mobile.ui.common.OcIconButton
 import dev.opencode.mobile.ui.common.SavedCopyNote
 import dev.opencode.mobile.ui.common.StatusPill
 import dev.opencode.mobile.ui.common.languageForPath
+import dev.opencode.mobile.ui.common.loadProjectImage
 import dev.opencode.mobile.ui.common.shareText
 import dev.opencode.mobile.ui.theme.OcSize
 import dev.opencode.mobile.ui.theme.OcSpace
@@ -191,6 +193,9 @@ fun FileViewerScreen(
     val ui by vm.ui.collectAsState()
     val scope = rememberCoroutineScope()
     val writer = remember(server) { FileWriter(server, app.repository.apiFor(server)) }
+    val projectImageLoader: suspend (String) -> Bitmap? = remember(writer, appVm) {
+        { imagePath -> loadProjectImage(writer, imagePath, appVm.currentDirectory.value) }
+    }
     var downloading by remember { mutableStateOf(false) }
     var downloadError by remember { mutableStateOf<String?>(null) }
     val previewKind = remember(path) { PreviewPolicy.kindFor(path) }
@@ -382,7 +387,11 @@ fun FileViewerScreen(
                             projectDir = { appVm.currentDirectory.value },
                             modifier = Modifier.fillMaxSize(),
                         )
-                        isMarkdown && preview -> MarkdownPreview(text)
+                        isMarkdown && preview -> MarkdownPreview(
+                            markdown = text,
+                            imageBasePath = path,
+                            loadProjectImage = projectImageLoader,
+                        )
                         isImage && preview -> ImagePreview(
                             path = path,
                             server = server,

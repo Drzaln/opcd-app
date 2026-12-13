@@ -1126,7 +1126,12 @@ fun EditorPreviewPane(vm: EditorViewModel, modifier: Modifier = Modifier) {
             preview.text == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
             }
-            else -> MarkdownPreview(preview.text!!, Modifier.fillMaxSize())
+            else -> MarkdownPreview(
+                markdown = preview.text!!,
+                modifier = Modifier.fillMaxSize(),
+                imageBasePath = preview.path,
+                loadProjectImage = vm::loadPreviewImage,
+            )
         }
     }
 }
