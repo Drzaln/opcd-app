@@ -46,6 +46,9 @@ interface OpenCodeV1Api {
     @GET("global/health")
     suspend fun health(): Health
 
+    @GET("mcp")
+    suspend fun mcp(): kotlinx.serialization.json.JsonElement
+
     @GET("project")
     suspend fun projects(): List<Project>
 

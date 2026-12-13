@@ -17,7 +17,6 @@ object OcTags {
     const val CHAT_SEND = "oc.chat.send"
     const val CHAT_STOP = "oc.chat.stop"
     const val CHAT_MEDIA = "oc.chat.media"
-
     const val MEDIA_GRID = "oc.media.grid"
 
     const val CODE_TREE = "oc.code.tree"
@@ -29,6 +28,8 @@ object OcTags {
 
     const val FILES_LIST = "oc.files.list"
     const val FILES_SEARCH = "oc.files.search"
+
+    const val SETTINGS_MCP = "oc.settings.mcp"
 
     const val SEARCH = "oc.search"
 

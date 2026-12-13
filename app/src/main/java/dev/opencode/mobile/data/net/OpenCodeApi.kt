@@ -143,6 +143,12 @@ class OpenCodeApi(
         Protocol.V2 -> v2.projects().arrayOrData().mapNotNull { e -> e.asObjectOrNull()?.let { mapProject(it) } }
     }
 
+    /** MCP servers and their connection state. Throws on 404 for servers that don't expose it. */
+    suspend fun mcpServers(directory: String?): List<dev.opencode.mobile.data.model.McpServerInfo> = when (protocol()) {
+        Protocol.V1 -> mcpServersV1(v1.mcp())
+        Protocol.V2 -> mcpServersV2(v2.mcp(directory))
+    }
+
     suspend fun currentProject(directory: String?): Project = when (protocol()) {
         Protocol.V1 -> v1.currentProject(directory)
         Protocol.V2 -> {

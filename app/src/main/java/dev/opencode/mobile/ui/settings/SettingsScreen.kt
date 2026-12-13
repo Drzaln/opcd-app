@@ -133,8 +133,8 @@ import java.util.UUID
 import kotlin.math.roundToInt
 
 /**
- * Settings: appearance, terminal profiles, notifications, the optional Mac helper, OpenCode Go,
- * security and About. Everything applies through ServerStore/AppViewModel flows, so the editor,
+ * Settings: appearance, terminal profiles, notifications, the optional Mac helper, MCP servers,
+ * OpenCode Go, security and About. Everything applies through ServerStore/AppViewModel flows, so the editor,
  * terminals and watcher pick changes up live. Sections live on one readable-width page; the back
  * arrow appears only when the screen was pushed (as a tab the bottom bar owns navigation).
  */
@@ -163,6 +163,7 @@ fun SettingsScreen(
 
     val notificationStatus by appVm.notificationStatus.collectAsState()
     val activeServer by appVm.activeServer.collectAsState()
+    val currentDirectory by appVm.currentDirectory.collectAsState()
     val helperState by appVm.helper.collectAsState()
     val update by appVm.update.collectAsState()
     val updateMessage by appVm.updateMessage.collectAsState()
@@ -377,6 +378,11 @@ fun SettingsScreen(
                     onUnpair = { confirmUnpair = true },
                     onRefresh = appVm::refreshHelper,
                 )
+            }
+
+            item { SectionHeader("MCP servers") }
+            item {
+                McpServersCard(app = app, server = activeServer, directory = currentDirectory)
             }
 
             item { SectionHeader("OpenCode Go") }

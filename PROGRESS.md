@@ -644,6 +644,24 @@ an MCP server inside the helper; all four phases done.
 - Inside a collapsed activity card, tool thumbnails appear after expanding it; the Media button is
   always one tap from the chat.
 
+**MCP status in Settings (`opencode-android-app-e7j`):** the app had no MCP visibility. `Settings →
+MCP servers` now lists every configured server with state and error text.
+- API: 2.x `GET /api/mcp` (envelope `data:[{name,status:{status,error?}}]`), 1.x `GET /mcp`
+  (`{name:{status,error?}}`); `data/net/McpStatus.kt` normalizes both (blank names dropped, unknown
+  status kept, sorted connected → needs_auth → needs_client_registration → failed → disabled → other).
+- UI: `ui/settings/McpServers.kt` — status dot + label, monospace name, error capped at 3 lines with
+  Show more/less; refresh button; "No MCP servers configured" / "no MCP status route" states; last
+  list kept on refresh failure. Loads on open and when server/directory changes; no polling.
+- Verified against real opencode 2.5.1 on Medium_Tablet: `device` + `codebase-memory-mcp` Connected,
+  `chord` Failed with its full error; tag `oc.settings.mcp`. Unit tests `McpServersTest` cover both
+  wire shapes, ordering and malformed payloads.
+
+**Media zoom (`opencode-android-app-zzh`):** the full-screen media pager now supports pinch (1–6×),
+double-tap 1× ↔ 2.5×, clamped panning, and disables page swipes while zoomed (hint "Pinch to zoom
+out"). `transformable(canPan = { scale > 1 })` is essential: without it the transformable consumed
+horizontal drags at 1× and the pager never swiped. Verified on Medium_Tablet (swipe 1/2 → 2/2 at 1×,
+stays put while zoomed, resumes after zoom-out).
+
 ### iOS simulators — slice 1 (`opencode-android-app-scg`)
 
 Asked after Phase 2: "is it possible to have iOS simulator with simslim like the android emulator?"

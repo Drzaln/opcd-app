@@ -517,3 +517,10 @@ data class UsageWindow(
     val percent: Int = 0,
     val resetsAt: String? = null,
 )
+
+/** One configured MCP server as the server reports it (`/api/mcp`, `/mcp`). */
+data class McpServerInfo(
+    val name: String = "",
+    val status: String = "",
+    val error: String? = null,
+)

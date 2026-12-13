@@ -24,6 +24,9 @@ interface OpenCodeV2Api {
     @GET("api/info")
     suspend fun info(): JsonElement
 
+    @GET("api/mcp")
+    suspend fun mcp(@Query("location[directory]") directory: String? = null): JsonElement
+
     @GET("api/location")
     suspend fun location(@Query("location[directory]") directory: String? = null): JsonElement
 
