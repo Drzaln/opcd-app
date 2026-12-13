@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.LastPage
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -77,6 +76,7 @@ import dev.opencode.mobile.ui.common.DragGrip
 import dev.opencode.mobile.ui.common.HorizontalSplit
 import dev.opencode.mobile.ui.common.LocalNavRail
 import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.OcIcons
 import dev.opencode.mobile.ui.common.OcSheet
 import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.OnAppShortcut
@@ -878,7 +878,7 @@ private fun LayoutToggles(
         )
         if (showChat) {
             OcIconButton(
-                icon = Icons.AutoMirrored.Outlined.LastPage,
+                icon = OcIcons.RightSidebar,
                 contentDescription = if (chat) "Hide agent chat" else "Show agent chat",
                 onClick = onChat,
                 tint = if (chat) c.link else c.textSecondary,

@@ -187,8 +187,9 @@ Single `:app` module. No DI framework.
   Code side column (≥1000 dp, `Chat | Device`) or bottom-panel tab (720–999 dp); it shares the chat
   VM and must never move keyboard focus/IME/caret while streaming or resizing. The dock is **off by
   default** (`ServerStore.codeChatDock`): Settings → Appearance → "Agent chat in Code" enables it,
-  the Code header toggle uses the right-sidebar (`LastPage`) icon, and Ask agent opens the session
-  chat instead when the dock is off. See PROGRESS.md "Code editor (Phase 1)" and "Phase 2 design".
+  the Code header toggle uses the custom `OcIcons.RightSidebar` icon (right column filled), and Ask
+  agent opens the session chat instead when the dock is off. See PROGRESS.md "Code editor (Phase 1)"
+  and "Phase 2 design".
 - `helper/` (Node/TS, optional Mac daemon): pairing + bearer tokens, a `typescript-language-server`
   relay, Prettier/ESLint format-on-save and Metro (`helper/src/metro.ts`, one process per project root,
   owned by the helper) over one WebSocket. App side: `data/net/HelperClient.kt` (`HelperManager`,

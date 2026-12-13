@@ -35,7 +35,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.outlined.LastPage
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Computer
@@ -114,6 +113,7 @@ import dev.opencode.mobile.ui.common.KeyboardShortcutsDialog
 import dev.opencode.mobile.ui.common.LocalToaster
 import dev.opencode.mobile.ui.common.OcCard
 import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.OcIcons
 import dev.opencode.mobile.ui.common.OcSheet
 import dev.opencode.mobile.ui.common.SectionHeader
 import dev.opencode.mobile.ui.common.Segmented
@@ -633,7 +633,7 @@ private fun AppearanceCard(
         )
         HorizontalDivider(color = OcTheme.colors.borderSoft)
         SwitchRow(
-            icon = Icons.AutoMirrored.Outlined.LastPage,
+            icon = OcIcons.RightSidebar,
             title = "Agent chat in Code",
             description = "Right-side chat sidebar in the Code tab (tablet/landscape). Off by default; Ask agent opens the session chat instead.",
             checked = codeChatDock,
