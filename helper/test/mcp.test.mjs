@@ -19,6 +19,9 @@ import {
 } from "../dist/test/mcp/commands.js"
 import { pngSize, runBounded } from "../dist/test/mcp/deviceExec.js"
 import {
+  PINCH_DEFAULTS, TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP, parseDisplaySize, pinchPlan, scrcpyTouchMessage,
+} from "../dist/test/mcp/gestures.js"
+import {
   noWebViewError, pageTargets, parseForwardPort, parsePid, parseTargets, pickTarget, shapeEvalResult, targetLines,
 } from "../dist/test/mcp/cdp.js"
 
@@ -299,6 +302,88 @@ test("swipe geometry for directions and points", () => {
   assert.equal(swipeArgs({ x: 1, y: 2 }, { x: 3, y: 4 }, 99999)[6], "5000")
 })
 
+// ── Pinch ─────────────────────────────────────────────────────────────────────────────────────
+
+test("pinch defaults: screen centre, 200→600 px horizontal, 300 ms", () => {
+  const screen = { width: 1280, height: 800 }
+  const plan = pinchPlan(screen)
+  assert.deepEqual(plan.center, { x: 640, y: 400 })
+  assert.deepEqual([plan.startDistance, plan.endDistance, plan.angle, plan.durationMs], [200, 600, 0, 300])
+  assert.deepEqual(plan.start, [{ x: 540, y: 400 }, { x: 740, y: 400 }])
+  assert.deepEqual(plan.end, [{ x: 340, y: 400 }, { x: 940, y: 400 }])
+  assert.equal(plan.frames.length, 11) // down + 9 moves + up (10 steps)
+  assert.deepEqual(plan.frames[0].touches.map((t) => [t.pointer, t.action, t.x, t.y]), [[1, 0, 540, 400], [2, 0, 740, 400]])
+  assert.deepEqual(plan.frames.at(-1).touches.map((t) => [t.pointer, t.action]), [[1, 1], [2, 1]])
+  assert.deepEqual(plan.frames.map((f) => f.atMs), [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300])
+  assert.deepEqual(plan.frames[5].touches.map((t) => [t.x, t.y]), [[440, 400], [840, 400]])
+  assert.equal(plan.clampedFrames, 0)
+  assert.deepEqual({ ...PINCH_DEFAULTS }, { startDistance: 200, endDistance: 600, angle: 0, durationMs: 300 })
+})
+
+test("pinch angle, zoom direction and duration are respected", () => {
+  const screen = { width: 1000, height: 2000 }
+  const vertical = pinchPlan(screen, { angle: 90 })
+  assert.deepEqual(vertical.start, [{ x: 500, y: 900 }, { x: 500, y: 1100 }])
+  assert.deepEqual(vertical.end, [{ x: 500, y: 700 }, { x: 500, y: 1300 }])
+  assert.deepEqual(pinchPlan(screen, { angle: 450 }).start, vertical.start) // 450° ≡ 90°
+  assert.deepEqual(pinchPlan(screen, { angle: -90 }).end, [{ x: 500, y: 1300 }, { x: 500, y: 700 }])
+  const diagonal = pinchPlan(screen, { angle: 45 })
+  assert.deepEqual(diagonal.start, [{ x: 429, y: 929 }, { x: 571, y: 1071 }])
+  const zoomOut = pinchPlan(screen, { startDistance: 600, endDistance: 200 })
+  assert.deepEqual(zoomOut.start, [{ x: 200, y: 1000 }, { x: 800, y: 1000 }])
+  assert.deepEqual(zoomOut.end, [{ x: 400, y: 1000 }, { x: 600, y: 1000 }])
+  const fast = pinchPlan(screen, { durationMs: 100 })
+  assert.equal(fast.durationMs, 100)
+  assert.equal(fast.frames.at(-1).atMs, 100)
+  assert.equal(fast.steps, 4) // at least 4 move intervals
+  const slow = pinchPlan(screen, { durationMs: 60_000 })
+  assert.equal(slow.durationMs, 5000)
+  assert.equal(slow.steps, 24)
+  assert.equal(pinchPlan(screen, { durationMs: 1 }).durationMs, 50)
+})
+
+test("pinch bounds-check the centre and start points, clamps the end", () => {
+  const screen = { width: 1280, height: 800 }
+  assert.throws(() => pinchPlan(screen, { center: { x: 1280, y: 400 } }), /center \(1280,400\) is outside the 1280×800 screen/)
+  assert.throws(() => pinchPlan(screen, { center: { x: -1, y: 100 } }), /outside the 1280×800 screen/)
+  assert.throws(() => pinchPlan(screen, { center: { x: "a", y: 1 } }), /center\.x must be a number/)
+  assert.throws(() => pinchPlan(screen, { center: { x: 10 } }), /center needs numeric x and y/)
+  assert.throws(() => pinchPlan({ width: 0, height: 0 }), /screen size is unknown/)
+  assert.throws(() => pinchPlan(screen, { center: { x: 10, y: 400 } }), /start points .* outside .* move center or lower startDistance/)
+  assert.throws(() => pinchPlan(screen, { startDistance: 0 }), /startDistance must be between 1 and 4000 px/)
+  assert.throws(() => pinchPlan(screen, { endDistance: 4001 }), /endDistance must be between 1 and 4000 px/)
+  assert.throws(() => pinchPlan(screen, { angle: "nope" }), /angle must be a number/)
+  const edge = pinchPlan({ width: 300, height: 300 }, { center: { x: 150, y: 150 }, startDistance: 100, endDistance: 600 })
+  assert.deepEqual(edge.end, [{ x: 0, y: 150 }, { x: 299, y: 150 }])
+  assert.ok(edge.clampedFrames > 0)
+  assert.equal(edge.frames.at(-1).touches[0].x, 0)
+})
+
+test("scrcpy touch messages carry both pointer ids and no mouse buttons", () => {
+  const size = { width: 1280, height: 800 }
+  const down = scrcpyTouchMessage(TOUCH_DOWN, 1, { x: 10, y: 20 }, size)
+  assert.equal(down.length, 32)
+  assert.deepEqual([down[0], down[1]], [2, 0]) // INJECT_TOUCH_EVENT, ACTION_DOWN
+  assert.equal(down.readBigUInt64BE(2), 1n)
+  assert.deepEqual([down.readInt32BE(10), down.readInt32BE(14)], [10, 20])
+  assert.deepEqual([down.readUInt16BE(18), down.readUInt16BE(20)], [1280, 800])
+  assert.equal(down.readUInt16BE(22), 0xffff)
+  assert.deepEqual([down.readUInt32BE(24), down.readUInt32BE(28)], [0, 0])
+  const up = scrcpyTouchMessage(TOUCH_UP, 2, { x: 1, y: 2 }, size)
+  assert.deepEqual([up[1], up.readBigUInt64BE(2), up.readUInt16BE(22)], [TOUCH_UP, 2n, 0])
+  assert.equal(scrcpyTouchMessage(TOUCH_MOVE, 2, { x: 1.4, y: 2.6 }, size).readInt32BE(10), 1)
+  assert.equal(scrcpyTouchMessage(TOUCH_MOVE, 2, { x: 1.4, y: 2.6 }, size).readInt32BE(14), 3)
+  assert.throws(() => scrcpyTouchMessage(3, 1, { x: 0, y: 0 }, size), /down \(0\), up \(1\) or move \(2\)/)
+  assert.throws(() => scrcpyTouchMessage(TOUCH_DOWN, -1, { x: 0, y: 0 }, size), /non-negative integer/)
+  assert.throws(() => scrcpyTouchMessage(TOUCH_DOWN, 1, { x: 0, y: 0 }, { width: 0, height: 0 }), /1–65535/)
+})
+
+test("parseDisplaySize reads the rotated display size", () => {
+  assert.deepEqual(parseDisplaySize("  init=2560x1600 320dpi cur=2560x1600 app=2560x1600 rng=1600x1600-2560x2560"), { width: 2560, height: 1600 })
+  assert.deepEqual(parseDisplaySize("Display: mDisplayId=0\n  init=1080x2400 cur=2400x1080 app=2400x1080"), { width: 2400, height: 1080 })
+  assert.equal(parseDisplaySize("Physical size: 1080x2400"), null)
+})
+
 // ── Logcat ────────────────────────────────────────────────────────────────────────────────────
 
 const LOGS = [
@@ -470,7 +555,7 @@ test("shapeEvalResult returns values and structured exceptions", () => {
 
 const MCP = fileURLToPath(new URL("../dist/mcp.mjs", import.meta.url))
 const EXPECTED_TOOLS = [
-  "devices", "snapshot", "ui_dump", "screenshot", "tap", "long_press", "swipe", "type_text", "key", "wait_for", "logcat", "crashes",
+  "devices", "snapshot", "ui_dump", "screenshot", "tap", "long_press", "swipe", "pinch", "type_text", "key", "wait_for", "logcat", "crashes",
   "emulator_list", "emulator_start", "emulator_stop", "sim_list", "sim_start", "sim_stop",
   "install", "launch", "stop_app", "clear_data", "grant", "set_window", "rotate", "dark_mode", "font_scale", "build_and_run",
   "webview_targets", "webview_eval",

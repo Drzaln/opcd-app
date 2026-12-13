@@ -15,6 +15,8 @@ import { listAvds } from "./emu.ts"
 import { isSimulator, listSims } from "./sim.ts"
 import { VERSION, checkRoot, emulators, runs, simulators } from "./server.ts"
 import { adbShell, adbText, dumpUiXml, safeSerial, screenshotPng, simctl, waitForBoot } from "./mcp/deviceExec.ts"
+import { parseDisplaySize, pinchPlan, scrcpyTouchMessage } from "./mcp/gestures.ts"
+import { ScrcpyControlSession } from "./screen.ts"
 import {
   type AmStartResult, type Rotation,
   amStartPlan, checkAppId, clamp, crashesFrom, darkModeArgs, effectiveWindow, filterLogcat, fontScaleArgs, fontScaleValue,
@@ -98,6 +100,16 @@ async function screenSizeOf(serial: string, toolName: string): Promise<{ width: 
   const px = size.override ?? size.physical
   if (!px) throw new Error(`${toolName} ${serial}: couldn't read the screen size (wm size)`)
   return px
+}
+
+/** The current (rotated) display size: `wm size` is the panel size, input coordinates follow rotation. */
+async function displaySizeOf(serial: string, toolName: string): Promise<{ width: number; height: number }> {
+  try {
+    const out = await adbShell(toolName, serial, ["dumpsys", "window", "displays"], { timeoutMs: 8000, maxBytes: 2 * 1024 * 1024 })
+    const size = parseDisplaySize(out)
+    if (size) return size
+  } catch { /* older/odder builds: fall back to wm size */ }
+  return screenSizeOf(serial, toolName)
 }
 
 async function focusedWindow(serial: string, toolName: string): Promise<string | null> {
@@ -329,6 +341,56 @@ server.registerTool("swipe", {
   const duration = clamp(Number(args.duration ?? 300), 50, 5000)
   await adbShell("swipe", serial, swipeArgs(points.from, points.to, duration))
   return { content: [t(`swiped (${points.from.x},${points.from.y}) → (${points.to.x},${points.to.y}) in ${duration} ms`)] }
+}))
+
+server.registerTool("pinch", {
+  title: "Pinch (two fingers)",
+  description: "Two-finger pinch/zoom around center: the pointers start startDistance apart and end endDistance apart, symmetrically, over durationMs. Spreading the fingers (start < end) zooms in; closing them zooms out. Injects through a control-only scrcpy server (adb input has no multi-touch), so it works on emulators and USB phones; needs scrcpy on the Mac.",
+  inputSchema: {
+    serial: z.string().optional(),
+    center: z.object({ x: z.number(), y: z.number() }).optional().describe("Screen point in px (default: the screen centre)"),
+    startDistance: z.number().optional().describe("Finger separation at the start in px (1–4000, default 200)"),
+    endDistance: z.number().optional().describe("Finger separation at the end in px (1–4000, default 600; more than start zooms in)"),
+    angle: z.number().optional().describe("Direction of the finger line in degrees, 0 = horizontal (default 0)"),
+    durationMs: z.number().optional().describe("Gesture duration in ms (50–5000, default 300)"),
+  },
+}, tool("pinch", async (args) => {
+  const serial = await resolveSerial(args.serial)
+  if (isSimulator(serial)) throw NOT_IOS("pinch", "multi-touch-injection")
+  const size = await displaySizeOf(serial, "pinch")
+  const plan = pinchPlan(size, {
+    center: args.center,
+    startDistance: args.startDistance,
+    endDistance: args.endDistance,
+    angle: args.angle,
+    durationMs: args.durationMs,
+  })
+  const started = Date.now()
+  const control = new ScrcpyControlSession(serial)
+  try {
+    await control.start()
+    const at = Date.now()
+    const send = (frame: (typeof plan.frames)[number]) => {
+      for (const touch of frame.touches) control.send(scrcpyTouchMessage(touch.action, touch.pointer, touch, size))
+    }
+    send(plan.frames[0])
+    for (const frame of plan.frames.slice(1)) {
+      const wait = at + frame.atMs - Date.now()
+      if (wait > 0) await sleep(wait)
+      send(frame)
+    }
+    await sleep(60)
+  } finally {
+    await control.stop()
+  }
+  const lines = [
+    `pinch ${serial}: ${plan.startDistance} → ${plan.endDistance} px at ${plan.angle}° around (${plan.center.x},${plan.center.y}) over ${plan.durationMs} ms`,
+    `screen: ${size.width}×${size.height} · ${plan.frames.length} frames · scrcpy control-only (no video)`,
+    `pointers: (${plan.start[0].x},${plan.start[0].y}) & (${plan.start[1].x},${plan.start[1].y}) → (${plan.end[0].x},${plan.end[0].y}) & (${plan.end[1].x},${plan.end[1].y})`,
+  ]
+  if (plan.clampedFrames) lines.push(`clamped: ${plan.clampedFrames} frame(s) had a finger on the screen edge (an end point leaves the display)`)
+  lines.push(`took ${Date.now() - started} ms`)
+  return { content: [t(lines.join("\n"))] }
 }))
 
 server.registerTool("type_text", {

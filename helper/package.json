@@ -15,7 +15,7 @@
     "build:mcp": "esbuild src/mcp.ts --bundle --platform=node --target=node20 --format=esm --packages=external --outfile=dist/mcp.mjs",
     "build:mock": "esbuild src/mock.ts --bundle --platform=node --target=node20 --format=esm --packages=external --outfile=dist/mock.mjs",
     "start": "npm run build --silent && node dist/helper.mjs",
-    "test": "npm run build --silent && esbuild src/screen.ts src/simscreen.ts src/adbqr.ts src/search.ts src/mock.ts src/mcp/selector.ts src/mcp/commands.ts src/mcp/deviceExec.ts src/mcp/cdp.ts --bundle --platform=node --format=esm --packages=external --outdir=dist/test --log-level=warning && node --test test/*.test.mjs"
+    "test": "npm run build --silent && esbuild src/screen.ts src/simscreen.ts src/adbqr.ts src/search.ts src/mock.ts src/mcp/selector.ts src/mcp/commands.ts src/mcp/deviceExec.ts src/mcp/cdp.ts src/mcp/gestures.ts --bundle --platform=node --format=esm --packages=external --outdir=dist/test --log-level=warning && node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=20"

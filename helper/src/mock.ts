@@ -20,10 +20,11 @@ const MAX_BODY = 64 * 1024
 const MAX_TEXT = 4000
 const MAX_MESSAGES = 100
 
-// Real 4x4 PNGs (solid red and blue): the app decodes and paints them, so a device check can tell
-// an image from a tree node. Kept inline so the fixture stays deterministic and disk-free.
-const TOOL_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGO442DyHxkzkC4AAOV4JPFi5agmAAAAAElFTkSuQmCC"
-const USER_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGPQ6LnzHxkzkC4AAFnHKPEgqUlNAAAAAElFTkSuQmCC"
+// 64×64 patterned PNGs (checkerboard + diagonal): the app decodes and paints them, a device check
+// can tell an image from a tree node, and pinch/zoom shows up in screenshots. Inline keeps the
+// fixture deterministic and disk-free.
+const TOOL_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABMUlEQVR42u2aywnDMBAFp5JUkWMOKStlpoAUkQ4cHDA4IiCEfrurd9BFOowwyLt6Gi6P27aP1/36Hdv7+TOO+V7rs/nsk+dNjN7AbD7HwrGJGR9gJp/z4r9NjPoAs/hYO5Oj+Vg7k6P5WDuTo/lYO5Oj+Viv0735WK/TvflYr9O9+Viv0735eOvdW/Px1ru35uOtd2/Nx1vv3pqP9/t8LR/v9/laPt7v87V8vN/na/lEy/hK+UTL+Er5RMv4SvlEy/hK+UTP/XN8ouf+OT7Rc/8cn+i5f47Pam+BKZ/V3gJTPqu9BaZ8VnsLTPnID5AfID9AfoD8APkB8gPkB8gPkB8gP0B+gPwA+QHyA+QHyA+QHyA/QH6A/AD5AfID5AfID5AfID9AfoD8APkB8gPC/xM+qFm+4kwQfYsAAAAASUVORK5CYII"
+const USER_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABL0lEQVR42u2aOwrDMBAF5xA+Rc6aI+YAqdOmSHDA4AiDEPrtrl6hRipGGORdPQ3btn32cbs/fuP5ev+NY77X+mw+++R5E6M3MJvPsXBsYsYHmMnnvHi1iVEfYBYfa2dyNB9rZ3I0H2tncjQfa2dyNB/rdbo3H+t1ujcf63W6Nx/rdbo3H2+9e2s+3nr31ny89e6t+Xjr3Vvz8X6fr+Xj/T5fy8f7fb6Wj/f7fC2faBlfKZ9oGV8pn2gZXymfaBlfKZ/ouX+OT/TcP8cneu6f4xM998/xWe0tMOWz2ltgyme1t8CUz2pvgSkf+QHyA+QHyA+QHyA/QH6A/AD5AfID5AfID5AfID9AfoD8APkB8gPkB8gPkB8gP0B+gPwA+QHyA+QHyA+QHyA/QH5A+H/CFzzqrICptHpeAAAAAElFTkSuQmCC"
 
 const PROJECT = { id: "prj_mock", worktree: DIR, vcs: "git", vcsDir: ".git", time: { created: T0, initialized: T0 } }
 

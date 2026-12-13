@@ -27,7 +27,7 @@ opencode mcp list          # → ✓ device
 ```
 
 Tools: `device_devices`, `device_snapshot` (tree + PNG), `device_ui_dump`, `device_screenshot`,
-`device_tap/long_press/swipe/type_text/key`, `device_wait_for`, `device_logcat`, `device_crashes`,
+`device_tap/long_press/swipe/pinch/type_text/key`, `device_wait_for`, `device_logcat`, `device_crashes`,
 `device_emulator_*`/`device_sim_*`, `device_install/launch/stop_app/clear_data/grant`,
 `device_set_window/rotate/dark_mode/font_scale`, `device_build_and_run`,
 `device_webview_targets`/`device_webview_eval`.
@@ -106,6 +106,11 @@ device_tap {selector: {id: "oc.chat.send"}}
 device_wait_for {selector: {id: "oc.chat.stop"}, timeoutMs: 15000}
 device_logcat {tag: "AndroidRuntime", sinceMs: 30000}
 ```
+
+- **Pinch/zoom** (media pager, maps): `device_pinch {center: {x: 1280, y: 800}, startDistance: 200,
+  endDistance: 600}` spreads two fingers (zoom in; reverse the distances to zoom out). It injects
+  through scrcpy, so it needs `scrcpy` on the Mac, and works on emulators and USB phones. Verify on a
+  patterned image — a solid colour looks identical when scaled.
 
 adb fallback:
 

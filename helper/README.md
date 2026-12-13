@@ -126,6 +126,7 @@ Tools (`serial` defaults to the only connected device; Android serials and simul
 | `screenshot` | PNG only, `maxWidth` 720 |
 | `tap`, `long_press` | Resolve exactly one node; 0/2+ fails with a candidate list. Reports the focused window after the tap |
 | `swipe` | `from`/`to` (point or selector) or `direction` up/down/left/right, `duration` |
+| `pinch` | Two-finger pinch around `center` (px, default screen centre): `startDistance` → `endDistance` (px, default 200 → 600; spreading zooms in), `angle` (default 0 = horizontal), `durationMs` (50–5000, default 300). Goes through a control-only scrcpy server because `adb input` has no multi-touch, so it works on emulators and USB phones; needs scrcpy on the Mac |
 | `type_text` | `adb input text` with shell escaping; newlines/tabs are rejected (use `key enter`) |
 | `key` | back, home, enter, tab, esc, delete, arrows, `ctrl+a…z/0-9`, `f1…f12` |
 | `wait_for` | Polls the tree every 500 ms for a selector (or its disappearance with `gone`) |

@@ -9,6 +9,7 @@ import { existsSync } from "node:fs"
 import { createServer, connect, type Socket } from "node:net"
 import { randomBytes } from "node:crypto"
 import { findAdb } from "./adb.ts"
+import { scrcpyTouchMessage, type TouchAction } from "./mcp/gestures.ts"
 
 export const KIND_CONFIG = 1
 export const KIND_FRAME = 2
@@ -41,23 +42,11 @@ async function scrcpyVersion(): Promise<string> {
 // ── Control messages (scrcpy protocol) ──────────────────────────────────────────────────────────
 
 const TYPE_INJECT_KEYCODE = 0
-const TYPE_INJECT_TOUCH = 2
 export const KEYS: Record<string, number> = { back: 4, home: 3, recents: 187, menu: 82, power: 26, volumeUp: 24, volumeDown: 25 }
 
 /** INJECT_TOUCH_EVENT: 32 bytes. action 0 down, 1 up, 2 move; coordinates in video pixels. */
 export function touchMessage(action: number, pointerId: number, x: number, y: number, width: number, height: number): Buffer {
-  const b = Buffer.alloc(32)
-  b.writeUInt8(TYPE_INJECT_TOUCH, 0)
-  b.writeUInt8(action, 1)
-  b.writeBigUInt64BE(BigInt(pointerId) & 0xffffffffffffffffn, 2)
-  b.writeInt32BE(Math.round(x), 10)
-  b.writeInt32BE(Math.round(y), 14)
-  b.writeUInt16BE(width & 0xffff, 18)
-  b.writeUInt16BE(height & 0xffff, 20)
-  b.writeUInt16BE(action === 1 ? 0 : 0xffff, 22) // pressure 1.0 (0 on up)
-  b.writeUInt32BE(action === 1 ? 0 : 1, 24) // action button: primary
-  b.writeUInt32BE(action === 1 ? 0 : 1, 28) // buttons
-  return b
+  return scrcpyTouchMessage(action as TouchAction, pointerId, { x, y }, { width, height })
 }
 
 /** INJECT_KEYCODE: 14 bytes (down + up = a press). */
@@ -147,6 +136,104 @@ function readExactly(sock: Socket, n: number, timeoutMs: number): Promise<{ head
     sock.once("close", onEnd)
     sock.once("error", onEnd)
   })
+}
+
+/**
+ * A control-only scrcpy server (video=false, audio=false): one forwarded abstract socket that accepts
+ * 32-byte INJECT_TOUCH_EVENT messages, no encoder and no video socket. Used by the MCP pinch tool,
+ * because `adb input` has no multi-touch. The server exits when the socket closes; cleanup=true removes
+ * the pushed jar on the device.
+ */
+export class ScrcpyControlSession {
+  private proc: ChildProcess | null = null
+  private socket: Socket | null = null
+  private port = 0
+  private closed = false
+  private serverLog: string[] = []
+
+  constructor(readonly serial: string) {}
+
+  async start() {
+    const server = findScrcpyServer()
+    if (!server) throw new Error(`scrcpy on ${this.serial}: scrcpy-server isn't installed on the Mac (brew install scrcpy) — needed for multi-touch`)
+    const adbBin = findAdb()
+    if (!adbBin) throw new Error(`scrcpy on ${this.serial}: adb not found — install Android platform-tools`)
+    const version = await scrcpyVersion().catch((e: any) => { throw new Error(`scrcpy on ${this.serial}: ${e?.message ?? e}`) })
+    const scid = (randomBytes(4).readUInt32BE(0) & 0x7fffffff).toString(16).padStart(8, "0")
+    const alive = () => { if (this.closed) throw new Error(`scrcpy on ${this.serial}: stopped`) }
+    try {
+      await adb(this.serial, ["push", server, "/data/local/tmp/scrcpy-server.jar"], 60_000)
+      alive()
+      const port = await freePort()
+      alive()
+      await adb(this.serial, ["forward", `tcp:${port}`, `localabstract:scrcpy_${scid}`])
+      this.port = port
+      if (this.closed) { adb(this.serial, ["forward", "--remove", `tcp:${port}`]).catch(() => {}); alive() }
+    } catch (e: any) {
+      await this.stop()
+      throw new Error(`scrcpy on ${this.serial}: ${e?.message ?? e}`)
+    }
+    const args = [
+      "-s", this.serial, "shell",
+      "CLASSPATH=/data/local/tmp/scrcpy-server.jar", "app_process", "/", "com.genymobile.scrcpy.Server", version,
+      `scid=${scid}`, "log_level=warn", "video=false", "audio=false", "control=true", "tunnel_forward=true",
+      "send_device_meta=false", "send_stream_meta=false", "send_frame_meta=false", "send_dummy_byte=true",
+      "stay_awake=false", "power_on=false", "clipboard_autosync=false", "power_off_on_close=false", "cleanup=true",
+    ]
+    this.proc = spawn(adbBin, args, { stdio: ["ignore", "pipe", "pipe"] })
+    const log = (c: Buffer) => { for (const l of String(c).split("\n")) if (l.trim()) { this.serverLog.push(l.trim()); if (this.serverLog.length > 20) this.serverLog.shift() } }
+    this.proc.stdout!.on("data", log)
+    this.proc.stderr!.on("data", log)
+    this.proc.on("error", (e) => { this.serverLog.push(String(e)); if (this.serverLog.length > 20) this.serverLog.shift() })
+    this.proc.on("exit", () => { if (!this.socket) this.proc = null })
+
+    // With adb forward, connect() succeeds even before the server listens; the dummy byte says the
+    // real socket is up. Retry (adbd closes the TCP connection while there is no listener) for ~20 s,
+    // long enough for a cold app_process start on a phone.
+    const deadline = Date.now() + 20_000
+    let socket: Socket | null = null
+    while (!this.closed && Date.now() < deadline) {
+      const s = await new Promise<Socket | null>((r) => { const c = connect(this.port, "127.0.0.1", () => r(c)); c.once("error", () => r(null)) })
+      if (s) {
+        try { await readExactly(s, 1, 4000); socket = s; break } catch { s.destroy() }
+      }
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    if (!socket) {
+      const why = this.serverLog.slice(-3).join(" · ")
+      await this.stop()
+      throw new Error(`scrcpy on ${this.serial}: the control-only server didn't start within 20 s${why ? `: ${why}` : ""}`)
+    }
+    if (this.closed) { socket.destroy(); alive() }
+    this.socket = socket
+    socket.on("error", () => {})
+    socket.on("close", () => { this.socket = null })
+  }
+
+  /** Writes one scrcpy control message (a 32-byte touch event from gestures.ts). */
+  send(message: Buffer) {
+    if (!this.socket) throw new Error(`scrcpy on ${this.serial}: the control socket is closed`)
+    this.socket.write(message)
+  }
+
+  /** Flushes the last frames (FIN) before killing adb and removing the forward. */
+  async stop() {
+    if (this.closed) return
+    this.closed = true
+    const socket = this.socket
+    this.socket = null
+    if (socket) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 400)
+        socket.end(() => { clearTimeout(timer); resolve() })
+      })
+      socket.destroy()
+    }
+    const proc = this.proc
+    this.proc = null
+    try { proc?.kill("SIGTERM") } catch { /* already gone */ }
+    if (this.port) await adb(this.serial, ["forward", "--remove", `tcp:${this.port}`]).catch(() => {})
+  }
 }
 
 export interface ScreenOptions { maxSize: number; bitRate: number; maxFps: number }
