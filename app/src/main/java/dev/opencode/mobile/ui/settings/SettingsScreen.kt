@@ -1182,7 +1182,7 @@ private fun SecurityCard(
         SettingRow(
             icon = Icons.Filled.VpnKey,
             title = "Stored credentials",
-            description = "Server passwords, the OpenCode Go key and the Mac helper token are kept in app-private storage. They are never written to logs or notifications.",
+            description = "Server passwords, the OpenCode Go key, the Mac helper token and terminal profile environment values are encrypted with a key held in the Android Keystore. They are never written to logs or notifications. Backups can't decrypt them after a restore, so re-enter the credentials then.",
         )
         HorizontalDivider(color = c.borderSoft)
         SettingRow(

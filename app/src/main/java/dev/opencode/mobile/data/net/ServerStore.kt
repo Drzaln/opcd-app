@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.opencode.mobile.data.security.KeystoreSecretCipher
+import dev.opencode.mobile.data.security.SecretBox
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -22,7 +24,10 @@ data class ServerConfig(
     val password: String = "",
 )
 
-class ServerStore(private val context: Context) {
+class ServerStore(
+    private val context: Context,
+    private val secretBox: SecretBox = SecretBox(KeystoreSecretCipher()),
+) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -52,8 +57,16 @@ class ServerStore(private val context: Context) {
     private val appShortcutsKey = androidx.datastore.preferences.core.booleanPreferencesKey("navigation_shortcuts")
 
     val servers: Flow<List<ServerConfig>> = context.dataStore.data.map { prefs ->
-        val raw = prefs[serversKey] ?: "[]"
-        runCatching { json.decodeFromString<List<ServerConfig>>(raw) }.getOrDefault(emptyList())
+        val stored = decodeServers(prefs[serversKey])
+        var migrate = false
+        val opened = stored.map { config ->
+            val password = secretBox.open(config.password)
+            if (password.migrated) migrate = true
+            config.copy(password = password.value.orEmpty())
+        }
+        // Legacy plaintext passwords are returned as-is and sealed once, not on every read.
+        if (migrate) migrateServerPasswords()
+        opened
     }
 
     val activeId: Flow<String?> = context.dataStore.data.map { it[activeKey] }
@@ -92,7 +105,11 @@ class ServerStore(private val context: Context) {
 
     val busySessions: Flow<Set<String>> = context.dataStore.data.map { it[busySessionsKey] ?: emptySet() }
 
-    val openCodeGoApiKey: Flow<String> = context.dataStore.data.map { it[goApiKey] ?: "" }
+    val openCodeGoApiKey: Flow<String> = context.dataStore.data.map { prefs ->
+        val opened = secretBox.open(prefs[goApiKey])
+        if (opened.migrated) migrateGoApiKey(opened.value.orEmpty())
+        opened.value.orEmpty()
+    }
 
     /** "xterm" (WebView + vendored xterm.js, default) or "native" (the Compose canvas renderer). */
     val terminalRenderer: Flow<String> = context.dataStore.data.map { it[terminalRendererKey] ?: "xterm" }
@@ -102,25 +119,36 @@ class ServerStore(private val context: Context) {
     }
 
     val terminalProfiles: Flow<List<dev.opencode.mobile.data.model.TerminalProfile>> = context.dataStore.data.map { prefs ->
-        dev.opencode.mobile.data.model.TerminalProfiles.decodeProfiles(prefs[terminalProfilesKey])
+        val raw = prefs[terminalProfilesKey]
+        val opened = secretBox.open(raw)
+        if (opened.migrated) migrateTerminalProfiles(raw, opened.value.orEmpty())
+        dev.opencode.mobile.data.model.TerminalProfiles.decodeProfiles(opened.value)
     }
 
     val defaultTerminalProfile: Flow<String?> = context.dataStore.data.map { it[terminalDefaultProfileKey] }
 
     suspend fun saveTerminalProfile(profile: dev.opencode.mobile.data.model.TerminalProfile) {
         context.dataStore.edit { prefs ->
-            val list = dev.opencode.mobile.data.model.TerminalProfiles.decodeProfiles(prefs[terminalProfilesKey])
-            prefs[terminalProfilesKey] = dev.opencode.mobile.data.model.TerminalProfiles.encodeProfiles(
-                dev.opencode.mobile.data.model.TerminalProfiles.upsert(list, profile),
+            val list = dev.opencode.mobile.data.model.TerminalProfiles.decodeProfiles(
+                secretBox.open(prefs[terminalProfilesKey]).value,
+            )
+            prefs[terminalProfilesKey] = secretBox.sealOrPlain(
+                dev.opencode.mobile.data.model.TerminalProfiles.encodeProfiles(
+                    dev.opencode.mobile.data.model.TerminalProfiles.upsert(list, profile),
+                ),
             )
         }
     }
 
     suspend fun deleteTerminalProfile(id: String) {
         context.dataStore.edit { prefs ->
-            val list = dev.opencode.mobile.data.model.TerminalProfiles.decodeProfiles(prefs[terminalProfilesKey])
-            prefs[terminalProfilesKey] = dev.opencode.mobile.data.model.TerminalProfiles.encodeProfiles(
-                dev.opencode.mobile.data.model.TerminalProfiles.without(list, id),
+            val list = dev.opencode.mobile.data.model.TerminalProfiles.decodeProfiles(
+                secretBox.open(prefs[terminalProfilesKey]).value,
+            )
+            prefs[terminalProfilesKey] = secretBox.sealOrPlain(
+                dev.opencode.mobile.data.model.TerminalProfiles.encodeProfiles(
+                    dev.opencode.mobile.data.model.TerminalProfiles.without(list, id),
+                ),
             )
             if (prefs[terminalDefaultProfileKey] == id) prefs.remove(terminalDefaultProfileKey)
         }
@@ -133,8 +161,9 @@ class ServerStore(private val context: Context) {
     }
 
     suspend fun setOpenCodeGoApiKey(value: String?) {
+        val clean = value?.trim()?.takeIf { it.isNotEmpty() }
         context.dataStore.edit { prefs ->
-            if (value.isNullOrBlank()) prefs.remove(goApiKey) else prefs[goApiKey] = value.trim()
+            if (clean == null) prefs.remove(goApiKey) else prefs[goApiKey] = secretBox.sealOrPlain(clean)
         }
     }
 
@@ -254,14 +283,35 @@ class ServerStore(private val context: Context) {
     /** Mac-helper pairing for a server (host, port, bearer token), or null when not paired. */
     suspend fun helperPairing(serverId: String): HelperPairing? {
         val raw = context.dataStore.data.first()[helperPairingsKey] ?: return null
-        return runCatching { json.decodeFromString<Map<String, HelperPairing>>(raw)[serverId] }.getOrNull()
+        val pairing = runCatching {
+            json.decodeFromString<Map<String, HelperPairing>>(raw)[serverId]
+        }.getOrNull() ?: return null
+        val opened = secretBox.open(pairing.token)
+        if (opened.migrated) {
+            val sealed = secretBox.seal(pairing.token)
+            if (sealed != null) {
+                bestEffortEdit { prefs ->
+                    val current = decodePairings(prefs[helperPairingsKey]).toMutableMap()
+                    val stored = current[serverId] ?: return@bestEffortEdit
+                    if (stored.token == pairing.token) {
+                        current[serverId] = stored.copy(token = sealed)
+                        prefs[helperPairingsKey] = json.encodeToString(current)
+                    }
+                }
+            }
+        }
+        val token = opened.value
+        return if (token.isNullOrEmpty()) null else pairing.copy(token = token)
     }
 
     suspend fun setHelperPairing(serverId: String, pairing: HelperPairing?) {
         context.dataStore.edit { prefs ->
-            val map = runCatching { json.decodeFromString<Map<String, HelperPairing>>(prefs[helperPairingsKey] ?: "{}") }
-                .getOrDefault(emptyMap()).toMutableMap()
-            if (pairing == null) map.remove(serverId) else map[serverId] = pairing
+            val map = decodePairings(prefs[helperPairingsKey]).toMutableMap()
+            if (pairing == null) {
+                map.remove(serverId)
+            } else {
+                map[serverId] = pairing.copy(token = secretBox.sealOrPlain(pairing.token))
+            }
             prefs[helperPairingsKey] = json.encodeToString(map)
         }
     }
@@ -280,6 +330,7 @@ class ServerStore(private val context: Context) {
         val clean = config.copy(
             name = config.name.trim(),
             baseUrl = ServerAddress.normalized(config.baseUrl) ?: config.baseUrl.trim(),
+            password = secretBox.sealOrPlain(config.password),
         )
         context.dataStore.edit { prefs ->
             val current = decodeServers(prefs[serversKey])
@@ -308,8 +359,50 @@ class ServerStore(private val context: Context) {
         return all.firstOrNull { it.id == id }
     }
 
+    private suspend fun migrateServerPasswords() {
+        bestEffortEdit { prefs ->
+            val stored = decodeServers(prefs[serversKey])
+            val sealed = stored.map { config ->
+                if (!secretBox.needsSeal(config.password)) config
+                else secretBox.seal(config.password)?.let { config.copy(password = it) } ?: config
+            }
+            if (sealed != stored) prefs[serversKey] = json.encodeToString(sealed)
+        }
+    }
+
+    private suspend fun migrateGoApiKey(plain: String) {
+        if (plain.isEmpty()) return
+        val sealed = secretBox.seal(plain) ?: return
+        bestEffortEdit { prefs ->
+            // Only seal the value we opened; a newer key written meanwhile wins.
+            if (prefs[goApiKey] == plain) prefs[goApiKey] = sealed
+        }
+    }
+
+    private suspend fun migrateTerminalProfiles(raw: String?, plain: String) {
+        if (raw == null || plain.isEmpty()) return
+        val sealed = secretBox.seal(plain) ?: return
+        bestEffortEdit { prefs ->
+            if (prefs[terminalProfilesKey] == raw) prefs[terminalProfilesKey] = sealed
+        }
+    }
+
+    /** Migration runs on a read path: a failed write must not break the read that triggered it. */
+    private suspend fun bestEffortEdit(block: suspend (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        try {
+            context.dataStore.edit(block)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The value is already open in memory; the next read retries the migration.
+        }
+    }
+
     private fun decodeServers(raw: String?): List<ServerConfig> =
         runCatching { json.decodeFromString<List<ServerConfig>>(raw ?: "[]") }.getOrDefault(emptyList())
+
+    private fun decodePairings(raw: String?): Map<String, HelperPairing> =
+        runCatching { json.decodeFromString<Map<String, HelperPairing>>(raw ?: "{}") }.getOrDefault(emptyMap())
 
     private fun decodeListMap(raw: String?): Map<String, List<String>> =
         runCatching { json.decodeFromString<Map<String, List<String>>>(raw ?: "{}") }.getOrDefault(emptyMap())
