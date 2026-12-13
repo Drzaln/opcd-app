@@ -1,5 +1,6 @@
 package dev.opencode.mobile.ui.editor
 
+import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,12 +15,14 @@ import dev.opencode.mobile.data.net.SaveResult
 import dev.opencode.mobile.data.net.ServerConfig
 import dev.opencode.mobile.ui.common.DiffLine
 import dev.opencode.mobile.ui.common.DiffLines
+import dev.opencode.mobile.ui.common.loadProjectImage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -185,6 +188,7 @@ private val FORMATTABLE = setOf("ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "
 /** Above this the Compose Markdown renderer would jank; the pane offers source instead. */
 private const val MAX_PREVIEW_CHARS = 200_000
 private const val PREVIEW_DEBOUNCE_MS = 350L
+private const val WORKSPACE_DEBOUNCE_MS = 500L
 
 /** `file://` URI with each segment percent-encoded the way the editor's LSP client builds them. */
 internal fun fileUri(path: String): String = "file://" + path.split('/').joinToString("/") { seg ->
@@ -217,6 +221,11 @@ class EditorViewModel(
     private val snapshots = HashMap<String, String>()
     private val pendingSaves = HashMap<Int, String>()
     private var nextRequest = 1
+    private val workspace = EditorWorkspaceStore(app, server.id)
+    /** Restored active-tab line, used once when the WebView becomes ready. */
+    private var restoreLine: Int? = null
+    /** Don't persist an empty workspace while the restore is still reading. */
+    private var workspaceReady = false
 
     val recentFiles: Flow<List<String>> get() = app.serverStore.recentFiles(server.id, projectDir())
 
@@ -271,6 +280,57 @@ class EditorViewModel(
                 }
             }
         }
+        viewModelScope.launch { restoreWorkspace() }
+        viewModelScope.launch {
+            ui.collectLatest { state ->
+                if (!workspaceReady) return@collectLatest
+                delay(WORKSPACE_DEBOUNCE_MS)
+                workspace.save(
+                    projectDir(),
+                    EditorWorkspace(
+                        tabs = state.tabs.map { tab ->
+                            WorkspaceTab(tab.path, if (tab.path == state.active) state.cursor?.first ?: 0 else 0)
+                        },
+                        active = state.active,
+                        activeLine = state.cursor?.first ?: 0,
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Reopens the previous session's tabs once, then lets the save collector take over. */
+    private suspend fun restoreWorkspace() {
+        val dir = projectDir()
+        val saved = dir?.let { workspace.load(it) }
+        if (saved != null && _ui.value.tabs.isEmpty()) {
+            val tabs = ArrayList<EditorTab>()
+            for (entry in saved.tabs) {
+                val read = runCatching { writer.read(entry.path, dir) }.getOrNull()
+                if (read is ReadResult.Ok) {
+                    val file = read.file
+                    savedText[file.path] = file.text
+                    baseHash[file.path] = file.hash
+                    if (tabs.none { it.path == file.path }) {
+                        tabs += EditorTab(file.path, EditorLanguage.forPath(file.path))
+                    }
+                }
+            }
+            // A user tap while the reads were in flight wins over the restored set.
+            if (tabs.isNotEmpty() && _ui.value.tabs.isEmpty()) {
+                val active = saved.active?.takeIf { path -> tabs.any { it.path == path } } ?: tabs.first().path
+                restoreLine = saved.tabs.firstOrNull { it.path == active }?.line ?: saved.activeLine
+                _ui.update { it.copy(tabs = tabs, active = active) }
+                if (webReady) {
+                    for (tab in tabs) {
+                        val text = savedText[tab.path] ?: continue
+                        send(EditorCommand.Load(tab.path, text, tab.language, if (tab.path == active) restoreLine ?: 0 else 0, null))
+                    }
+                }
+                select(active, restoreLine ?: 0)
+            }
+        }
+        workspaceReady = true
     }
 
     private fun hasLspTab() = _ui.value.tabs.any { it.language in LSP_LANGUAGES }
@@ -355,7 +415,8 @@ class EditorViewModel(
             val snapshot = snapshots[tab.path]
             send(EditorCommand.Load(tab.path, snapshot ?: saved, tab.language, 0, if (snapshot != null) saved else null))
         }
-        state.active?.let { send(EditorCommand.Show(it, 0)) }
+        state.active?.let { send(EditorCommand.Show(it, restoreLine ?: 0)) }
+        restoreLine = null
         // A save in flight when the page went away can't be answered any more.
         if (pendingSaves.isNotEmpty()) {
             pendingSaves.clear()
@@ -407,6 +468,9 @@ class EditorViewModel(
     }
 
     fun offlineCopyShown() = _ui.update { it.copy(offlineCopy = null) }
+
+    /** Markdown preview image: relative refs were resolved against the active tab's folder. */
+    suspend fun loadPreviewImage(path: String): Bitmap? = loadProjectImage(writer, path, projectDir())
 
     /** Same key the read-only viewer uses, so either one's copy works offline. */
     private fun offlineKey(path: String) = "file:${server.id}:${projectDir().orEmpty()}:$path"
