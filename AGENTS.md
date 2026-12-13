@@ -274,7 +274,10 @@ Single `:app` module. No DI framework.
   polling (3s while busy / 15s foreground / 60s background). A `send()` also re-fetches ~400ms later
   to pick up the persisted user message. Large sessions: `ChatTurnCache` (incremental grouping) and
   `SessionImagesCache` (incremental gallery) keep deltas cheap; history/cache decode runs off the main
-  thread, and `ChatCache` stores the newest readable tail under Room's cursor limit.
+  thread, and `ChatCache` stores the newest readable tail under Room's cursor limit. A 404 from the
+  messages page means the session was deleted (here or on another device): `sessionMissing` stops
+  polling and the hosts reset — the Code dock goes to New session, wide Sessions clears
+  `selectedSession`, the pushed chat route pops. Never surface that as a load error.
 - **Ask agent** entry points all funnel into `MainActivity`'s `askAgent(serverId, text)`: editor
   selection (CodeMirror `askAgent` → `EditorBridge.onAskAgent`; the accessory-row **Ask** key and ⋮
   item), terminal (native long-press menu / xterm **Ask agent**), a diff file header's chat icon, and

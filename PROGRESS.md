@@ -1,4 +1,4 @@
-<!-- ship: v0.1.74 (versionCode 75) -->
+<!-- ship: v0.1.75 (versionCode 76) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -1228,6 +1228,11 @@ FAB / empty-state button navigates straight into the chat; two-pane selects it i
 `message.updated`/`message.part.updated`/`message.removed`/`message.part.removed`/`session.status`/
 `session.idle`/`todo.updated` before patching). Fixes chat glitching when a folder holds several
 sessions — foreign-session events used to bleed into the open chat. ·
+**deleted sessions land back on the start state** (`opencode-android-app-3yf`): a 404 from the
+messages page sets `sessionMissing`, clears the error and stops polling; the Code chat dock resets to
+**New session**, wide Sessions clears the selection and the pushed chat route pops back, instead of
+showing `Load messages: HTTP 404 Not Found`. Verified create → delete → start state against a 2.x
+server on the emulator (wide Sessions) ·
 **git branch bar** on the Sessions screen (current branch from `/vcs`; tap to list local branches,
 switch, or create one — git runs server-side through a one-shot PTY, see integration fact 17) ·
 **code editor (Phase 1)**: Code tab (tree + recent files), CodeMirror 6 editor with tabs, dirty dots,

@@ -516,6 +516,7 @@ class MainActivity : ComponentActivity() {
                                                             onMessageDiff = { messageId -> openReview(messageId) },
                                                             onOpenFile = { path -> navController.navigate(Routes.editor(serverId, path)) },
                                                             onOpenSession = { selectedSession = it },
+                                                            onSessionGone = { selectedSession = null; if (reviewOpen) closeReview() },
                                                             onToggleReview = { if (reviewOpen) closeReview() else openReview(null) },
                                                             reviewOpen = reviewOpen,
                                                             // Same activity-scoped chat as the Code dock.
@@ -568,6 +569,7 @@ class MainActivity : ComponentActivity() {
                                             onDiff = { navController.navigate(Routes.diff(serverId, sessionId)) },
                                             onMessageDiff = { messageId -> navController.navigate(Routes.diff(serverId, sessionId, messageId)) },
                                             onOpenFile = { path -> navController.navigate(Routes.editor(serverId, path)) },
+                                            onSessionGone = { navController.popBackStack() },
                                             onOpenSession = { newSessionId ->
                                                 navController.navigate(Routes.chat(serverId, newSessionId)) {
                                                     popUpTo(Routes.chat(serverId, sessionId)) { inclusive = true }

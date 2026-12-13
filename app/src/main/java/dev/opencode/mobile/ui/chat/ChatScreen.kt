@@ -169,6 +169,8 @@ fun ChatScreen(
     onExpand: (() -> Unit)? = null,
     /** Overrides the composer's navigation-bar padding; null = padded everywhere but the dock. */
     composerNavigationBars: Boolean? = null,
+    /** The session was deleted (404): the host resets to its start state or leaves the screen. */
+    onSessionGone: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpenCodeApp
@@ -234,6 +236,12 @@ fun ChatScreen(
         },
     )
     val ui by vm.ui.collectAsState()
+    // Re-entering the screen (or the Code dock) reconciles once, so a session deleted elsewhere
+    // lands on the start state instead of waiting for the next poll.
+    LaunchedEffect(Unit) { vm.refresh() }
+    LaunchedEffect(ui.sessionMissing) {
+        if (ui.sessionMissing) onSessionGone?.invoke()
+    }
     // Ref-counted: a tab transition may briefly compose both hosts of a shared VM.
     val foregroundOwner = remember(vm) { Any() }
     LaunchedEffect(vm, foreground) { vm.holdForeground(foregroundOwner, foreground) }

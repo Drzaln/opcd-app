@@ -21,8 +21,8 @@ android {
         applicationId = "dev.opencode.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 75
-        versionName = "0.1.74"
+        versionCode = 76
+        versionName = "0.1.75"
         // Compose UI tests for the adaptive shell (androidTest only).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

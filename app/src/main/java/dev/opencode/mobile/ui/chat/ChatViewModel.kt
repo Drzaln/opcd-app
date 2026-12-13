@@ -48,6 +48,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
+import retrofit2.HttpException
 import java.io.IOException
 
 data class ModelOption(
@@ -100,6 +101,8 @@ class ChatViewModel(
         val queued: Int = 0,
         val loading: Boolean = true,
         val loadingOlder: Boolean = false,
+        /** The session no longer exists on the server (404): hosts return to their start state. */
+        val sessionMissing: Boolean = false,
         val hasMore: Boolean = false,
         val error: String? = null,
         val sending: Boolean = false,
@@ -375,6 +378,7 @@ class ChatViewModel(
     }
 
     fun send() {
+        if (_ui.value.sessionMissing) return
         val pending = _attachments.value
         val plan = planSend(_input.value, pending.size, _ui.value.commands)
         if (plan is ComposerSend.Empty) return
@@ -664,6 +668,7 @@ class ChatViewModel(
     private fun startPolling() {
         viewModelScope.launch {
             while (true) {
+                if (_ui.value.sessionMissing) return@launch
                 // Background: no polling at all. Wait (without a timer) until the app is back; the
                 // SSE subscription restart (startEvents) does the one reconciling fetch.
                 if (!_foreground.value) {
@@ -672,6 +677,7 @@ class ChatViewModel(
                 }
                 val interval = if (_ui.value.busy) 3000L else 15_000L
                 delay(interval)
+                if (_ui.value.sessionMissing) return@launch
                 if (!_foreground.value) continue
                 // The SSE stream (including server.heartbeat) already keeps us live — skip the
                 // network round-trip while it is healthy. Resume polling after a heartbeat gap.
@@ -709,6 +715,11 @@ class ChatViewModel(
                     val sessionD = async { runCatching { api.session(sessionId, dir) }.getOrNull() }
                     val todosD = async { runCatching { api.todos(sessionId, dir) }.getOrNull() }
                     val page = api.messagesPage(sessionId, limit, null, dir)
+                    if (page.code() == 404) {
+                        statusD.cancel(); sessionD.cancel(); todosD.cancel()
+                        markSessionMissing()
+                        return@coroutineScope
+                    }
                     val body = page.body() ?: throw IOException("HTTP ${page.code()}")
                     // Mapping the page, checking for a gap, merging and encoding the cache copy can
                     // touch megabytes (tool output, base64 images). None of it belongs on the main
@@ -764,11 +775,29 @@ class ChatViewModel(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // A deleted session is not a network failure: hosts go back to their start state.
+                if (e is HttpException && e.code() == 404) {
+                    markSessionMissing()
+                    return@launch
+                }
                 // Unreachable: keep the saved copy on screen; the offline banner says why.
                 val now = System.currentTimeMillis()
                 _ui.value = if (e.isUnreachable()) _ui.value.copy(loading = false, refreshAt = now)
                 else _ui.value.copy(loading = false, refreshAt = now, error = "Load messages: ${e.message ?: "unknown error"}")
             }
+        }
+    }
+
+    /** 404 from the messages/session route: the session was deleted (here or on another device). */
+    private fun markSessionMissing() {
+        _ui.update {
+            it.copy(
+                loading = false,
+                loadingOlder = false,
+                sessionMissing = true,
+                error = null,
+                refreshAt = System.currentTimeMillis(),
+            )
         }
     }
 

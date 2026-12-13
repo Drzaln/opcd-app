@@ -54,6 +54,7 @@ fun ChatDock(
             onMessageDiff = { messageId -> onMessageDiff(sessionId, messageId) },
             onOpenFile = onOpenFile,
             onOpenSession = { next -> onSession(next) },
+            onSessionGone = { onSession(null) },
             embedded = true,
             sharedChatViewModel = true,
             onExpand = { onExpand(sessionId) },
