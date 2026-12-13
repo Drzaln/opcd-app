@@ -161,7 +161,9 @@ Single `:app` module. No DI framework.
 - `ui/theme/Tokens.kt`: design tokens (`OcSpace`, `OcSize` — 48 dp touch, `OcRadius`, `OcBreakpoints`,
   `OcType`, `Modifier.minTouchTarget()`); use `OcTheme.colors` roles and these tokens, not raw numbers.
 - `ui/shell`: `ShellProvider` (measures the window content → `LocalShellInfo`), `AppShell` (phone bottom
-  bar / tablet rail), `AppSlots`/`ProvideAppSlots` (connection, offline, update, prompts, toast slots).
+  bar / tablet rail), `CommandPalette` (`Ctrl+K`/`Ctrl+Shift+P`: recent actions, tabs, settings,
+  current-directory sessions, debounced `findFiles`, commands; pure ranking model + tests),
+  `AppSlots`/`ProvideAppSlots` (connection, offline, update, prompts, toast slots).
   `Routes`/`RouteContract` live in `Routes.kt`; foundation owns `MainActivity.kt` — request routes
   instead of editing it (see `PROGRESS.md` → "UI/UX redesign foundation").
 - `ui/chat/ReviewPane.kt`: the wide chat's right-hand pane (Changes = embedded `DiffScreen`, File =
@@ -181,7 +183,10 @@ Single `:app` module. No DI framework.
   accessory row / `__ocCommand`; `toggleComment` uses the language's `commentTokens` (JSON/plain have
   none, so it is a no-op). Open tabs, the active file and its cursor line persist per server+folder in
   SharedPreferences (`EditorWorkspace.kt`, 500 ms debounce) and restore on process start; unsaved
-  buffers are not restored. See PROGRESS.md "Code editor (Phase 1)" and "Phase 2 design".
+  buffers are not restored. `ChatDock.kt` + an embedded `ChatScreen` put the real session chat in a
+  Code side column (≥1000 dp, `Chat | Device`) or bottom-panel tab (720–999 dp); it shares the chat
+  VM and must never move keyboard focus/IME/caret while streaming or resizing. See PROGRESS.md
+  "Code editor (Phase 1)" and "Phase 2 design".
 - `helper/` (Node/TS, optional Mac daemon): pairing + bearer tokens, a `typescript-language-server`
   relay, Prettier/ESLint format-on-save and Metro (`helper/src/metro.ts`, one process per project root,
   owned by the helper) over one WebSocket. App side: `data/net/HelperClient.kt` (`HelperManager`,
@@ -247,7 +252,10 @@ Single `:app` module. No DI framework.
   top-bar **Media** action uses `sessionImages()` (`ui/chat/Media.kt`) for a per-session gallery +
   pager (`MediaUi.kt`, pinch/double-tap zoom), sharing the `RemoteImages` LRU loader with inline image
   parts. The grid/pager offer Save (SAF), Share (FileProvider temp in `cacheDir/media`) and Open message
-  (scroll + highlight); `MediaBytes.kt`/`MediaFiles.kt` own decoding, caps and temp cleanup.
+  (scroll + highlight); `MediaBytes.kt`/`MediaFiles.kt` own decoding, caps and temp cleanup. The pager
+  adds swipe-down dismiss at 1×, a thumbnail strip and Ask agent (attaches to the composer via the
+  scoped media-ask queue). `ChatSearch.kt` (Ctrl+F) scans loaded messages and reuses the same reveal
+  path for jumps.
   Settings → **MCP servers** (`McpServers.kt`) lists `/api/mcp` (2.x) or `/mcp` (1.x) status
   and error text per server, normalized in `data/net/McpStatus.kt`.
 - **Redesign routes:** `git/{serverId}?path={path}` is a pushed `GitScreen` (file viewer's View
@@ -264,7 +272,9 @@ Single `:app` module. No DI framework.
   incrementally in `ChatViewModel`; `message.updated`/`part.removed`/`message.removed`/`todo.updated`
   apply the same way. Fallback: debounced 400ms full refetch (`scheduleFullRefresh`), plus adaptive
   polling (3s while busy / 15s foreground / 60s background). A `send()` also re-fetches ~400ms later
-  to pick up the persisted user message.
+  to pick up the persisted user message. Large sessions: `ChatTurnCache` (incremental grouping) and
+  `SessionImagesCache` (incremental gallery) keep deltas cheap; history/cache decode runs off the main
+  thread, and `ChatCache` stores the newest readable tail under Room's cursor limit.
 - **Ask agent** entry points all funnel into `MainActivity`'s `askAgent(serverId, text)`: editor
   selection (CodeMirror `askAgent` → `EditorBridge.onAskAgent`; the accessory-row **Ask** key and ⋮
   item), terminal (native long-press menu / xterm **Ask agent**), a diff file header's chat icon, and

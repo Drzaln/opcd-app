@@ -691,6 +691,33 @@ First five of ten selected improvements; all verified on Medium_Tablet.
   has `enc:v1:` entries and no plaintext password. Caveats: a secret is only migrated on first read
   (unvisited fields stay plaintext), restored backups cannot be decrypted, and a Keystore failure
   falls back to plaintext with a warning.
+- **Media polish (`1cu.3`):** pager swipe-down dismiss at 1× (drag/fade, blocked while zoomed), a
+  bottom thumbnail strip with current outline and page sync, and **Ask agent** in the grid/pager
+  (attaches the image to the composer, cross-session via a scoped ask queue, never sends or opens the
+  IME). Verified on Medium_Tablet: strip navigation 1/2 ↔ 2/2, swipe dismiss returns to the sheet,
+  Ask shows the attachment chip with `mInputShown=false`.
+- **Command palette (`1cu.5`):** `Ctrl+Shift+P`/`Ctrl+K` overlay (activity shortcut route, works with
+  WebView focus) with recent actions, tabs, settings, current-directory sessions, debounced
+  `findFiles` and commands. Arrows/Enter/Esc/tap; files open in the editor. Verified: opens over the
+  Code editor, file search + Enter opens the file. Known gap: closing it leaves CodeMirror's DOM
+  focus on `BODY` (activeElement), so a follow-up focus-restore hook is needed.
+- **Chat dock in Code (`1cu.4`):** side column at ≥1000 dp (`Chat | Device` when the helper offers a
+  screen), resizable/hideable via `SplitPane`; bottom-panel Chat tab at 720–999 dp; Ctrl+Shift+J.
+  Reuses the real `ChatViewModel` (one SSE subscriber, ref-counted foreground) through an embedded
+  `ChatScreen`; Ask agent prefills the dock instead of navigating. Verified on Medium_Tablet with CDP
+  + IME state: open, Ask, streaming and drag-resize all keep editor focus/caret/IME; dock width stays
+  constant while streaming; portrait tab keeps the editor above it.
+- **Chat search (`1cu.7`):** Ctrl+F / top-bar search over loaded messages (text, reasoning, tool
+  title/output/error, attachment names) with highlighted snippets, count, arrows/Enter/tap jump
+  (reuses the media reveal path), and Load-older when more exists. Closing restores list focus and
+  hides the IME. Verified on tablet and phone; `search covers loaded messages` note when paginated.
+- **Big-session performance (`1cu.10`):** `ChatTurnCache` keeps unchanged turn instances and only
+  regroups the changed tail; `SessionImagesCache` extracts the gallery incrementally; history/cache
+  decode and encode moved off the main thread. A 16 MB `messages:` cache row silently vanished on load
+  (`Row too big to fit into CursorWindow`), so `CacheStore` now caps readable rows at 1.5 MB and stores
+  the newest tail (24 MB payload trim unchanged). JVM 1000-message benchmark: grouping 0.27 → 0.015 ms,
+  gallery 0.36 → 0.022 ms, cached frame 0.16 → 0.043 ms; tablet first render median 150 → 65 ms, scroll
+  frame times unchanged.
 
 
 ### iOS simulators — slice 1 (`opencode-android-app-scg`)
