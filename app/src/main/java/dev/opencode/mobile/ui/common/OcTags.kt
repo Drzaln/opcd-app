@@ -23,6 +23,13 @@ object OcTags {
     const val MEDIA_ACTION_SHARE = "oc.media.action.share"
     const val MEDIA_ACTION_OPEN = "oc.media.action.open"
     const val MEDIA_TARGET = "oc.media.target"
+    /** Adds the viewed image to the chat composer; never sends. */
+    const val MEDIA_ASK = "oc.media.ask"
+    /** The full-screen pager surface: swipe down here to close it at 1x. */
+    const val MEDIA_DISMISS = "oc.media.dismiss"
+    const val MEDIA_STRIP = "oc.media.strip"
+    /** `oc.media.strip.item.<index>` per thumbnail in the pager strip. */
+    const val MEDIA_STRIP_ITEM = "oc.media.strip.item"
 
     const val CODE_TREE = "oc.code.tree"
     const val CODE_EDITOR = "oc.code.editor"
@@ -35,6 +42,10 @@ object OcTags {
     const val FILES_SEARCH = "oc.files.search"
 
     const val SETTINGS_MCP = "oc.settings.mcp"
+
+    const val PALETTE = "oc.palette"
+    const val PALETTE_SEARCH = "oc.palette.search"
+    const val PALETTE_ROW = "oc.palette.row"
 
     const val SEARCH = "oc.search"
 

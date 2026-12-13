@@ -57,6 +57,7 @@ fun SearchField(
     imeAction: ImeAction = ImeAction.Search,
     onSearch: (() -> Unit)? = null,
     testTag: String = OcTags.SEARCH,
+    onFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
     val c = OcTheme.colors
     val shape = RoundedCornerShape(OcRadius.control + 2.dp)
@@ -73,7 +74,10 @@ fun SearchField(
             shape = shape,
         )
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-        .onFocusChanged { focused = it.isFocused }
+        .onFocusChanged {
+            focused = it.isFocused
+            onFocusChanged?.invoke(it.isFocused)
+        }
         .padding(horizontal = 12.dp)
     BasicTextField(
         value = value,

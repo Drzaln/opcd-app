@@ -8,6 +8,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -18,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -27,9 +29,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -65,8 +69,12 @@ import dev.opencode.mobile.ui.settings.SettingsScreen
 import dev.opencode.mobile.ui.shell.AppOverlays
 import dev.opencode.mobile.ui.shell.AppShell
 import dev.opencode.mobile.ui.shell.AppSlots
+import dev.opencode.mobile.ui.shell.CommandPalette
+import dev.opencode.mobile.ui.shell.CommandPaletteModel
 import dev.opencode.mobile.ui.shell.DebugLink
 import dev.opencode.mobile.ui.shell.DebugRoutes
+import dev.opencode.mobile.ui.shell.PaletteAction
+import dev.opencode.mobile.ui.shell.PaletteEntry
 import dev.opencode.mobile.ui.shell.PromptsHost
 import dev.opencode.mobile.ui.shell.ProvideAppSlots
 import dev.opencode.mobile.ui.shell.ShellProvider
@@ -76,6 +84,7 @@ import dev.opencode.mobile.ui.theme.Motion
 import dev.opencode.mobile.ui.theme.OcTheme
 import dev.opencode.mobile.ui.theme.OcType
 import dev.opencode.mobile.ui.theme.OpenCodeTheme
+import dev.opencode.mobile.ui.theme.ThemeMode
 import dev.opencode.mobile.ui.theme.rememberSystemReducedMotion
 import kotlinx.coroutines.launch
 
@@ -221,24 +230,28 @@ class MainActivity : ComponentActivity() {
                     // "Ask agent" from the editor / terminal / diff / logcat: put the prompt in the chat
                     // composer (never send it), reusing the last chat for this project or creating one.
                     val scope = rememberCoroutineScope()
+
+                    // One navigation rule for every chat opener (palette, ask agent, new session):
+                    // wide shows the chat beside the list, phones push it.
+                    fun openChat(serverId: String, sessionId: String) {
+                        if (wide) {
+                            selectedSession = sessionId
+                            if (navController.currentDestination?.route?.startsWith("sessions/") != true) {
+                                navigateTab(navController, serverId, AppTab.SESSIONS)
+                            }
+                        } else {
+                            navController.navigate(Routes.chat(serverId, sessionId)) { launchSingleTop = true }
+                        }
+                    }
+
                     val askAgent: (String, String) -> Unit = { serverId, text ->
                         val dir = appVm.currentDirectory.value
                         appVm.setDraft(serverId, text)
-                        fun open(sessionId: String) {
-                            if (wide) {
-                                selectedSession = sessionId
-                                if (navController.currentDestination?.route?.startsWith("sessions/") != true) {
-                                    navigateTab(navController, serverId, AppTab.SESSIONS)
-                                }
-                            } else {
-                                navController.navigate(Routes.chat(serverId, sessionId)) { launchSingleTop = true }
-                            }
-                        }
                         val lastChat = appVm.lastChat.value?.takeIf { it.serverId == serverId && it.directory == dir }
-                        if (lastChat != null) open(lastChat.sessionId)
+                        if (lastChat != null) openChat(serverId, lastChat.sessionId)
                         else scope.launch {
                             val created = appVm.createSession(serverId, dir)
-                            if (created != null) open(created)
+                            if (created != null) openChat(serverId, created)
                             else if (wide) navigateTab(navController, serverId, AppTab.SESSIONS)
                             else navController.navigate(Routes.sessions(serverId))
                         }
@@ -254,6 +267,84 @@ class MainActivity : ComponentActivity() {
                         null
                     }
                     val railServer = backEntry?.arguments?.getString("serverId")
+
+                    // The palette is activity-global: the shortcut route sees hardware keys even while
+                    // the editor/terminal WebViews own focus. It only exists while open, so nothing
+                    // fetches sessions or files (and nothing takes focus) until then.
+                    var showPalette by remember { mutableStateOf(false) }
+                    val paletteRecents = remember { mutableStateListOf<String>() }
+                    val systemDark = isSystemInDarkTheme()
+                    val paletteSessionId = selectedSession
+                        ?: backEntry?.arguments?.getString("sessionId")?.takeIf { it.isNotBlank() }
+                    val clipboard = LocalClipboardManager.current
+                    OnAppShortcut(priority = 400) { event ->
+                        if (showPalette) return@OnAppShortcut false
+                        if (event.action != android.view.KeyEvent.ACTION_DOWN || event.repeatCount > 0) {
+                            return@OnAppShortcut false
+                        }
+                        val chord = (event.isCtrlPressed || event.isMetaPressed) && !event.isAltPressed
+                        if (!chord) return@OnAppShortcut false
+                        when {
+                            event.keyCode == android.view.KeyEvent.KEYCODE_K -> {
+                                showPalette = true
+                                true
+                            }
+                            event.keyCode == android.view.KeyEvent.KEYCODE_P && event.isShiftPressed -> {
+                                showPalette = true
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+
+                    val runPaletteAction: (PaletteAction) -> Unit = execute@ { action ->
+                        val serverId = active?.id
+                        when (action) {
+                            is PaletteAction.SwitchTab -> {
+                                serverId ?: return@execute
+                                navigateTab(navController, serverId, action.tab)
+                            }
+                            is PaletteAction.OpenSettings -> {
+                                if (serverId != null) navigateTab(navController, serverId, AppTab.SETTINGS)
+                                else navController.navigate(Routes.settings())
+                                action.section?.let { slots.toaster.show("Settings → $it") }
+                            }
+                            PaletteAction.NewSession -> {
+                                serverId ?: return@execute
+                                scope.launch {
+                                    val created = appVm.createSession(serverId, appVm.currentDirectory.value)
+                                    if (created != null) openChat(serverId, created)
+                                    else slots.toaster.show("Couldn't create a session")
+                                }
+                            }
+                            PaletteAction.Refresh -> {
+                                appVm.refreshConnection()
+                                appVm.refreshPrompts()
+                                slots.toaster.show("Re-checking the server…")
+                            }
+                            PaletteAction.ToggleTheme -> {
+                                val dark = when (themeMode) {
+                                    ThemeMode.DARK -> true
+                                    ThemeMode.LIGHT -> false
+                                    ThemeMode.SYSTEM -> systemDark
+                                }
+                                appVm.setThemeMode(if (dark) ThemeMode.LIGHT else ThemeMode.DARK)
+                                slots.toaster.show(if (dark) "Light theme" else "Dark theme")
+                            }
+                            is PaletteAction.OpenSession -> openChat(
+                                serverId ?: return@execute,
+                                action.sessionId,
+                            )
+                            is PaletteAction.OpenFile -> {
+                                serverId ?: return@execute
+                                navController.navigate(Routes.editor(serverId, action.path)) { launchSingleTop = true }
+                            }
+                            is PaletteAction.CopySessionId -> {
+                                clipboard.setText(AnnotatedString(action.sessionId))
+                                slots.toaster.show("Session ID copied")
+                            }
+                        }
+                    }
 
                     // Reduced motion collapses every shell transition to zero duration.
                     val fastFade = tween<Float>(Motion.duration(Motion.FAST, reducedMotion))
@@ -652,6 +743,27 @@ class MainActivity : ComponentActivity() {
                         AppOverlays(slots)
                         if (showShortcuts) {
                             KeyboardShortcutsDialog(onDismiss = { showShortcuts = false })
+                        }
+                        if (showPalette) {
+                            CommandPalette(
+                                appVm = appVm,
+                                server = active,
+                                directory = appVm.currentDirectory.value,
+                                currentSessionId = paletteSessionId,
+                                recents = paletteRecents.toList(),
+                                onDismiss = { showPalette = false },
+                                onPick = { entry: PaletteEntry ->
+                                    showPalette = false
+                                    if (entry.recentable) {
+                                        paletteRecents.remove(entry.id)
+                                        paletteRecents.add(0, entry.id)
+                                        while (paletteRecents.size > CommandPaletteModel.MAX_RECENTS) {
+                                            paletteRecents.removeAt(paletteRecents.lastIndex)
+                                        }
+                                    }
+                                    runPaletteAction(entry.action)
+                                },
+                            )
                         }
                     }
                 }

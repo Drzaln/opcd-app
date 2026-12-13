@@ -115,6 +115,7 @@ object KeyboardShortcutCatalog {
             listOf(
                 Shortcut("Ctrl+1 / 2 / 3 / 4", "Code · Sessions · Terminal · Settings"),
                 Shortcut("Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab"),
+                Shortcut("Ctrl+Shift+P / Ctrl+K", "Command palette"),
                 Shortcut("Tab / Shift+Tab", "Move focus"),
                 Shortcut("Enter / Space", "Activate the focused control"),
                 Shortcut("F1", "Show this list (Sessions/Chat/Settings; Code/Terminal use F1 for the shell)"),
