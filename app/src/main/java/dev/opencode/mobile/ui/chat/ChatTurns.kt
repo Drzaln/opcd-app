@@ -143,7 +143,10 @@ internal fun ChatMessageList(
     /** Lets the chat host put keyboard focus back on the conversation after a search overlay closes. */
     listFocusRequester: FocusRequester? = null,
 ) {
-    val entries = remember(messages) { groupChatTurns(messages) }
+    // One cache for the life of this list: a stream patch regroups only the changed turn instead of
+    // rebuilding every entry on each delta.
+    val turnCache = remember { ChatTurnCache() }
+    val entries = remember(messages) { turnCache.entries(messages) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
@@ -312,6 +315,8 @@ internal fun ChatMessageList(
                 items(
                     items = entries,
                     key = { it.key },
+                    // Two row shapes: lets the lazy list reuse slots across user/turn items.
+                    contentType = { if (it is ChatEntry.User) "user" else "turn" },
                 ) { entry ->
                     val highlighted = entry.key == highlightKey
                     val highlight by animateColorAsState(

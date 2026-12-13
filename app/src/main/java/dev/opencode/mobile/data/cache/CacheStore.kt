@@ -36,10 +36,21 @@ object CachePolicy {
     const val MAX_BYTES = 24L * 1024 * 1024
     const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
 
+    /**
+     * One row must stay readable: SQLite hands it back through a CursorWindow, and a payload above
+     * it fails with "Row too big to fit into CursorWindow" — `get` then returns nothing and the
+     * saved copy is lost while still taking cache space. Keep a margin under the platform's window.
+     */
+    const val MAX_PAYLOAD_BYTES = 1_500_000
+
     /** Check the payload size once per this many writes (not on every stream-driven refresh). */
     const val TRIM_EVERY = 100
 
     fun isExempt(key: String): Boolean = key == OUTBOX_KEY
+
+    /** False when one row would be too big for Room to read back; such a write is pointless. */
+    fun fitsReadableRow(json: String): Boolean =
+        json.length <= MAX_PAYLOAD_BYTES && payloadBytes(json) <= MAX_PAYLOAD_BYTES
 
     fun expiredBefore(now: Long, maxAgeMs: Long = MAX_AGE_MS): Long = now - maxAgeMs
 
@@ -119,6 +130,9 @@ class CacheStore(context: Context) {
     private val writes = java.util.concurrent.atomic.AtomicInteger(0)
 
     suspend fun put(key: String, json: String) {
+        // Never replace a readable copy with a row Room can no longer load. The outbox is persisted
+        // user data and stays exempt (it only holds prompt text, never a screen payload).
+        if (!CachePolicy.isExempt(key) && !CachePolicy.fitsReadableRow(json)) return
         runCatching { dao.put(CacheEntry(key, json, System.currentTimeMillis())) }
         if (CachePolicy.isExempt(key)) return
         if (pruned.compareAndSet(false, true)) runCatching { pruneNow() }

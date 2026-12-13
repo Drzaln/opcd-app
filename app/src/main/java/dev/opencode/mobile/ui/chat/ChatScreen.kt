@@ -365,7 +365,9 @@ fun ChatScreen(
     val contextStatus = remember(ui.messages, ui.models, ui.session) {
         sessionTotals(ui.messages, ui.models, ui.session?.cost)
     }
-    val media = remember(ui.messages) { sessionImages(ui.messages) }
+    // The gallery only rescans the changed tail of the transcript, not every message per delta.
+    val imageCache = remember { SessionImagesCache() }
+    val media = remember(ui.messages) { imageCache.images(ui.messages) }
 
     fun revealMessage(messageId: String) {
         showMedia = false

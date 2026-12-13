@@ -78,5 +78,17 @@ class CachePolicyTest {
         assertEquals(24L * 1024 * 1024, CachePolicy.MAX_BYTES)
     }
 
+    @Test
+    fun oneRowMustStayReadable() {
+        // Room can never read a row bigger than one CursorWindow, so such a write is refused.
+        assertTrue(CachePolicy.fitsReadableRow("[]"))
+        assertTrue(CachePolicy.fitsReadableRow("x".repeat(CachePolicy.MAX_PAYLOAD_BYTES)))
+        assertTrue(!CachePolicy.fitsReadableRow("x".repeat(CachePolicy.MAX_PAYLOAD_BYTES + 1)))
+        // Characters are not bytes: a CJK payload under the character limit can still be too big.
+        val cjk = "\u4f60".repeat(CachePolicy.MAX_PAYLOAD_BYTES / 2)
+        assertTrue(cjk.length <= CachePolicy.MAX_PAYLOAD_BYTES)
+        assertTrue(!CachePolicy.fitsReadableRow(cjk))
+    }
+
     private fun meta(key: String, bytes: Long, at: Long) = CacheEntryMeta(key, bytes, at)
 }

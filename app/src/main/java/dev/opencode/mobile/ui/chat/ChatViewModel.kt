@@ -42,7 +42,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -162,11 +161,16 @@ class ChatViewModel(
     private fun loadCached() {
         viewModelScope.launch {
             val cached = app.cacheStore.get(messagesKey) ?: return@launch
-            val messages = runCatching { json.decodeFromString<List<MessageData>>(cached) }.getOrNull() ?: return@launch
+            // A saved transcript can be megabytes (tool output, base64 images): decode off the main
+            // thread so opening a big chat never blocks the first frame.
+            val messages = withContext(Dispatchers.Default) {
+                runCatching { json.decodeFromString<List<MessageData>>(cached) }.getOrNull()
+                    ?.sortedBy { m -> m.info.time?.created ?: 0L }
+            } ?: return@launch
             if (messages.isNotEmpty()) {
                 _ui.update {
                     it.copy(
-                        messages = messages.sortedBy { m -> m.info.time?.created ?: 0L },
+                        messages = messages,
                         loading = false,
                         savedCopyAt = System.currentTimeMillis(),
                     )
@@ -351,8 +355,10 @@ class ChatViewModel(
             try {
                 val response = api.messagesPage(sessionId, PAGE_SIZE, cursor, projectDir())
                 val body = response.body() ?: throw IOException("HTTP ${response.code()}")
-                val older = body.mapNotNull { element ->
-                    runCatching { json.decodeFromJsonElement<MessageData>(element) }.getOrNull()
+                val older = withContext(Dispatchers.Default) {
+                    body.mapNotNull { element ->
+                        runCatching { json.decodeFromJsonElement<MessageData>(element) }.getOrNull()
+                    }
                 }
                 nextCursor = response.headers()["X-Next-Cursor"]
                 _ui.update { state ->
@@ -704,18 +710,25 @@ class ChatViewModel(
                     val todosD = async { runCatching { api.todos(sessionId, dir) }.getOrNull() }
                     val page = api.messagesPage(sessionId, limit, null, dir)
                     val body = page.body() ?: throw IOException("HTTP ${page.code()}")
-                    val messages = body.mapNotNull { element ->
-                        runCatching { json.decodeFromJsonElement<MessageData>(element) }.getOrNull()
+                    // Mapping the page, checking for a gap, merging and encoding the cache copy can
+                    // touch megabytes (tool output, base64 images). None of it belongs on the main
+                    // thread: a refresh must not jank a frame the stream is painting.
+                    val prepared = withContext(Dispatchers.Default) {
+                        val decoded = body.mapNotNull { element ->
+                            runCatching { json.decodeFromJsonElement<MessageData>(element) }.getOrNull()
+                        }
+                        val gap = tailHasGap(
+                            tail = tail,
+                            pageCount = decoded.size,
+                            limit = limit,
+                            pageFirstId = decoded.firstOrNull()?.info?.id,
+                            existingIds = existing.mapTo(HashSet(existing.size)) { it.info.id },
+                        )
+                        decoded to gap
                     }
+                    val messages = prepared.first
                     // A full tail with nothing we already have means a gap: fetch a whole page instead.
-                    val gap = tailHasGap(
-                        tail = tail,
-                        pageCount = messages.size,
-                        limit = limit,
-                        pageFirstId = messages.firstOrNull()?.info?.id,
-                        existingIds = existing.mapTo(HashSet()) { it.info.id },
-                    )
-                    if (gap) {
+                    if (prepared.second) {
                         statusD.cancel(); sessionD.cancel(); todosD.cancel()
                         refreshAll(full = true)
                         return@coroutineScope
@@ -727,8 +740,13 @@ class ChatViewModel(
                     val status = statusD.await()
                     val session = sessionD.await()
                     val todos = todosD.await()
-                    val merged = mergeNewestMessages(_ui.value.messages, messages)
-                    runCatching { app.cacheStore.put(messagesKey, json.encodeToString(merged.takeLast(PAGE_SIZE))) }
+                    val current = _ui.value.messages
+                    val (merged, cached) = withContext(Dispatchers.Default) {
+                        val merged = mergeNewestMessages(current, messages)
+                        // Newest messages win when the page has to shrink to stay readable.
+                        merged to chatCachePayload(json, merged.takeLast(PAGE_SIZE))
+                    }
+                    if (cached != null) runCatching { app.cacheStore.put(messagesKey, cached) }
                     // Preserve existing error so the banner stays visible until dismissed or a send succeeds.
                     _ui.value = _ui.value.copy(
                         messages = merged,

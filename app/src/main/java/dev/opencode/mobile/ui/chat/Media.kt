@@ -7,6 +7,8 @@ import dev.opencode.mobile.data.model.Part
  * One image the chat can show: a user attachment, a tool result, or a session gallery entry.
  * [messageId]/[partId] point back at the source so the gallery can jump to it; they are null for
  * images that are not part of a message (the tool-card strip builds its own pager).
+ * [url] is the part's own string (a base64 payload is never copied); [key] is the identity used for
+ * dedupe, the pager and the composer-attachment path.
  */
 data class MediaImage(
     val url: String,
@@ -33,23 +35,89 @@ fun mediaImages(parts: List<Part>): List<MediaImage> = parts.mapIndexedNotNull {
 fun sessionImages(messages: List<MessageData>): List<MediaImage> {
     val images = ArrayList<MediaImage>()
     val seen = HashSet<String>()
-    messages.forEachIndexed { messageIndex, message ->
+    appendSessionImages(messages, 0, seen, images, null)
+    return images
+}
+
+/**
+ * Incremental [sessionImages] for the chat: stream deltas only touch the tail, so the images of the
+ * unchanged prefix are reused (the list is rebuilt only from the first changed message on) and the
+ * duplicate filter is re-seeded from those images. Prepend loads and replaced lists fall back to a
+ * full scan. Not thread-safe; the chat screen owns one instance in composition.
+ */
+class SessionImagesCache {
+    private var messages: List<MessageData> = emptyList()
+    private var images: List<MediaImage> = emptyList()
+    /** Index of the message each [images] entry came from, ascending; lets a tail change drop its own. */
+    private var origins: IntArray = IntArray(0)
+
+    fun images(messages: List<MessageData>): List<MediaImage> {
+        if (messages === this.messages) return images
+        var prefix = 0
+        val max = minOf(this.messages.size, messages.size)
+        while (prefix < max && this.messages[prefix] === messages[prefix]) prefix++
+        val updated = if (prefix == 0 || this.messages.isEmpty() || messages.isEmpty()) {
+            val built = ArrayList<MediaImage>()
+            val seen = HashSet<String>()
+            val builtOrigins = ArrayList<Int>()
+            appendSessionImages(messages, 0, seen, built, builtOrigins)
+            Pair(built, builtOrigins.toIntArray())
+        } else {
+            // Keep the images that belong to messages before the prefix, then scan the changed tail.
+            var keep = 0
+            while (keep < origins.size && origins[keep] < prefix) keep++
+            val kept = ArrayList<MediaImage>(keep + 8)
+            kept += images.subList(0, keep)
+            val seen = HashSet<String>(keep * 2)
+            for (index in 0 until keep) seen += images[index].url
+            val keptOrigins = ArrayList<Int>(keep)
+            for (index in 0 until keep) keptOrigins += origins[index]
+            appendSessionImages(messages, prefix, seen, kept, keptOrigins)
+            Pair(kept, keptOrigins.toIntArray())
+        }
+        this.messages = messages
+        this.images = updated.first
+        this.origins = updated.second
+        return updated.first
+    }
+}
+
+/**
+ * Appends the images of messages from [from] on. [origins] is null for the one-shot path (the
+ * returned list is all the caller needs); otherwise it records the source message index per image.
+ */
+private fun appendSessionImages(
+    messages: List<MessageData>,
+    from: Int,
+    seen: HashSet<String>,
+    images: MutableList<MediaImage>,
+    origins: MutableList<Int>?,
+) {
+    for (messageIndex in from until messages.size) {
+        val message = messages[messageIndex]
         val messageId = message.info.id.ifBlank { null }
         message.parts.forEachIndexed { partIndex, part ->
             val base = part.id.ifBlank { "${message.info.id}:$messageIndex:$partIndex" }
             if (part.type == "file") {
-                imageOf(part, base, messageId)?.let { image -> if (seen.add(image.url)) images += image }
+                imageOf(part, base, messageId)?.let { image ->
+                    if (seen.add(image.url)) {
+                        images += image
+                        origins?.add(messageIndex)
+                    }
+                }
             }
             part.state?.attachments?.forEachIndexed { attIndex, attachment ->
                 if (attachment.type == "file") {
                     imageOf(attachment, "$base:att:$attIndex", messageId)?.let { image ->
-                        if (seen.add(image.url)) images += image
+                        if (seen.add(image.url)) {
+                            images += image
+                            origins?.add(messageIndex)
+                        }
                     }
                 }
             }
         }
     }
-    return images
 }
 
 /** Index of the chat entry (user row or assistant turn) that contains [messageId], or null. */

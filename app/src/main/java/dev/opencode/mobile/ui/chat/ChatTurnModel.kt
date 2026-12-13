@@ -52,11 +52,7 @@ fun groupChatTurns(messages: List<MessageData>): List<ChatEntry> {
                 // opencode 2.x also lists turn markers (`idle`, sometimes `system`) with no content.
                 // Keep a row only when it actually has something to show; a blank bubble would read
                 // like an empty user message between every turn.
-                val visible = message.parts.any {
-                    (it.type == "text" && it.text.isNotBlank()) || it.type == "file" ||
-                        it.type == "tool" || it.type == "reasoning"
-                }
-                if (visible) {
+                if (isVisibleRow(message)) {
                     flush()
                     entries += ChatEntry.User(message)
                 }
@@ -65,6 +61,77 @@ fun groupChatTurns(messages: List<MessageData>): List<ChatEntry> {
     }
     flush()
     return entries
+}
+
+/** A non-user, non-assistant message only gets a row when it has something to show. */
+private fun isVisibleRow(message: MessageData): Boolean = message.parts.any {
+    (it.type == "text" && it.text.isNotBlank()) || it.type == "file" ||
+        it.type == "tool" || it.type == "reasoning"
+}
+
+/** True when [message] always begins a new entry, so grouping can start there without context. */
+private fun startsEntry(message: MessageData): Boolean = when (message.info.role) {
+    "assistant" -> false
+    "user" -> true
+    else -> isVisibleRow(message)
+}
+
+/**
+ * Incremental [groupChatTurns] for the chat list.
+ *
+ * A stream delta, a reconciling refresh or a new page leaves almost the whole transcript untouched,
+ * so this reuses the entries of the unchanged prefix (same instances: stable lazy keys and
+ * `remember(turn)` hits) and regroups only from the last turn boundary in front of the change.
+ * Prepend loads and any list that does not share a prefix fall back to a full grouping.
+ *
+ * Not thread-safe; the list owns one instance in composition.
+ */
+class ChatTurnCache {
+    private var messages: List<MessageData> = emptyList()
+    private var entries: List<ChatEntry> = emptyList()
+
+    fun entries(messages: List<MessageData>): List<ChatEntry> {
+        if (messages === this.messages) return entries
+        val previousMessages = this.messages
+        val previousEntries = this.entries
+        val updated = incremental(previousMessages, previousEntries, messages) ?: groupChatTurns(messages)
+        this.messages = messages
+        this.entries = updated
+        return updated
+    }
+
+    private fun incremental(
+        previousMessages: List<MessageData>,
+        previousEntries: List<ChatEntry>,
+        messages: List<MessageData>,
+    ): List<ChatEntry>? {
+        if (previousMessages.isEmpty() || messages.isEmpty()) return null
+        var prefix = 0
+        val max = minOf(previousMessages.size, messages.size)
+        while (prefix < max && previousMessages[prefix] === messages[prefix]) prefix++
+        if (prefix == 0) return null
+        // Walk back to a boundary the tail can start from: the entry before it stays untouched and
+        // the message at it flushes, so grouping the tail can never split a turn that was open.
+        var from = if (prefix == messages.size) messages.lastIndex else prefix
+        while (from > 0 && !startsEntry(messages[from])) from--
+        if (from == 0) return null
+        val reused = ArrayList<ChatEntry>(previousEntries.size)
+        var covered = 0
+        for (entry in previousEntries) {
+            val count = when (entry) {
+                is ChatEntry.User -> 1
+                is ChatEntry.Turn -> entry.steps.size
+            }
+            if (covered + count > from) break
+            covered += count
+            reused += entry
+        }
+        // The cached entries must cover exactly the messages in front of the boundary; anything else
+        // (a replaced page, a reordered list) is safer to regroup from scratch.
+        if (covered != from) return null
+        reused += groupChatTurns(messages.subList(from, messages.size))
+        return reused
+    }
 }
 
 /** Every text part of a turn, in step order, for copy/share. */
