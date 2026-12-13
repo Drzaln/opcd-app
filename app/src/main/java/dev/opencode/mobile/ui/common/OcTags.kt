@@ -17,6 +17,8 @@ object OcTags {
     const val CHAT_SEND = "oc.chat.send"
     const val CHAT_STOP = "oc.chat.stop"
     const val CHAT_MEDIA = "oc.chat.media"
+    /** Find-in-conversation field; the same overlay is opened by Ctrl+F and the top-bar action. */
+    const val CHAT_SEARCH = "oc.chat.search"
     const val MEDIA_GRID = "oc.media.grid"
     const val MEDIA_ACTION_MENU = "oc.media.action.menu"
     const val MEDIA_ACTION_SAVE = "oc.media.action.save"

@@ -3,6 +3,7 @@
 package dev.opencode.mobile.ui.chat
 
 import android.net.Uri
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -27,6 +29,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
@@ -43,11 +50,14 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -68,15 +78,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,8 +122,10 @@ import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.OfflineBanner
 import dev.opencode.mobile.ui.common.OnAppShortcut
 import dev.opencode.mobile.ui.common.SavedCopyNote
+import dev.opencode.mobile.ui.common.SearchField
 import dev.opencode.mobile.ui.common.SheetDivider
 import dev.opencode.mobile.ui.common.StatusPill
+import dev.opencode.mobile.ui.common.isCtrlShortcut
 import dev.opencode.mobile.ui.common.isSendShortcut
 import dev.opencode.mobile.ui.common.shortenPath
 import dev.opencode.mobile.ui.theme.OcRadius
@@ -181,6 +201,16 @@ fun ChatScreen(
     var showSketch by remember { mutableStateOf(false) }
     var scrollToBottomSignal by remember { mutableIntStateOf(0) }
     var sketchUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Find-in-conversation: the panel owns its query/results; this state only says whether it is up.
+    var showSearch by remember(sessionId) { mutableStateOf(false) }
+    var searchWasOpen by remember(sessionId) { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    val chatFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    fun closeSearch() {
+        showSearch = false
+    }
 
     // The Code dock and the wide Sessions pane use the activity store, so picking the chat up in
     // either place shows the same conversation (and never a second subscriber for one session).
@@ -245,6 +275,39 @@ fun ChatScreen(
         }
     }
 
+    // Scoped to the chat while it is composed: Esc closes the find panel, Ctrl+F opens it. The Code
+    // dock leaves Ctrl+F to the editor (its WebView owns focus inside Code).
+    OnAppShortcut(priority = 25) { event ->
+        if (event.action != KeyEvent.ACTION_DOWN) return@OnAppShortcut false
+        when {
+            showSearch && event.keyCode == KeyEvent.KEYCODE_ESCAPE -> {
+                closeSearch()
+                true
+            }
+            !embedded && event.keyCode == KeyEvent.KEYCODE_F && event.isCtrlShortcut() -> {
+                showSearch = true
+                true
+            }
+            else -> false
+        }
+    }
+    LaunchedEffect(showSearch) {
+        if (showSearch) {
+            searchWasOpen = true
+            withFrameNanos { }
+            runCatching { searchFocus.requestFocus() }
+            keyboard?.show()
+        } else if (searchWasOpen) {
+            // Hide only after the panel left the tree, so closing (Esc, a jump) never leaves the
+            // IME up over the conversation. Focus goes back to the conversation, not the first
+            // focusable chrome control (which would draw a ring on Back/the tab rail).
+            searchWasOpen = false
+            withFrameNanos { }
+            runCatching { chatFocus.requestFocus() }
+            keyboard?.hide()
+        }
+    }
+
     // Sketch copies live in cache; delete them once they leave the composer (removed or sent).
     LaunchedEffect(attachments) {
         val next = attachments.map { it.uri }.filter {
@@ -268,7 +331,9 @@ fun ChatScreen(
     LaunchedEffect(serverId, sessionId, ui.session?.directory) {
         appVm.noteChat(serverId, sessionId, ui.session?.directory ?: appVm.currentDirectory.value)
     }
-    BackHandler(enabled = reviewOpen) { onToggleReview?.invoke() }
+    BackHandler(enabled = showSearch || reviewOpen) {
+        if (showSearch) closeSearch() else onToggleReview?.invoke()
+    }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { vm.addAttachment(it.toString()) }
@@ -425,8 +490,23 @@ fun ChatScreen(
                             onRevert = { messageId -> vm.revertTo(messageId) },
                             onDelete = { messageId -> vm.deleteMessage(messageId) },
                             slots = slots,
+                            listFocusRequester = chatFocus,
                         )
                     }
+                }
+                if (showSearch) {
+                    ChatSearchPanel(
+                        messages = ui.messages,
+                        hasMore = ui.hasMore,
+                        loadingOlder = ui.loadingOlder,
+                        focusRequester = searchFocus,
+                        onLoadOlder = { vm.loadOlder() },
+                        onJump = { messageId ->
+                            closeSearch()
+                            revealMessage(messageId)
+                        },
+                        onClose = { closeSearch() },
+                    )
                 }
             }
             val outboxSlot = slots.outbox
@@ -450,11 +530,12 @@ fun ChatScreen(
                 status = ui.status?.type,
                 mediaCount = media.size,
                 onOpenMedia = { showMedia = true },
+                onSearch = { showSearch = true },
                 onActions = { showSessionSheet = true },
                 onExpand = onExpand,
             )
             Box(Modifier.weight(1f).fillMaxWidth()) { conversation(PaddingValues.Zero) }
-            composerBar()
+            if (!showSearch) composerBar()
         }
     } else {
         Scaffold(
@@ -489,6 +570,12 @@ fun ChatScreen(
                     },
                     actions = {
                         ConnectionIndicator(state = connection, onRecheck = { appVm.refreshConnection() })
+                        OcIconButton(
+                            Icons.Outlined.Search,
+                            contentDescription = if (showSearch) "Close search" else "Search conversation",
+                            tint = if (showSearch) OcTheme.colors.link else OcTheme.colors.textSecondary,
+                            onClick = { if (showSearch) closeSearch() else showSearch = true },
+                        )
                         if (media.isNotEmpty()) {
                             BadgedBox(
                                 badge = {
@@ -525,7 +612,7 @@ fun ChatScreen(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 )
             },
-            bottomBar = composerBar,
+            bottomBar = { if (!showSearch) composerBar() },
         ) { padding -> conversation(padding) }
     }
     if (showSketch) {
@@ -611,6 +698,7 @@ private fun EmbeddedChatHeader(
     status: String?,
     mediaCount: Int,
     onOpenMedia: () -> Unit,
+    onSearch: () -> Unit,
     onActions: () -> Unit,
     onExpand: (() -> Unit)?,
 ) {
@@ -660,6 +748,12 @@ private fun EmbeddedChatHeader(
                 tint = c.textSecondary,
             )
         }
+        OcIconButton(
+            Icons.Outlined.Search,
+            contentDescription = "Search conversation",
+            onClick = onSearch,
+            tint = c.textSecondary,
+        )
         if (onExpand != null) {
             OcIconButton(
                 Icons.Outlined.OpenInFull,
@@ -919,5 +1013,189 @@ private fun QueuedPrompts(
                 }
             }
         }
+    }
+}
+
+/**
+ * The find-in-conversation overlay: a search field, the loaded-message note and one row per hit.
+ * It covers only the conversation (not the status strip or composer) and owns its query/selection,
+ * so closing it clears everything. ↑/↓/Enter/Esc work while the field has focus, and a tap jumps
+ * through the same "reveal message" path as the media gallery.
+ */
+@Composable
+private fun ChatSearchPanel(
+    messages: List<MessageData>,
+    hasMore: Boolean,
+    loadingOlder: Boolean,
+    focusRequester: FocusRequester,
+    onLoadOlder: () -> Unit,
+    onJump: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val c = OcTheme.colors
+    var query by remember { mutableStateOf("") }
+    val hits = remember(messages, query) { searchChat(messages, query) }
+    var selected by remember { mutableIntStateOf(0) }
+    val resultState = rememberLazyListState()
+    LaunchedEffect(hits) {
+        if (selected > hits.lastIndex) selected = hits.lastIndex.coerceAtLeast(0)
+    }
+    LaunchedEffect(selected, hits) {
+        if (hits.isNotEmpty()) resultState.animateScrollToItem(selected.coerceIn(0, hits.lastIndex))
+    }
+
+    fun jump(index: Int) {
+        hits.getOrNull(index)?.let { onJump(it.messageId) }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(c.bg)
+            .onPreviewKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                when (native.keyCode) {
+                    KeyEvent.KEYCODE_ESCAPE -> {
+                        onClose()
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (hits.isNotEmpty()) selected = (selected + 1).coerceAtMost(hits.lastIndex)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (hits.isNotEmpty()) selected = (selected - 1).coerceAtLeast(0)
+                        true
+                    }
+                    KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        jump(selected)
+                        true
+                    }
+                    else -> false
+                }
+            },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = OcSize.chatMeasure)
+                .fillMaxWidth()
+                .fillMaxHeight(),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(c.surface)
+                    .padding(horizontal = OcSpace.lg, vertical = OcSpace.sm),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SearchField(
+                        value = query,
+                        onValueChange = {
+                            query = it
+                            selected = 0
+                        },
+                        placeholder = "Find in conversation",
+                        focusRequester = focusRequester,
+                        imeAction = ImeAction.Search,
+                        onSearch = { jump(selected) },
+                        testTag = OcTags.CHAT_SEARCH,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(OcSpace.xs))
+                    OcIconButton(Icons.Filled.Close, contentDescription = "Close search", onClick = onClose)
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = OcSpace.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val summary = when {
+                        query.isBlank() -> "Messages, thinking and tool output"
+                        hits.isEmpty() -> "No matches in loaded messages"
+                        hits.size == 1 -> "1 result"
+                        else -> "${hits.size} results"
+                    }
+                    Text(summary, fontSize = 11.sp, color = c.textSecondary)
+                    if (hasMore || loadingOlder) {
+                        Spacer(Modifier.weight(1f))
+                        if (loadingOlder) {
+                            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(OcSpace.xs))
+                            MutedLabel("Loading older…")
+                        } else {
+                            TextButton(onClick = onLoadOlder, modifier = Modifier.heightIn(min = OcSize.touch)) {
+                                Text("Load older", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+                if (hasMore || loadingOlder) {
+                    Text("Search covers loaded messages", fontSize = 11.sp, color = c.textSecondary)
+                }
+            }
+            HorizontalDivider(color = c.border)
+            LazyColumn(Modifier.fillMaxSize(), state = resultState) {
+                itemsIndexed(hits) { index, hit ->
+                    ChatSearchResultRow(
+                        hit = hit,
+                        selected = index == selected,
+                        onClick = { jump(index) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatSearchResultRow(hit: ChatSearchHit, selected: Boolean, onClick: () -> Unit) {
+    val c = OcTheme.colors
+    val snippet = remember(hit, c.accentSoft, c.link) {
+        buildAnnotatedString {
+            append(hit.snippet)
+            val start = hit.matchStart.coerceIn(0, hit.snippet.length)
+            val end = hit.matchEnd.coerceIn(start, hit.snippet.length)
+            if (end > start) {
+                addStyle(
+                    SpanStyle(background = c.accentSoft, color = c.link, fontWeight = FontWeight.SemiBold),
+                    start,
+                    end,
+                )
+            }
+        }
+    }
+    val time = remember(hit.createdAt) { relativeTime(hit.createdAt) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(if (selected) c.surfaceVariant else Color.Transparent)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = OcSpace.lg, vertical = OcSpace.sm),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                chatSearchLabel(hit),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (selected) c.link else c.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (time.isNotBlank()) {
+                Spacer(Modifier.width(OcSpace.sm))
+                Text(time, fontSize = 10.sp, color = c.faint)
+            }
+        }
+        Text(
+            snippet,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            color = c.textBody,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
+        )
     }
 }

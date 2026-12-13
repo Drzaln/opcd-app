@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,6 +77,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -137,6 +140,8 @@ internal fun ChatMessageList(
     onDelete: (String) -> Unit,
     slots: ChatSlots,
     modifier: Modifier = Modifier,
+    /** Lets the chat host put keyboard focus back on the conversation after a search overlay closes. */
+    listFocusRequester: FocusRequester? = null,
 ) {
     val entries = remember(messages) { groupChatTurns(messages) }
     val listState = rememberLazyListState()
@@ -250,7 +255,16 @@ internal fun ChatMessageList(
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().testTag(OcTags.CHAT_LIST),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag(OcTags.CHAT_LIST)
+                    .then(
+                        if (listFocusRequester != null) {
+                            Modifier.focusRequester(listFocusRequester).focusable()
+                        } else {
+                            Modifier
+                        },
+                    ),
                 contentPadding = PaddingValues(horizontal = OcSpace.lg, vertical = OcSpace.md),
                 verticalArrangement = Arrangement.spacedBy(OcSpace.lg),
             ) {
@@ -976,7 +990,7 @@ fun turnModelLabel(turn: ChatEntry.Turn, models: List<ModelOption>): String? {
         ?: info.providerID
 }
 
-private fun relativeTime(created: Long?): String {
+internal fun relativeTime(created: Long?): String {
     if (created == null || created <= 0L) return ""
     val now = System.currentTimeMillis()
     if (now - created < 60_000L) return "just now"
