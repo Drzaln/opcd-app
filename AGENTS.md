@@ -119,9 +119,11 @@ Note: release APK is signed with the debug key unless `keystore.properties` + CI
 Single `:app` module. No DI framework.
 
 - `OpenCodeApp` (Application) owns `ServerStore` (DataStore prefs) + `OpenCodeRepository` (Retrofit/OkHttp/SSE factory).
-- `data/net`: `ServerStore` (server list + active id), `OpenCodeRepository`, `OpenCodeApi` (app-facing
-  compat client, 1.x + 2.0), `OpenCodeV1Api`/`OpenCodeV2Api` (Retrofit interfaces),
-  `NsdDiscovery` (mDNS auto-detect of `opencode-<port>` on `_http._tcp` — resolves the LAN IP, NOT the
+- `data/net`: `ServerStore` (server list + active id; secrets sealed via `data/security/SecretBox.kt`
+  with an AndroidKeyStore AES-GCM key, legacy plaintext migrated on read), `OpenCodeRepository`,
+  `OpenCodeApi` (app-facing compat client, 1.x + 2.0), `OpenCodeV1Api`/`OpenCodeV2Api` (Retrofit
+  interfaces), `NsdDiscovery` (mDNS auto-detect of `opencode-<port>` on `_http._tcp` — resolves the
+  LAN IP, NOT the
   Tailscale IP; the servers screen has a separate "Tailscale (remote)" field for that), `ServerConfig`,
   `GoUsageClient` (OpenCode Go plan usage — external Bearer call, see below),
   `GitRunner` (one-shot PTY git commands: branch switch/create, status, diff, commit), `PtyOneShot`
@@ -140,8 +142,9 @@ Single `:app` module. No DI framework.
   )
   ```
 - `ui/common`: `CodeHighlighter` (Prism4j), `Markdown` (lightweight block/inline renderer: headings,
-  lists, tables, quotes, rules, links; used by chat, the file viewer preview and the editor's live
-  preview pane — no inline images, they render as links), `DiffLines`, `CodeBlock`,
+  lists, tables, quotes, rules, links, and inline images via `MarkdownImages.kt` — data URLs,
+  policy-allowed http(s), project-relative paths with a base; used by chat, the file viewer preview and
+  the editor's live preview pane), `ImageViewer` (shared zoom dialog), `DiffLines`, `CodeBlock`,
   `AgentPrompt` (the 12k-capped "Ask agent" draft: editor/terminal/diff/logcat headers + fences),
   `AppBottomBar`/`AppNavRail` (top-level nav: **Code · Sessions · Terminal · Settings**; `TabFocus`
   keeps keyboard focus on the selected tab after Ctrl+1–4), `KeyboardShortcuts` (activity-level
@@ -176,7 +179,9 @@ Single `:app` module. No DI framework.
   beside the editor at ≥ 720 dp and overlays it otherwise (`EditorCommand.Blur` clears the IME); the
   WebView stays composed. Comment toggle and multi-cursor are CodeMirror commands driven from the
   accessory row / `__ocCommand`; `toggleComment` uses the language's `commentTokens` (JSON/plain have
-  none, so it is a no-op). See PROGRESS.md "Code editor (Phase 1)" and "Phase 2 design".
+  none, so it is a no-op). Open tabs, the active file and its cursor line persist per server+folder in
+  SharedPreferences (`EditorWorkspace.kt`, 500 ms debounce) and restore on process start; unsaved
+  buffers are not restored. See PROGRESS.md "Code editor (Phase 1)" and "Phase 2 design".
 - `helper/` (Node/TS, optional Mac daemon): pairing + bearer tokens, a `typescript-language-server`
   relay, Prettier/ESLint format-on-save and Metro (`helper/src/metro.ts`, one process per project root,
   owned by the helper) over one WebSocket. App side: `data/net/HelperClient.kt` (`HelperManager`,
@@ -189,7 +194,8 @@ Single `:app` module. No DI framework.
   Tests: `cd helper && npm test`. See `helper/README.md`.
 - **Device MCP (agent testing):** `helper/src/mcp.ts` → `dist/mcp.mjs`, a stdio MCP server that
   reuses `adb.ts`/`emu.ts`/`sim.ts`: `devices`, `snapshot` (tree + PNG), `ui_dump`, `tap`/`long_press`/
-  `swipe`/`type_text`/`key`, `wait_for`, `logcat`/`crashes`, install/launch/build_and_run, window/
+  `pinch` (scrcpy control protocol)/`swipe`/`type_text`/`key`, `wait_for`, `logcat`/`crashes`,
+  install/launch/build_and_run, window/
   rotate/theme/font presets, `webview_targets`/`webview_eval` (CDP into the editor and xterm pages).
   It is spawned by the MCP client per its config (not by `opcd-expose`), config in
   `~/.config/opencode/opencode.json(c)` as `device` pointing at the absolute `dist/mcp.mjs`.
@@ -240,7 +246,9 @@ Single `:app` module. No DI framework.
   V2 `state.content` file blocks by `ToolContent.kt`) render as thumbnails in `ToolCard`; the chat's
   top-bar **Media** action uses `sessionImages()` (`ui/chat/Media.kt`) for a per-session gallery +
   pager (`MediaUi.kt`, pinch/double-tap zoom), sharing the `RemoteImages` LRU loader with inline image
-  parts. Settings → **MCP servers** (`McpServers.kt`) lists `/api/mcp` (2.x) or `/mcp` (1.x) status
+  parts. The grid/pager offer Save (SAF), Share (FileProvider temp in `cacheDir/media`) and Open message
+  (scroll + highlight); `MediaBytes.kt`/`MediaFiles.kt` own decoding, caps and temp cleanup.
+  Settings → **MCP servers** (`McpServers.kt`) lists `/api/mcp` (2.x) or `/mcp` (1.x) status
   and error text per server, normalized in `data/net/McpStatus.kt`.
 - **Redesign routes:** `git/{serverId}?path={path}` is a pushed `GitScreen` (file viewer's View
   changes action, Diff's Git tab). The Code bottom panel uses `TerminalPanel` and `GitPane`; chat

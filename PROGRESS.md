@@ -645,8 +645,7 @@ an MCP server inside the helper; all four phases done.
   always one tap from the chat.
 
 **MCP status in Settings (`opencode-android-app-e7j`):** the app had no MCP visibility. `Settings →
-MCP servers` now lists every configured server with state and error text.
-- API: 2.x `GET /api/mcp` (envelope `data:[{name,status:{status,error?}}]`), 1.x `GET /mcp`
+MCP servers` now lists every configured server with state and error text.- API: 2.x `GET /api/mcp` (envelope `data:[{name,status:{status,error?}}]`), 1.x `GET /mcp`
   (`{name:{status,error?}}`); `data/net/McpStatus.kt` normalizes both (blank names dropped, unknown
   status kept, sorted connected → needs_auth → needs_client_registration → failed → disabled → other).
 - UI: `ui/settings/McpServers.kt` — status dot + label, monospace name, error capped at 3 lines with
@@ -661,6 +660,38 @@ double-tap 1× ↔ 2.5×, clamped panning, and disables page swipes while zoomed
 out"). `transformable(canPan = { scale > 1 })` is essential: without it the transformable consumed
 horizontal drags at 1× and the pager never swiped. Verified on Medium_Tablet (swipe 1/2 → 2/2 at 1×,
 stays put while zoomed, resumes after zoom-out).
+
+### App improvement batch 1 (`opencode-android-app-1cu.*`)
+
+First five of ten selected improvements; all verified on Medium_Tablet.
+
+- **Pinch for agents (`1cu.1`):** `device_pinch` in the helper MCP drives two pointers through
+  scrcpy's control protocol (control-only server, no video) — center/start/end distance, angle and
+  duration, display-rotation aware. `mcp/gestures.ts` is pure and tested; unsupported devices get a
+  clear error, and the server survives bad calls. Verified 200→600 pinch zooms the patterned mock
+  image and 600→200 returns to fit. Mock images are now patterned so zoom is visible in screenshots.
+- **Media actions (`1cu.2`):** grid overflow/long-press and pager actions: **Save to Downloads**
+  (SAF), **Share** (FileProvider temp in `cacheDir/media`, 24 h sweep), **Open message** (scrolls to
+  the turn, pages older messages, 1.8 s highlight; hidden for the tool-card pager). Data URLs decode
+  in memory, http(s) reuse the image client, byte caps/MIME sniffing in `MediaBytes.kt`. Verified:
+  saved file SHA-256 matches the fixture, share chooser says "Sharing image", jump lands on
+  `oc.media.target`.
+- **Workspace restore (`1cu.6`):** open tabs + active file + cursor line persist per server+folder in
+  SharedPreferences (`editor_workspace`, 500 ms debounce). Restore reads quietly, skips missing files
+  and never blocks the UI; unsaved buffers are not restored. Verified: open AGENTS.md + README.md,
+  `am force-stop`, relaunch → both tabs back, README active (CDP text check).
+- **Markdown images (`1cu.8`):** `![alt](url)` renders as an inline image outside code fences, capped
+  at 320 dp / 8 per part with an overflow count. Only `data:image/*` and `RemoteImagePolicy` http(s);
+  project-relative paths resolve in the file viewer/editor preview, everything else stays alt/link.
+  Taps open the shared zoom viewer. Verified in the file viewer with a data-URL image (rendered and
+  opened full-screen).
+- **Credential encryption (`1cu.9`):** server passwords, Go key, helper tokens and terminal-profile
+  env are AES-GCM sealed with an AndroidKeyStore key (`enc:v1:`); reads migrate legacy plaintext
+  lazily, corrupt values are treated as absent with one warning. Verified on-device: DataStore XML
+  has `enc:v1:` entries and no plaintext password. Caveats: a secret is only migrated on first read
+  (unvisited fields stay plaintext), restored backups cannot be decrypted, and a Keystore failure
+  falls back to plaintext with a warning.
+
 
 ### iOS simulators — slice 1 (`opencode-android-app-scg`)
 
