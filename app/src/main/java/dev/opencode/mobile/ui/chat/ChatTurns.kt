@@ -102,6 +102,7 @@ import dev.opencode.mobile.ui.common.MarkdownText
 import dev.opencode.mobile.ui.common.MutedLabel
 import dev.opencode.mobile.ui.common.OcCard
 import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.StatusPill
 import dev.opencode.mobile.ui.common.chatMeasure
 import dev.opencode.mobile.ui.common.focusRing
@@ -226,7 +227,7 @@ internal fun ChatMessageList(
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().testTag(OcTags.CHAT_LIST),
                 contentPadding = PaddingValues(horizontal = OcSpace.lg, vertical = OcSpace.md),
                 verticalArrangement = Arrangement.spacedBy(OcSpace.lg),
             ) {

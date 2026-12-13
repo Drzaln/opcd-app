@@ -577,6 +577,53 @@ separate round trips).
 
 **Phase 2 is complete** (all five `tuc` slices). Design notes below are kept for reference.
 
+### Device MCP for agent testing (`opencode-android-app-5sl`)
+
+Asked for: agents should test the app on emulators/simulators without Maestro/Appium/Detox. Built as
+an MCP server inside the helper; all four phases done.
+
+- **Server:** `helper/src/mcp.ts` → `dist/mcp.mjs` (stdio `McpServer`; node process is spawned by the
+  MCP client, *not* by the helper daemon, so `opcd-expose` is not involved). 30 tools over the existing
+  `adb.ts`/`emu.ts`/`sim.ts`: `devices`, `snapshot` (compact a11y tree in dp + PNG in one call),
+  `ui_dump`, `screenshot`, `tap`/`long_press`/`swipe`/`type_text`/`key`, `wait_for`, `logcat`,
+  `crashes`, `emulator_*`/`sim_*`, `install`/`launch`/`stop_app`/`clear_data`/`grant`,
+  `set_window`(phone/tablet7/tablet10/reset)/`rotate`/`dark_mode`/`font_scale`, `build_and_run`, and
+  `webview_targets`/`webview_eval` (CDP).
+- **Selector grammar** (pure in `mcp/selector.ts`): bare string = text substring, `{text}`, `{id}`
+  (resource-id suffix), `{desc}`, `{point:{x,y}}`. `tap` refuses 0 or 2+ matches and lists candidates.
+  `ui_dump` is selector-filtered and node-capped; never dump the full XML. Bounds are dp.
+- **Build lock:** `RunManager` now takes a cross-process lock under
+  `$TMPDIR/opencode-mobile-helper/run-<sha1>.lock` (pid + 6 h stale check), because the HTTP helper and
+  the MCP server are separate processes and would otherwise run two Gradle builds on one project.
+  `RunManager.wait()` exists for `build_and_run`.
+- **App affordances (debug only):** `ui/common/OcTags.kt` constants + `testTagsAsResourceId` on the root
+  when `BuildConfig.DEBUG` (needs `buildFeatures.buildConfig = true`; AGP 8 doesn't emit `BuildConfig`
+  otherwise); `app/src/debug/AndroidManifest.xml` handles `oc://code|sessions|chat|file|settings[?server,
+  dir,session,path,line]` (release merged manifest has no `oc` scheme); `DebugRoutes.kt` parses and
+  navigates once (rotation replay guarded); `WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)`.
+  Tags present on device: `oc.tab.*`, `oc.sessions.*`, `oc.session.row`, `oc.chat.*`, `oc.code.*`,
+  `oc.editor.tabs`, `oc.files.*`, `oc.search`.
+- **Mock server:** `helper/src/mock.ts` → `dist/mock.mjs` (`--port`, `--password`; Basic auth). One
+  deterministic 1.x project, 2 sessions, text/reasoning/tool parts, 2-file full before/after diff,
+  todos, agents/providers/commands, SSE reply on prompt. No `/pty`, so V1 editor file-open against the
+  mock 404s — use a real server for Code/terminal WebViews; the app caches the protocol per process, so
+  restart it after swapping mock ↔ real.
+- **CDP:** `webview_targets` lists `https://editor.local/` (CodeMirror) and `https://terminal.local/`
+  (xterm); pages have no `<title>`, so identify by label + URL. `webview_eval` uses an ephemeral
+  `adb forward` to `webview_devtools_remote_<pid>`, removes it in `finally`, caps results at 8 k and
+  refuses builds without WebView debugging.
+- **Config:** `~/.config/opencode/opencode.jsonc` → `mcp.device = {type: local, command: ["node",
+  "<repo>/helper/dist/mcp.mjs"]}`. `opencode mcp list` shows it connected; `npm run build` produces all
+  three bundles.
+- **Verified:** helper 61/61 tests (selector/commands/CDP pure + mock smoke + stdio e2e); on
+  Medium_Tablet (1280×800 dp) the full loop devices → snapshot → tap → type → wait_for → logcat →
+  set_window → theme; `oc://` links land in chat/code/file/settings; CDP `.cm-content != null` true,
+  xterm `__ocReset` function, throwing expression returns a structured exception; iOS iPad (A16) sim:
+  list/start/install/launch/screenshot/dark_mode/stop.
+- **Not verified:** `clear_data` success path (avoided wiping the shared app), `set_window` partial-
+  failure rollback (code review only), USB phone, `build_and_run` on this repo (fixture used to avoid a
+  concurrent build).
+
 ### iOS simulators — slice 1 (`opencode-android-app-scg`)
 
 Asked after Phase 2: "is it possible to have iOS simulator with simslim like the android emulator?"

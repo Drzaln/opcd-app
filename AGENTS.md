@@ -13,7 +13,7 @@ per-feature notes with their bead ids). This file is the maintainer's guide; the
 
 | Skill | Use it to |
 |---|---|
-| `verify-on-device` | Run the app against a local test server on an emulator or USB phone, drive it with adb, take screenshots/recordings, check phone/tablet widths |
+| `verify-on-device` | Run the app against a local/mock opencode server on an emulator or USB phone, drive it with the `device_*` MCP tools (adb fallback), check phone/tablet widths |
 | `ship-release` | Do a release when the user says "ship it" (docs first, `make ship`, no GitHub polling) |
 | `opencode-api` | Add or change a call to the opencode server so it works on **both 1.x and 2.x**, including live (SSE) events |
 | `editor-bundle` | Change the CodeMirror editor (JS bundle in `tools/editor-bundle/`, bridge to Kotlin) |
@@ -187,6 +187,17 @@ Single `:app` module. No DI framework.
   `helper/src/emu.ts`), live screen in `helper/src/screen.ts` (scrcpy 5 relay) + `ui/editor/Screen.kt`
   (`ScreenController` on `EditorViewModel.screen`, MediaCodec decoder, `DeviceScreen`).
   Tests: `cd helper && npm test`. See `helper/README.md`.
+- **Device MCP (agent testing):** `helper/src/mcp.ts` → `dist/mcp.mjs`, a stdio MCP server that
+  reuses `adb.ts`/`emu.ts`/`sim.ts`: `devices`, `snapshot` (tree + PNG), `ui_dump`, `tap`/`long_press`/
+  `swipe`/`type_text`/`key`, `wait_for`, `logcat`/`crashes`, install/launch/build_and_run, window/
+  rotate/theme/font presets, `webview_targets`/`webview_eval` (CDP into the editor and xterm pages).
+  It is spawned by the MCP client per its config (not by `opcd-expose`), config in
+  `~/.config/opencode/opencode.json(c)` as `device` pointing at the absolute `dist/mcp.mjs`.
+  `helper/src/mock.ts` → `dist/mock.mjs` is a deterministic opencode 1.x server (fixtures, Basic auth,
+  SSE) for tests; it has no `/pty`. `npm run build` builds helper + mcp + mock; the app's debug
+  affordances are `OcTags` + debug-only `testTagsAsResourceId`, `app/src/debug/AndroidManifest.xml`
+  (`oc://route/...` links → `ui/shell/DebugRoutes.kt`) and debug WebView debugging. See
+  `helper/README.md` → "MCP (agents)".
 - Terminal has **two renderers**, picked with the top-bar ⋮ and stored in `ServerStore.terminalRenderer`
   (`"xterm"` default / `"native"`):
   - `ui/terminal/TerminalScreen.kt` → `TerminalView` = the native Compose `Canvas` over

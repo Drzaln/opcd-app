@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -55,12 +56,14 @@ fun SearchField(
     focusRequester: FocusRequester? = null,
     imeAction: ImeAction = ImeAction.Search,
     onSearch: (() -> Unit)? = null,
+    testTag: String = OcTags.SEARCH,
 ) {
     val c = OcTheme.colors
     val shape = RoundedCornerShape(OcRadius.control + 2.dp)
     var focused by remember { mutableStateOf(false) }
     val fieldModifier = modifier
         .fillMaxWidth()
+        .testTag(testTag)
         .clip(shape)
         .background(c.surface)
         .heightIn(min = OcSize.touch)

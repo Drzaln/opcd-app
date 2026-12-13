@@ -59,6 +59,9 @@ android {
 
     buildFeatures {
         compose = true
+        // BuildConfig.DEBUG gates the debug-only test tags / WebView debugging (OpenCodeApp.kt,
+        // MainActivity.kt). AGP 8 no longer generates the class unless asked to.
+        buildConfig = true
     }
 
     packaging {

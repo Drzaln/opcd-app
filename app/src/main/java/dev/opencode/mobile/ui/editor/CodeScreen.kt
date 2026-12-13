@@ -56,6 +56,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
@@ -74,6 +75,7 @@ import dev.opencode.mobile.ui.common.HorizontalSplit
 import dev.opencode.mobile.ui.common.LocalNavRail
 import dev.opencode.mobile.ui.common.OcIconButton
 import dev.opencode.mobile.ui.common.OcSheet
+import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.OnAppShortcut
 import dev.opencode.mobile.ui.common.focusRing
 import dev.opencode.mobile.ui.common.rememberPaneState
@@ -360,6 +362,7 @@ private fun WideCode(
                         icon = Icons.Outlined.Search,
                         contentDescription = "Go to file",
                         onClick = { vm.showPalette(true) },
+                        modifier = Modifier.testTag(OcTags.CODE_GOTO_FILE),
                     )
                 }
                 ui.activeTab?.let { SaveStatusButton(vm = vm, tab = it) }
@@ -422,7 +425,7 @@ private fun WideCode(
                                 val stripDragging by stripDrag.collectIsDraggedAsState()
                                 val panelLimit = (bodyHeight - 160.dp - 48.dp).coerceAtLeast(panelPane.min)
                                 Box(
-                                    Modifier.fillMaxWidth().verticalResize(
+                                    Modifier.fillMaxWidth().testTag(OcTags.CODE_PANEL).verticalResize(
                                         state = panelPane,
                                         limit = panelLimit,
                                         interaction = stripDrag,

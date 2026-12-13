@@ -1,4 +1,4 @@
-.PHONY: build release install serve stop clean ship
+.PHONY: build release install serve stop mock clean ship
 
 build:
 	./gradlew assembleDebug
@@ -21,6 +21,9 @@ serve:
 stop:
 	@pkill -f "opencode serve --port 4199" || true
 	@echo "stopped"
+
+mock:
+	@cd helper && npm run build:mock --silent && node dist/mock.mjs --port 4199 --password secret
 
 clean:
 	./gradlew clean

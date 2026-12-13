@@ -1,0 +1,34 @@
+package dev.opencode.mobile.ui.common
+
+/**
+ * Stable `oc.*` test tags for device automation. Debug builds turn them into accessibility
+ * `resource-id`s (`testTagsAsResourceId` on the app root), so `uiautomator dump` and Appium can
+ * find the flow-critical controls by name. Only tag what a flow needs, and keep the names here
+ * so scripts and the app cannot drift apart.
+ */
+object OcTags {
+    const val SESSIONS_LIST = "oc.sessions.list"
+    const val SESSION_ROW = "oc.session.row"
+    const val SESSIONS_NEW = "oc.sessions.new"
+    const val SESSIONS_SEARCH = "oc.sessions.search"
+
+    const val CHAT_LIST = "oc.chat.list"
+    const val CHAT_INPUT = "oc.chat.input"
+    const val CHAT_SEND = "oc.chat.send"
+    const val CHAT_STOP = "oc.chat.stop"
+
+    const val CODE_TREE = "oc.code.tree"
+    const val CODE_EDITOR = "oc.code.editor"
+    const val CODE_PANEL = "oc.code.panel"
+    const val CODE_SAVE = "oc.code.save"
+    const val CODE_GOTO_FILE = "oc.code.gotofile"
+    const val EDITOR_TABS = "oc.editor.tabs"
+
+    const val FILES_LIST = "oc.files.list"
+    const val FILES_SEARCH = "oc.files.search"
+
+    const val SEARCH = "oc.search"
+
+    /** `oc.tab.code` / `oc.tab.sessions` / … — the same tag on the bottom bar and the rail. */
+    fun tab(tab: AppTab): String = "oc.tab." + tab.name.lowercase()
+}

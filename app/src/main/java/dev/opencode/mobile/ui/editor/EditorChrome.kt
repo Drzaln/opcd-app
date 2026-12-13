@@ -44,6 +44,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.focusRing
 import dev.opencode.mobile.ui.theme.OcRadius
 import dev.opencode.mobile.ui.theme.OcSize
@@ -98,7 +100,7 @@ internal fun EditorTabStrip(
     modifier: Modifier = Modifier,
 ) {
     val c = OcTheme.colors
-    Column(modifier.fillMaxWidth().background(c.bg)) {
+    Column(modifier.fillMaxWidth().background(c.bg).testTag(OcTags.EDITOR_TABS)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = OcSize.touch),
             verticalAlignment = Alignment.CenterVertically,
@@ -321,6 +323,7 @@ internal fun SaveStatusButton(vm: EditorViewModel, tab: EditorTab, modifier: Mod
     Box(
         modifier
             .size(OcSize.touch)
+            .testTag(OcTags.CODE_SAVE)
             .clip(shape)
             .focusRing(shape)
             .clickable(enabled = !saving, role = Role.Button) { vm.save(tab.path) },
@@ -358,6 +361,7 @@ internal fun EditorGoToFilePill(vm: EditorViewModel, modifier: Modifier = Modifi
     Row(
         modifier
             .widthIn(min = 160.dp, max = 280.dp)
+            .testTag(OcTags.CODE_GOTO_FILE)
             .heightIn(min = OcSize.touch)
             .clip(shape)
             .background(c.surface)

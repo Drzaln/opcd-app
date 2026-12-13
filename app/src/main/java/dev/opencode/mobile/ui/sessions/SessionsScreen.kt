@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -89,6 +90,7 @@ import dev.opencode.mobile.ui.common.ConnectionIndicator
 import dev.opencode.mobile.ui.common.EmptyState
 import dev.opencode.mobile.ui.common.MutedLabel
 import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.OfflineBanner
 import dev.opencode.mobile.ui.common.OnAppShortcut
 import dev.opencode.mobile.ui.common.SavedCopyNote
@@ -208,6 +210,7 @@ fun SessionsScreen(
             if (visible.isNotEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = { vm.createSession { onChat(it) } },
+                    modifier = Modifier.testTag(OcTags.SESSIONS_NEW),
                     icon = {
                         if (ui.creating) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -252,6 +255,7 @@ fun SessionsScreen(
                 placeholder = "Filter sessions",
                 trailingHint = "Ctrl F",
                 focusRequester = searchFocus,
+                testTag = OcTags.SESSIONS_SEARCH,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = OcSpace.list, vertical = OcSpace.xs),
             )
             SectionHeader(
@@ -298,7 +302,7 @@ fun SessionsScreen(
                         onClearQuery = { vm.setQuery("") },
                     )
                     else -> LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().testTag(OcTags.SESSIONS_LIST),
                         contentPadding = PaddingValues(
                             start = OcSpace.list,
                             end = OcSpace.list,
@@ -709,6 +713,7 @@ private fun SessionCard(
     Column(
         modifier
             .fillMaxWidth()
+            .testTag(OcTags.SESSION_ROW)
             .clip(Ui.cardShape)
             .background(if (selected) c.accentSoft else c.surface)
             .border(

@@ -26,6 +26,10 @@ npm start          # builds dist/helper.mjs and listens on :4097 (127.0.0.1 and 
 npm test           # node --test over test/*.test.mjs
 ```
 
+`npm run build` also emits `dist/mcp.mjs` (the device MCP server agents use — stdio, spawned by the
+client per its `mcp` config) and `dist/mock.mjs` (deterministic opencode 1.x fixture server, no
+`/pty`). Neither is started by `npm start`; see `helper/README.md` → "MCP (agents)".
+
 From an emulator or USB phone: `adb reverse tcp:4097 tcp:4097`, then Settings → Mac helper → Pair in
 the app. Pairing pops an Allow/Deny dialog on the Mac — that's the user's to answer
 (`OC_HELPER_AUTO_APPROVE=1` only works for loopback-only test runs).

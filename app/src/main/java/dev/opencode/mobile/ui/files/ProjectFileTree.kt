@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -62,6 +63,7 @@ import dev.opencode.mobile.data.net.FileOpsScripts
 import dev.opencode.mobile.ui.common.Banner
 import dev.opencode.mobile.ui.common.EmptyState
 import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.focusRing
 import dev.opencode.mobile.ui.common.SearchField
 import dev.opencode.mobile.ui.common.SectionHeader
@@ -279,7 +281,7 @@ fun ProjectFileTree(
     val rootLoading = children[dir] == null && rootError == null
     val searchingActive = query.isNotBlank()
 
-    Column(modifier.fillMaxSize().background(OcTheme.colors.bg)) {
+    Column(modifier.fillMaxSize().background(OcTheme.colors.bg).testTag(OcTags.CODE_TREE)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = OcSize.appBar).padding(start = OcSpace.md, end = OcSpace.xs),
             verticalAlignment = Alignment.CenterVertically,

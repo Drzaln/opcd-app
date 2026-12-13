@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +79,7 @@ import dev.opencode.mobile.data.net.ServerConfig
 import dev.opencode.mobile.ui.common.Banner
 import dev.opencode.mobile.ui.common.EmptyState
 import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.OnAppShortcut
 import dev.opencode.mobile.ui.common.SavedCopyNote
 import dev.opencode.mobile.ui.common.SearchField
@@ -622,6 +624,7 @@ private fun FileSearchBar(
             placeholder = if (ui.mode == SearchMode.FILES) "Search files (fuzzy)" else "Search in files",
             trailingHint = "Ctrl F",
             focusRequester = focusRequester,
+            testTag = OcTags.FILES_SEARCH,
             modifier = Modifier.fillMaxWidth(),
         )
         Row(
@@ -701,7 +704,7 @@ private fun FileBrowserList(
         }
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = OcSpace.lg)) {
+    LazyColumn(Modifier.fillMaxSize().testTag(OcTags.FILES_LIST), contentPadding = PaddingValues(bottom = OcSpace.lg)) {
         if (dir.isEmpty() && recentFiles.isNotEmpty()) {
             item(key = "recent_header") { SectionHeader("Recent", Modifier.padding(horizontal = OcSpace.md)) }
             items(recentFiles.take(5), key = { "recent:$it" }) { path ->

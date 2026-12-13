@@ -14,6 +14,8 @@ the helper adds what opencode doesn't:
 | ✅ | **Device screen** — live H.264 view of any adb device (scrcpy) with touch and Back/Home/Recents/Dev menu |
 | ✅ | **Emulators** — list the Mac's AVDs, start (through `avdslim` when installed) and stop them |
 | ✅ | **iOS simulators** — list, start (slim or stock through `simslim` when installed, else `simctl`), stop; build & run (`expo run:ios` / `react-native run-ios`); the simulator's log; live screen with touch (idb) |
+| ✅ | **Device MCP (agents)** — a stdio MCP server so an agent can list devices, read the a11y tree, screenshot, tap/type, set tablet window presets, build & install, and evaluate JS in the editor/terminal WebViews; see [MCP (agents)](#mcp-agents) |
+| ✅ | **Mock opencode server** — a deterministic 1.x API (`dist/mock.mjs`) for app/device smoke tests: Basic auth, canned sessions/messages/diff, SSE replies |
 
 The app only shows these features when the helper answers; everything else works without it.
 
@@ -85,6 +87,115 @@ launchctl unload ~/Library/LaunchAgents/dev.opencode.mobile.helper.plist   # sto
 
 The `PATH` entry lets the helper find `tailscale`, `scrcpy` and `avdslim` from Homebrew; `adb` and the
 emulator are found in `~/Library/Android/sdk` either way. Pairing dialogs still appear on screen.
+
+## MCP (agents)
+
+`dist/mcp.mjs` is a separate **stdio MCP server** (no ports, no pairing) that lets an agent drive the
+Mac's Android devices/emulators and iOS simulators directly: inspect the accessibility tree, screenshot,
+tap/type, set tablet window presets, install, build & run. It uses the same `adb` / `simctl` / avdslim
+detection as the helper, so start emulators with either one.
+
+```bash
+cd helper
+npm run build            # dist/helper.mjs + dist/mcp.mjs
+node dist/mcp.mjs        # stdio; stdout is the protocol, diagnostics go to stderr
+```
+
+Register it in `~/.config/opencode/opencode.json(c)` (absolute path; restart the agent afterwards):
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "device": {
+      "type": "local",
+      "command": ["node", "/Users/you/opencode-android-app/helper/dist/mcp.mjs"],
+      "enabled": true
+    }
+  }
+}
+```
+
+Tools (`serial` defaults to the only connected device; Android serials and simulator UDIDs both work):
+
+| Tool | What it does |
+|---|---|
+| `devices` | Android devices (serial, state, model, usb/wifi/emulator) + iOS simulators (UDID, state, name, runtime) |
+| `snapshot` | One call: compact tree (bounds in dp, `maxNodes` 200) **and** PNG (`maxWidth` 720) |
+| `ui_dump` | Tree only; `selector` keeps matching nodes + ancestors, `maxNodes` caps output |
+| `screenshot` | PNG only, `maxWidth` 720 |
+| `tap`, `long_press` | Resolve exactly one node; 0/2+ fails with a candidate list. Reports the focused window after the tap |
+| `swipe` | `from`/`to` (point or selector) or `direction` up/down/left/right, `duration` |
+| `type_text` | `adb input text` with shell escaping; newlines/tabs are rejected (use `key enter`) |
+| `key` | back, home, enter, tab, esc, delete, arrows, `ctrl+a…z/0-9`, `f1…f12` |
+| `wait_for` | Polls the tree every 500 ms for a selector (or its disappearance with `gone`) |
+| `logcat`, `crashes` | Bounded log tail filtered by tag/level/sinceMs; FATAL/ANR blocks + process deaths |
+| `emulator_list`, `emulator_start`, `emulator_stop` | AVDs, boot to `sys.boot_completed=1` (180 s), graceful stop |
+| `sim_list`, `sim_start`, `sim_stop` | iOS simulators via simslim/simctl |
+| `install` | `adb install -r -t` / `simctl install`; returns Success/Failure + reason |
+| `launch` | `am start -W` (launch time + focused window) / `simctl launch`; `activity`, `route`, `extras` |
+| `stop_app`, `clear_data`, `grant` | `am force-stop` / `pm clear` / `pm grant` (simulator: terminate only) |
+| `set_window` | Presets `phone` 411×891, `tablet7` 960×600, `tablet10` 1280×800 (density 160, so px = dp) or explicit `widthDp`/`heightDp`/`density`; reports effective dp **and** the 720/1000 breakpoint; `reset` restores |
+| `rotate`, `dark_mode`, `font_scale` | user_rotation + auto-rotate off/on, `cmd uimode night`, `settings put system font_scale` |
+| `build_and_run` | Detects Gradle / Expo / React Native, streams a capped log, installs a produced APK and launches `appId` |
+| `webview_targets` | Debug WebViews over CDP: CodeMirror/xterm pages with title, URL and an enriched label (`editor`/`terminal`); resolves the pid, ephemeral `adb forward` removed afterwards |
+| `webview_eval` | `Runtime.evaluate` in one WebView (`url` substring or label, required when several pages are open); `awaitPromise`, 8k result cap, thrown errors come back as an Exception description |
+
+**Selectors.** A bare string matches `text` (case-insensitive substring). Objects: `{"text": "Send"}`,
+`{"desc": "Search"}`, `{"id": "oc.composer.send"}` (resource-id **suffix**, so the package prefix is
+optional), `{"point": {"x": 12, "y": 34}}`, or several keys together (AND). An empty match is an error;
+`tap`/`long_press` also refuse 2+ matches and print the candidates with their tap coordinates.
+
+**Compose `testTag` caveat.** Compose exposes `testTag` as a resource-id only when the app sets
+`Modifier.semantics { testTagsAsResourceId = true }`. This repo's debug builds do (via `OcTags`), so
+`#oc.composer.send`-style ids appear there; a release build has no such ids — use text/content-desc.
+
+**iOS simulators** have no accessibility-tree, touch, keyboard or logcat API in `simctl`. `devices`,
+`sim_list`/`sim_start`/`sim_stop`, `install`, `launch`, `stop_app`, `screenshot` and `dark_mode` work;
+`snapshot`/`ui_dump`, `tap`, `swipe`, `key`, `type_text`, `logcat`/`crashes`, `set_window`, `rotate`,
+`font_scale`, `clear_data` and `grant` answer "not supported on iOS simulator" instead of pretending.
+`launch` on a simulator ignores `extras`/`route` and says so.
+
+**Bounds.** Every device call has a timeout (10 s default; boot 180 s, install 180 s, build 15 min by
+default) and a maxBuffer; a timeout kills the process and the error names the tool, serial and command.
+Trees are capped (200 nodes default), logcat is a filtered tail (never the whole buffer), screenshots are
+downscaled with macOS `sips` (if it's missing the full-size PNG comes back with a note). `build_and_run`
+refuses while another build for the same project root is running, including the app's Run tab (lock file
+under `$TMPDIR/opencode-mobile-helper`). `launch --route` builds an `oc://` VIEW intent; deep links ship
+in a later phase, so an unresolved route falls back to the plain activity and says so.
+
+**WebViews (CDP).** Debug builds expose `webview_devtools_remote_<pid>`; `webview_targets`/`webview_eval`
+forward `tcp:0` to it and always run `adb forward --remove` in a `finally`. The editor and terminal load
+their page with `loadDataWithBaseURL`, so `/json` reports `about:blank` with no title; the tools
+fingerprint `.cm-content` / `#term`, use the page's `location.href` (`https://editor.local/`,
+`https://terminal.local/`) and match `url` against the labels "CodeMirror editor" / "xterm terminal" too.
+A release build has no socket: the tool says to enable a debug build (forward still removed).
+
+## Mock opencode server
+
+`dist/mock.mjs` is a deterministic in-memory stand-in for an opencode **1.x** server, for app/device
+smoke tests without a real opencode. One project at `/mock/project`, two sessions, a user + assistant
+message pair (text, reasoning, tool call), a two-file diff with full before/after contents, todos,
+agents/providers/commands and an SSE `/event` stream. Nothing is written to disk.
+
+```bash
+cd helper
+npm run build
+node dist/mock.mjs --port 4199 --password secret          # 127.0.0.1 by default
+node dist/mock.mjs --host 0.0.0.0 --port 4199 --password secret   # reachable from the tailnet
+```
+
+Auth is HTTP Basic: user `opencode`, password `--password`. `GET /api/info` answers 404 so the app's
+protocol probe resolves to 1.x. A `POST /session/{id}/prompt_async` records the prompt and streams a
+fixed assistant reply over `/event` (`message.part.updated` deltas + `message.updated` + `session.idle`).
+Routes: `/global/health`, `/project`, `/project/current`, `/path`, `/vcs`, `/session` (GET/POST),
+`/session/{id}` (GET/PATCH), `/session/status`, `/session/{id}/message` (GET/POST), `/session/{id}/prompt_async`,
+`/session/{id}/command`, `/session/{id}/diff`, `/session/{id}/todo`, `/session/{id}/abort`, `/file`,
+`/file/content`, `/agent`, `/provider`, `/command`, `/event`.
+
+From an emulator, either point the app at `http://10.0.2.2:4199` or run
+`adb reverse tcp:4199 tcp:4199` and use `http://127.0.0.1:4199` with password `secret`. Request bodies
+are capped at 64 KB, streams stop on abort, and the process never logs the password or prompt text.
 
 ## Security
 
@@ -226,5 +337,9 @@ npm test   # pairing (+ unpair/revoke and re-pair), auth refusal, LSP completion
            # Metro detect/start/logs/reload/stop against a stand-in `react-native start`,
            # adb devices/connect/pair, QR pairing, build & run and logcat against a fake adb + gradlew,
            # emulators (fake emulator + avdslim), iOS simulators (fake xcrun + simslim + idb_companion),
-           # scrcpy control messages / packet parser, idb access-unit packing
+           # scrcpy control messages / packet parser, idb access-unit packing,
+           # MCP: uiautomator XML + selectors + tree formatting, wm size/density + window presets,
+           # am start intents, rotate/dark mode/font scale, logcat/crash filtering, bounded runner,
+           # WebView CDP target selection/result shaping, the mock opencode server (auth, fixtures,
+           # prompt SSE), and the built dist/mcp.mjs answering initialize/tools/list/tools/call over stdio
 ```

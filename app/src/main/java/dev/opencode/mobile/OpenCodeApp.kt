@@ -1,6 +1,7 @@
 package dev.opencode.mobile
 
 import android.app.Application
+import android.webkit.WebView
 import dev.opencode.mobile.data.cache.CacheStore
 import dev.opencode.mobile.data.net.OpenCodeRepository
 import dev.opencode.mobile.data.net.ServerStore
@@ -18,5 +19,6 @@ class OpenCodeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Notifications.ensureChannels(this)
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
     }
 }

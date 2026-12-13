@@ -2,15 +2,20 @@
   "name": "opencode-mobile-helper",
   "private": true,
   "version": "0.1.0",
-  "description": "Optional Mac companion for OpenCode Mobile: TypeScript language server, format on save, Metro, adb, emulator view.",
+  "description": "Optional Mac companion for OpenCode Mobile: TypeScript language server, format on save, Metro, adb, emulator view, and a device MCP server for agents.",
   "type": "module",
   "bin": {
-    "opencode-mobile-helper": "dist/helper.mjs"
+    "opencode-mobile-helper": "dist/helper.mjs",
+    "opencode-mobile-device": "dist/mcp.mjs",
+    "opencode-mobile-mock": "dist/mock.mjs"
   },
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --target=node20 --format=esm --packages=external --outfile=dist/helper.mjs",
+    "build": "npm run build:helper --silent && npm run build:mcp --silent && npm run build:mock --silent",
+    "build:helper": "esbuild src/main.ts --bundle --platform=node --target=node20 --format=esm --packages=external --outfile=dist/helper.mjs",
+    "build:mcp": "esbuild src/mcp.ts --bundle --platform=node --target=node20 --format=esm --packages=external --outfile=dist/mcp.mjs",
+    "build:mock": "esbuild src/mock.ts --bundle --platform=node --target=node20 --format=esm --packages=external --outfile=dist/mock.mjs",
     "start": "npm run build --silent && node dist/helper.mjs",
-    "test": "npm run build --silent && esbuild src/screen.ts src/simscreen.ts src/adbqr.ts src/search.ts --bundle --platform=node --format=esm --packages=external --outdir=dist/test --log-level=warning && node --test test/*.test.mjs"
+    "test": "npm run build --silent && esbuild src/screen.ts src/simscreen.ts src/adbqr.ts src/search.ts src/mock.ts src/mcp/selector.ts src/mcp/commands.ts src/mcp/deviceExec.ts src/mcp/cdp.ts --bundle --platform=node --format=esm --packages=external --outdir=dist/test --log-level=warning && node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -18,10 +23,12 @@
   "dependencies": {
     "@grpc/grpc-js": "1.14.7",
     "@grpc/proto-loader": "0.8.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "prettier": "3.10.1",
     "typescript": "5.9.3",
     "typescript-language-server": "6.1.0",
-    "ws": "8.23.0"
+    "ws": "8.23.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.6",

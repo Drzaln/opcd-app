@@ -286,6 +286,21 @@ is running and paired; everything else works without it.
    on. To unpair: Settings → Mac helper → **Unpair** (or `node dist/helper.mjs revoke <name>` on the
    Mac).
 
+### Agent testing on an emulator (optional)
+
+The helper also ships a local MCP server for coding agents (`helper/dist/mcp.mjs`). It exposes the
+emulator/simulator as typed tools — device list, snapshot (UI tree + screenshot), tap/type/key by
+`oc.*` tag, wait/assert, logcat, window-size and dark-mode presets — so an agent can run and check the
+app without Maestro/Appium. It is spawned by the agent client, not by the helper daemon; add it once:
+
+```jsonc
+// ~/.config/opencode/opencode.jsonc
+"mcp": { "device": { "type": "local", "command": ["node", "/path/to/repo/helper/dist/mcp.mjs"] } }
+```
+
+`make mock` starts a deterministic opencode server (fixtures, no real projects) for those runs.
+See `helper/README.md` for the tool list and limits (iOS simulators lack an accessibility tree).
+
 ### TypeScript and format on save
 
 Open a `.ts`/`.tsx`/`.js`/`.jsx` file. The status line reads *TypeScript · LSP ready*. Completions pop

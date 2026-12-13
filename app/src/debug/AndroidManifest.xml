@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-only `oc://` deep links for device automation (see ui/shell/DebugRoutes.kt). The
+     release build never merges this file, so its manifest has no oc scheme. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="oc" />
+                <data android:host="route" />
+                <data android:host="code" />
+                <data android:host="sessions" />
+                <data android:host="chat" />
+                <data android:host="file" />
+                <data android:host="settings" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

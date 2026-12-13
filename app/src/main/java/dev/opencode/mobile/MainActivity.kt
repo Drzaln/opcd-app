@@ -1,5 +1,6 @@
 package dev.opencode.mobile
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -27,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -62,6 +65,8 @@ import dev.opencode.mobile.ui.settings.SettingsScreen
 import dev.opencode.mobile.ui.shell.AppOverlays
 import dev.opencode.mobile.ui.shell.AppShell
 import dev.opencode.mobile.ui.shell.AppSlots
+import dev.opencode.mobile.ui.shell.DebugLink
+import dev.opencode.mobile.ui.shell.DebugRoutes
 import dev.opencode.mobile.ui.shell.PromptsHost
 import dev.opencode.mobile.ui.shell.ProvideAppSlots
 import dev.opencode.mobile.ui.shell.ShellProvider
@@ -75,6 +80,9 @@ import dev.opencode.mobile.ui.theme.rememberSystemReducedMotion
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    /** A debug (`oc://`) link waiting for the shell; cleared once navigated so it re-plays once. */
+    private var debugLink by mutableStateOf<DebugLink?>(null)
+
     /**
      * Hardware keys are routed before the view hierarchy: Compose's `onPreviewKeyEvent` only sees
      * them while one of its nodes has focus, and the editor/terminal WebViews own focus while they
@@ -85,8 +93,17 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        DebugRoutes.parse(intent.data)?.let { debugLink = it }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Only a fresh launch honours the intent: a recreated activity (rotation) replays the same
+        // intent, and the nav stack is restored, so the link must not navigate again.
+        if (savedInstanceState == null) debugLink = DebugRoutes.parse(intent?.data)
         setContent {
             val app = application as OpenCodeApp
             val appVm: AppViewModel = viewModel(
@@ -160,6 +177,24 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Debug `oc://` links navigate after the active server is known, then clear the
+                // pending link so rotation/recomposition cannot replay it. Declared after the root
+                // navigation effect so the deep link is what the user lands on.
+                LaunchedEffect(debugLink, active?.id) {
+                    val link = debugLink ?: return@LaunchedEffect
+                    val current = active ?: return@LaunchedEffect
+                    debugLink = null
+                    val serverId = DebugRoutes.serverFor(link, current.id, appVm.servers.value.map { it.id })
+                        ?: return@LaunchedEffect
+                    val destination = DebugRoutes.destination(link, serverId)
+                    if (destination == null) {
+                        android.util.Log.w("DebugRoutes", "Ignoring $link: missing arguments")
+                        return@LaunchedEffect
+                    }
+                    link.dir?.let { appVm.setDirectory(it) }
+                    navController.navigate(destination) { launchSingleTop = true }
+                }
+
                 GlobalKeyboardShortcuts(
                     navController = navController,
                     serverId = active?.id,
@@ -227,7 +262,14 @@ class MainActivity : ComponentActivity() {
                     val mediumSlide = tween<androidx.compose.ui.unit.IntOffset>(Motion.duration(Motion.MEDIUM, reducedMotion), easing = FastOutSlowInEasing)
 
                     ProvideAppSlots(slots) {
-                        Box(Modifier.fillMaxSize().background(OcTheme.colors.bg)) {
+                        // Debug builds expose Compose test tags as accessibility resource-ids, so
+                        // `uiautomator dump` / Appium can address the `oc.*` flow controls.
+                        val debugSemantics = if (BuildConfig.DEBUG) {
+                            Modifier.semantics { testTagsAsResourceId = true }
+                        } else {
+                            Modifier
+                        }
+                        Box(Modifier.fillMaxSize().background(OcTheme.colors.bg).then(debugSemantics)) {
                             AppShell(
                                 info = shell,
                                 railTab = railTab,

@@ -70,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,6 +94,7 @@ import dev.opencode.mobile.ui.common.HorizontalSplit
 import dev.opencode.mobile.ui.common.MarkdownPreview
 import dev.opencode.mobile.ui.common.OcIconButton
 import dev.opencode.mobile.ui.common.OcSheet
+import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.SearchField
 import dev.opencode.mobile.ui.common.focusRing
 import dev.opencode.mobile.ui.common.pinchToZoom
@@ -255,6 +257,7 @@ private fun EditorTopBar(
             icon = Icons.Outlined.Search,
             contentDescription = "Go to file",
             onClick = { vm.showPalette(true) },
+            modifier = Modifier.testTag(OcTags.CODE_GOTO_FILE),
         )
         PreviewAction(vm = vm)
         EditorOverflowMenu(vm = vm, onViewReadOnly = onViewReadOnly, asSheet = true)
@@ -531,7 +534,7 @@ private fun EditorSurface(
     modifier: Modifier = Modifier,
 ) {
     val c = OcTheme.colors
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().testTag(OcTags.CODE_EDITOR)) {
         when {
             !supported -> {
                 Column(Modifier.fillMaxSize()) {

@@ -54,6 +54,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import dev.opencode.mobile.data.model.Agent
 import dev.opencode.mobile.data.model.Command
 import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.StatusPill
 import dev.opencode.mobile.ui.common.chatMeasure
 import dev.opencode.mobile.ui.common.focusRing
@@ -157,6 +159,7 @@ internal fun ChatComposer(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = OcSize.touch, max = 160.dp)
+                            .testTag(OcTags.CHAT_INPUT)
                             .onPreviewKeyEvent { event ->
                                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                 if (event.key == Key.Enter && (event.isCtrlPressed || event.isMetaPressed) && !event.isAltPressed) {
@@ -196,7 +199,7 @@ internal fun ChatComposer(
                     if (busy) {
                         FilledIconButton(
                             onClick = onStop,
-                            modifier = Modifier.size(OcSize.touch).focusRing(RoundedCornerShape(14.dp)),
+                            modifier = Modifier.size(OcSize.touch).testTag(OcTags.CHAT_STOP).focusRing(RoundedCornerShape(14.dp)),
                             shape = RoundedCornerShape(14.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = c.red,
@@ -210,7 +213,7 @@ internal fun ChatComposer(
                     FilledIconButton(
                         onClick = onSend,
                         enabled = canSend,
-                        modifier = Modifier.size(OcSize.touch).focusRing(RoundedCornerShape(14.dp)),
+                        modifier = Modifier.size(OcSize.touch).testTag(OcTags.CHAT_SEND).focusRing(RoundedCornerShape(14.dp)),
                         shape = RoundedCornerShape(14.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = c.accent,

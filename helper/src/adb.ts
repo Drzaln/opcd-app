@@ -3,9 +3,10 @@
 // Build & run belongs to the helper (like Metro), keyed by project root, so a 4G drop doesn't kill a
 // five-minute Gradle build. Logcat is a *view*: it belongs to the phone connection that opened it.
 import { execFile, spawn, type ChildProcess } from "node:child_process"
-import { existsSync, readFileSync } from "node:fs"
-import { homedir } from "node:os"
-import { join } from "node:path"
+import { createHash } from "node:crypto"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
+import { dirname, join } from "node:path"
 import { classify, type LogLevel } from "./metro.ts"
 import { isSimulator } from "./sim.ts"
 
@@ -89,6 +90,41 @@ export async function reverse(serial: unknown, port = 8081) {
 
 // ── Build & run ─────────────────────────────────────────────────────────────────────────────────
 
+// One build per project root across processes: the HTTP helper and the MCP server are separate
+// processes, and a phone-triggered Gradle build plus an agent-triggered one would fight over the APK.
+function buildLockPath(root: string): string {
+  const key = createHash("sha1").update(root).digest("hex").slice(0, 16)
+  return join(tmpdir(), "opencode-mobile-helper", `run-${key}.lock`)
+}
+
+function processAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true } catch (e: any) { return e?.code === "EPERM" }
+}
+
+function acquireBuildLock(root: string): string | null {
+  const file = buildLockPath(root)
+  mkdirSync(dirname(file), { recursive: true })
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      writeFileSync(file, JSON.stringify({ pid: process.pid, root, at: Date.now() }), { flag: "wx" })
+      return file
+    } catch (e: any) {
+      if (e?.code !== "EEXIST") return null
+      let owner: any = null
+      try { owner = JSON.parse(readFileSync(file, "utf8")) } catch { /* unreadable: stale */ }
+      const pid = Number(owner?.pid)
+      const age = Date.now() - Number(owner?.at ?? 0)
+      if (pid && pid !== process.pid && processAlive(pid) && age < 6 * 3600_000) {
+        throw new Error(`A build is already running for this project (pid ${pid}) — wait for it to finish`)
+      }
+      rmSync(file, { force: true })
+    }
+  }
+  return null
+}
+
+export interface StartOptions { task?: string | null }
+
 export type RunKind = "expo" | "react-native" | "gradle"
 export interface RunCommand { kind: RunKind; bin: string; args: string[]; cwd: string; label: string }
 
@@ -151,6 +187,7 @@ class RunTask {
   private seq = 0
   private proc: ChildProcess | null = null
   private stopping = false
+  private lock: string | null = null
   private partial = { out: "", err: "" }
 
   constructor(root: string, private emit: Emit) {
@@ -159,8 +196,16 @@ class RunTask {
 
   get running() { return this.proc != null }
 
-  async start(serial: string) {
+  async start(serial: string, opts: StartOptions = {}) {
     const cmd = detectRun(this.status.root, serial)
+    if (opts.task) {
+      if (cmd.kind !== "gradle") throw new Error("A custom Gradle task needs a Gradle project")
+      if (!/^[A-Za-z][\w:-]*$/.test(opts.task)) throw new Error("That isn't a Gradle task name")
+      cmd.args = [opts.task]
+      cmd.label = `${cmd.cwd === this.status.root ? "" : "android/"}./gradlew ${opts.task}`
+    }
+    this.lock = acquireBuildLock(this.status.root)
+    const release = () => { if (this.lock) { rmSync(this.lock, { force: true }); this.lock = null } }
     this.lines = []
     this.stopping = false
     Object.assign(this.status, { state: "running", command: cmd.label, serial, startedAt: Date.now(), exitCode: null, errors: 0 })
@@ -189,9 +234,10 @@ class RunTask {
     this.proc = proc
     proc.stdout!.on("data", (c: Buffer) => this.read(c, false))
     proc.stderr!.on("data", (c: Buffer) => this.read(c, true))
-    proc.on("error", (e) => this.push(`Couldn't start: ${e.message}`, "error"))
+    proc.on("error", (e) => { this.push(`Couldn't start: ${e.message}`, "error"); release() })
     proc.on("exit", (code) => {
       for (const k of ["out", "err"] as const) if (this.partial[k]) { this.line(this.partial[k], k === "err"); this.partial[k] = "" }
+      release()
       if (this.proc !== proc) return
       this.proc = null
       const state = this.stopping ? "stopped" : code === 0 ? "succeeded" : "failed"
@@ -199,6 +245,13 @@ class RunTask {
       this.push(state === "succeeded" ? "Build & run finished" : state === "stopped" ? "Stopped" : `Failed (exit ${code})`, state === "failed" ? "error" : "info")
       this.changed()
     })
+    return { ...this.status }
+  }
+
+  /** Waits for the build to finish (or the timeout), then reports its final status. */
+  async wait(timeoutMs: number) {
+    const until = Date.now() + timeoutMs
+    while (this.proc && Date.now() < until) await new Promise((r) => setTimeout(r, 250))
     return { ...this.status }
   }
 
@@ -265,10 +318,17 @@ export class RunManager {
     return { ...status, detected, detectError, detectedIos, detectIosError, lines: (t?.lines ?? []).slice(-tail) }
   }
 
-  async start(root: string, serial: string) {
+  async start(root: string, serial: string, opts: StartOptions = {}) {
     const t = this.task(root)
     if (t.running) throw new Error("A build is already running for this project")
-    return t.start(serial)
+    return t.start(serial, opts)
+  }
+
+  /** Blocks until this project's build ends (success, failure or timeout). */
+  async wait(root: string, timeoutMs: number): Promise<RunStatus> {
+    const t = this.tasks.get(root)
+    if (!t) return { root, state: "idle", command: null, serial: null, startedAt: null, exitCode: null, errors: 0 }
+    return t.wait(timeoutMs)
   }
 
   async stop(root: string) {

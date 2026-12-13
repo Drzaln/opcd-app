@@ -115,12 +115,14 @@ fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (tab in AppTab.entries) {
-                BottomTabItem(
-                    tab = tab,
-                    selected = tab == selected,
-                    modifier = Modifier.weight(1f),
-                    onClick = { if (tab != selected) onSelect(tab) },
-                )
+                Box(Modifier.weight(1f).testTag(OcTags.tab(tab))) {
+                    BottomTabItem(
+                        tab = tab,
+                        selected = tab == selected,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { if (tab != selected) onSelect(tab) },
+                    )
+                }
             }
         }
     }
@@ -201,12 +203,14 @@ fun AppNavRail(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         for (tab in AppTab.entries) {
-            RailItem(
-                tab = tab,
-                selected = tab == selected,
-                labels = labels,
-                onClick = { if (tab != selected) onSelect(tab) },
-            )
+            Box(Modifier.fillMaxWidth().testTag(OcTags.tab(tab))) {
+                RailItem(
+                    tab = tab,
+                    selected = tab == selected,
+                    labels = labels,
+                    onClick = { if (tab != selected) onSelect(tab) },
+                )
+            }
             Spacer(Modifier.height(2.dp))
         }
         Spacer(Modifier.weight(1f))
