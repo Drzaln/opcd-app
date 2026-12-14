@@ -41,7 +41,36 @@ class ChatTurnCacheTest {
         next: List<MessageData>,
     ) {
         assertEquals(groupChatTurns(previous), cache.entries(previous))
-        assertEquals("incremental grouping differs for ${next.map { it.info.id }}", groupChatTurns(next), cache.entries(next))
+        val grouped = cache.entries(next)
+        assertEquals("incremental grouping differs for ${next.map { it.info.id }}", groupChatTurns(next), grouped)
+        assertEquals("duplicate lazy keys for ${next.map { it.info.id }}", grouped.size, grouped.map { it.key }.toSet().size)
+    }
+
+    @Test
+    fun `duplicateMessageIdsNeverProduceDuplicateLazyKeys`() {
+        val messages = listOf(message("u1", "user"), message("u1", "user"), message("a1", "assistant"))
+        val grouped = ChatTurnCache().entries(messages)
+        assertEquals(grouped.size, grouped.map { it.key }.toSet().size)
+    }
+
+    /**
+     * Regression: a new 2.x session starts with invisible `model-switched` / `agent-switched` rows.
+     * Counting messages per entry drifted by those two rows, reused the first user entry and then
+     * regrouped a tail that started at the same message — Compose crashed on the duplicate key.
+     */
+    @Test
+    fun streamingAFirstTurnAfterInvisibleMarkersKeepsKeysUnique() {
+        val markers = listOf(
+            message("ms1", "model-switched", parts = emptyList()),
+            message("as1", "agent-switched", parts = emptyList()),
+        )
+        val cache = ChatTurnCache()
+        var current: List<MessageData> = markers
+        for (step in listOf(message("u1", "user")) + (1..5).map { message("a$it", "assistant") }) {
+            val next = current + step
+            assertIncremental(cache, current, next)
+            current = next
+        }
     }
 
     @Test

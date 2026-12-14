@@ -76,6 +76,18 @@ private fun startsEntry(message: MessageData): Boolean = when (message.info.role
     else -> isVisibleRow(message)
 }
 
+/** True when the grouping turns [message] into a row (invisible markers are dropped). */
+private fun isGrouped(message: MessageData): Boolean = when (message.info.role) {
+    "assistant", "user" -> true
+    else -> isVisibleRow(message)
+}
+
+/** Id of the last message [entry] covers. */
+private fun lastMessageId(entry: ChatEntry): String = when (entry) {
+    is ChatEntry.User -> entry.message.info.id
+    is ChatEntry.Turn -> entry.steps.last().info.id
+}
+
 /**
  * Incremental [groupChatTurns] for the chat list.
  *
@@ -89,6 +101,7 @@ private fun startsEntry(message: MessageData): Boolean = when (message.info.role
 class ChatTurnCache {
     private var messages: List<MessageData> = emptyList()
     private var entries: List<ChatEntry> = emptyList()
+    private val seenKeys = HashSet<String>()
 
     fun entries(messages: List<MessageData>): List<ChatEntry> {
         if (messages === this.messages) return entries
@@ -96,8 +109,26 @@ class ChatTurnCache {
         val previousEntries = this.entries
         val updated = incremental(previousMessages, previousEntries, messages) ?: groupChatTurns(messages)
         this.messages = messages
-        this.entries = updated
-        return updated
+        this.entries = if (hasUniqueKeys(updated)) updated else dedupeKeys(updated)
+        return this.entries
+    }
+
+    /**
+     * A lazy list dies on a duplicate key, and grouping cannot guarantee uniqueness when the message
+     * list itself repeats an id (a page overlap, a restored cache). One crash-free row per key beats
+     * a fatal exception over a rendering detail.
+     */
+    private fun hasUniqueKeys(built: List<ChatEntry>): Boolean {
+        if (built.size < 2) return true
+        seenKeys.clear()
+        return built.all { seenKeys.add(it.key) }
+    }
+
+    private fun dedupeKeys(built: List<ChatEntry>): List<ChatEntry> {
+        val kept = ArrayList<ChatEntry>(built.size)
+        seenKeys.clear()
+        for (entry in built) if (seenKeys.add(entry.key)) kept += entry
+        return kept
     }
 
     private fun incremental(
@@ -115,20 +146,21 @@ class ChatTurnCache {
         var from = if (prefix == messages.size) messages.lastIndex else prefix
         while (from > 0 && !startsEntry(messages[from])) from--
         if (from == 0) return null
-        val reused = ArrayList<ChatEntry>(previousEntries.size)
-        var covered = 0
-        for (entry in previousEntries) {
-            val count = when (entry) {
-                is ChatEntry.User -> 1
-                is ChatEntry.Turn -> entry.steps.size
-            }
-            if (covered + count > from) break
-            covered += count
-            reused += entry
-        }
-        // The cached entries must cover exactly the messages in front of the boundary; anything else
-        // (a replaced page, a reordered list) is safer to regroup from scratch.
-        if (covered != from) return null
+        // Entries do not map one-to-one to messages: grouping drops invisible markers (`idle`, 2.x
+        // `model-switched` / `agent-switched`), so counting messages per entry drifts and can reuse
+        // the entry that starts at `from` again — a duplicate lazy key. Find the boundary entry by
+        // its key instead: the identity prefix guarantees that message is in the previous grouping.
+        val boundary = "user:${messages[from].info.id}"
+        val split = previousEntries.indexOfFirst { it.key == boundary }
+        if (split <= 0) return null
+        // A reused entry can still straddle the boundary when a message inside it was deleted, so
+        // the last reused entry must end on the last grouped message in front of the boundary.
+        var end = from - 1
+        while (end >= 0 && !isGrouped(messages[end])) end--
+        if (end < 0) return null
+        if (lastMessageId(previousEntries[split - 1]) != messages[end].info.id) return null
+        val reused = ArrayList<ChatEntry>(previousEntries.size + 2)
+        reused += previousEntries.subList(0, split)
         reused += groupChatTurns(messages.subList(from, messages.size))
         return reused
     }

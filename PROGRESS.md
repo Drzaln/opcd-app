@@ -1,4 +1,4 @@
-<!-- ship: v0.1.77 (versionCode 78) -->
+<!-- ship: v0.1.78 (versionCode 79) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -1272,6 +1272,13 @@ visible rings on every control, native terminal control bytes/arrows/F-keys + ke
   result is cached per process, so opening the app with Tailscale off pinned a 2.x server to 1.x routes
   and every call parsed the web UI HTML (`Unexpected JSON token … '<'`) until a force-stop. Now the
   IOException propagates and the next call probes again (seen on a real phone, Nov 2026).
+- **Chat grouping drops invisible marker messages** (`idle`, 2.x `model-switched` / `agent-switched`),
+  so `ChatTurnCache` entries do **not** map 1:1 to messages. The old reuse loop counted messages per
+  entry and drifted by the markers, reusing the entry that starts at the boundary and regrouping it
+  again → duplicate LazyColumn key `user:<msgid>` → force close on a new 2.x session's first turn
+  (reported on v0.1.77). `incremental()` now finds the boundary entry by key and validates that the
+  last reused entry ends on the last grouped message before it; `entries()` also drops repeated keys
+  as a last-resort guard. Covered by `ChatTurnCacheTest`.
 - **Editor:** `git status --porcelain` lines start with a significant space (` M file`) —
   `GitRunner.parse` trims blank lines only; a full `trim()` silently dropped the first change.
 - **Editor:** never remove a bottom-panel composable just because the IME is up — typing in the
