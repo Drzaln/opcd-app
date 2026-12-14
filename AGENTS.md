@@ -365,6 +365,11 @@ Single `:app` module. No DI framework.
   (returning 404 broke the document itself). Fullscreen hides the app + system bars and is
   `rememberSaveable` per path. V2 listings can hand the viewer an **absolute** file path;
   `previewAssetPath` maps the mirrored URL prefix back to `/…` so `FileWriter` can check it.
+- **Code viewer width:** `CodeBody` sizes its column from the longest line (`charWidth * chars`). Compose
+  packs a `Constraints` size into 31 bits shared by both axes (~262k px max fixed size), so the
+  `Modifier.width` of a minified file crashed with `Can't represent a width of … in Constraints`. Past
+  `MAX_CODE_COLUMN_PX` the column wraps (`codeColumnNeedsWrap`, `FileViewerLayoutTest`); keep any
+  data-derived `Modifier.width/height` capped the same way.
 - **Files tree/browser API:** `ProjectFileTree` is the published tree; `FilesScreen(compact = true)`
   delegates to it (CodeScreen is unchanged). Keep its parameters compatible. Create/rename/delete
   run through `FileOps` one-shot PTY scripts because neither API generation has a route; names are

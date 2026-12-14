@@ -525,12 +525,24 @@ private fun CodeBody(
     }
     val maxChars = remember(lines) { lines.maxOfOrNull { it.length } ?: 1 }
     val gutter = max(52f, fontSp * 4.2f).dp
-    val contentWidth = with(density) { (charWidthPx * maxChars).toDp() } + gutter + 24.dp
+    // Compose packs a Constraints size into 31 bits shared by both axes (~262k px max fixed size).
+    // A minified file with one very long line asked for a wider column and crashed the viewer with
+    // "Can't represent a width of … in Constraints"; past the cap the column wraps instead of
+    // scrolling, so nothing is unreachable.
+    val wrapped = codeColumnNeedsWrap(charWidthPx, maxChars)
+    val contentWidth = with(density) {
+        codeContentWidthPx(charWidthPx, maxChars, gutter.toPx() + 24.dp.toPx()).toDp()
+    }
     val hScroll = rememberScrollState()
-    Box(Modifier.fillMaxSize().background(OcTheme.colors.bg).horizontalScroll(hScroll)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(OcTheme.colors.bg)
+            .then(if (wrapped) Modifier else Modifier.horizontalScroll(hScroll)),
+    ) {
         androidx.compose.foundation.lazy.LazyColumn(
             state = listState,
-            modifier = Modifier.width(contentWidth).fillMaxHeight(),
+            modifier = if (wrapped) Modifier.fillMaxSize() else Modifier.width(contentWidth).fillMaxHeight(),
         ) {
             items(count = lineCount, key = { it }) { index ->
                 val isTarget = line != null && index == line - 1
@@ -558,11 +570,30 @@ private fun CodeBody(
                         fontSize = fontSp.sp,
                         lineHeight = (fontSp * 1.45f).sp,
                         color = OcTheme.colors.textBody,
-                        softWrap = false,
+                        softWrap = wrapped,
                         modifier = Modifier.padding(end = 16.dp),
                     )
                 }
             }
         }
     }
+}
+
+/**
+ * Compose packs a fixed `Constraints` size into 31 bits shared by both axes, so `Modifier.width`
+ * cannot represent much more than ~262k px. Stay clear of that limit.
+ */
+internal const val MAX_CODE_COLUMN_PX = 250_000f
+
+/** True when the longest line is too wide for a representable fixed size, so the column wraps. */
+internal fun codeColumnNeedsWrap(charWidthPx: Float, maxChars: Int): Boolean {
+    val text = charWidthPx * maxChars
+    return text.isNaN() || text > MAX_CODE_COLUMN_PX
+}
+
+/** Width of the scrollable code column: the longest line, capped so the column stays measurable. */
+internal fun codeContentWidthPx(charWidthPx: Float, maxChars: Int, chromePx: Float): Float {
+    val text = charWidthPx * maxChars
+    val capped = if (text.isNaN() || text < 0f) 0f else text.coerceAtMost(MAX_CODE_COLUMN_PX)
+    return capped + chromePx
 }

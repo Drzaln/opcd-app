@@ -1,4 +1,4 @@
-<!-- ship: v0.1.79 (versionCode 80) -->
+<!-- ship: v0.1.80 (versionCode 81) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -1272,6 +1272,10 @@ visible rings on every control, native terminal control bytes/arrows/F-keys + ke
   result is cached per process, so opening the app with Tailscale off pinned a 2.x server to 1.x routes
   and every call parsed the web UI HTML (`Unexpected JSON token … '<'`) until a force-stop. Now the
   IOException propagates and the next call probes again (seen on a real phone, Nov 2026).
+- **Code viewer column width must be capped:** Compose packs a `Constraints` size into 31 bits shared by
+  both axes (~262k px per fixed dimension), so `Modifier.width(charWidth * longestLine)` threw
+  `Can't represent a width of … in Constraints` and killed the app on a minified file (v0.1.79). Past
+  `MAX_CODE_COLUMN_PX` the viewer now wraps instead (`codeColumnNeedsWrap`, `FileViewerLayoutTest`).
 - **Media pager:** `ImagePager` must freeze its list (`remember { images }`): `rememberPagerState` keeps
   the page count captured at its first composition, while the session's gallery is live (a running turn
   adds tool images, the reconciling refresh replaces messages). A shrinking list left the pager asking
