@@ -322,7 +322,8 @@ Single `:app` module. No DI framework.
   owns validation and `-l` handling. `+` starts the default profile on tap, long-press opens the menu.
 - Remote chat images go through `RemoteImages` (http/https only, no server auth, 10 MB / 24 MP caps,
   16 MB memory LRU + 32 MB disk cache under `cacheDir`). Never reuse the server's authenticated client
-  for arbitrary image URLs.
+  for arbitrary image URLs. `ImagePager` freezes its list with `remember { images }` — the gallery is
+  live and `rememberPagerState` keeps its first page count, so a shrinking list indexed past the end.
 - Sketch attachments are PNGs in `cacheDir/sketch` exposed by the existing `FileProvider` (add paths to
   `file_paths.xml`). Delete the cache copy when the attachment leaves the composer; sweep >24 h files
   on open. Canvas state is not saveable across rotation (documented).

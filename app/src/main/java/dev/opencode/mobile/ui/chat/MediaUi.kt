@@ -250,10 +250,15 @@ fun ImagePager(
     onOpenMessage: ((String) -> Unit)? = null,
     onAsk: ((MediaImage) -> Unit)? = null,
 ) {
-    if (images.isEmpty()) return
+    // The caller's list is live — a running turn keeps adding tool images and the reconciling
+    // refresh replaces messages — while a remembered pager keeps the page count captured at its
+    // first composition. Freeze the pages for the life of the viewer so the pager's range, keys,
+    // content and counter always agree; a shrinking list otherwise indexed past the end.
+    val pages = remember { images }
+    if (pages.isEmpty()) return
     val ask = onAsk ?: LocalMediaAsk.current
     val context = LocalContext.current.applicationContext
-    val pager = rememberPagerState(initialPage = start.coerceIn(0, images.lastIndex)) { images.size }
+    val pager = rememberPagerState(initialPage = start.coerceIn(0, pages.lastIndex)) { pages.size }
     val zoom = remember { mutableStateMapOf<Int, Float>() }
     // A zoomed page owns horizontal drags; swiping between pages resumes at 1x.
     val pageZoomed = (zoom[pager.currentPage] ?: 1f) > 1.01f
@@ -267,7 +272,7 @@ fun ImagePager(
     var viewportHeight by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { MediaFiles.sweep(context) } }
     LaunchedEffect(pager.currentPage) {
-        if (images.size > 1) strip.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0))
+        if (pages.size > 1) strip.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0))
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val fade = (drag.value / dismissAt).coerceIn(0f, 1f)
@@ -304,12 +309,15 @@ fun ImagePager(
                 HorizontalPager(
                     state = pager,
                     modifier = Modifier.fillMaxSize(),
-                    key = { page -> images[page].key },
+                    // A defensive miss only quiets the pager for one frame; it can no longer throw.
+                    key = { page -> pages.getOrNull(page)?.key ?: "page:$page" },
                     userScrollEnabled = !pageZoomed,
                 ) { page ->
-                    PagerImage(images[page], onScale = { scale -> zoom[page] = scale })
+                    pages.getOrNull(page)?.let { image ->
+                        PagerImage(image, onScale = { scale -> zoom[page] = scale })
+                    }
                 }
-                val current = images[pager.currentPage.coerceIn(0, images.lastIndex)]
+                val current = pages[pager.currentPage.coerceIn(0, pages.lastIndex)]
                 val messageId = current.messageId
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(OcSpace.sm),
@@ -355,7 +363,7 @@ fun ImagePager(
                         )
                     }
                     Text(
-                        "${pager.currentPage + 1} / ${images.size}",
+                        "${pager.currentPage + 1} / ${pages.size}",
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -379,7 +387,7 @@ fun ImagePager(
                             .padding(horizontal = OcSpace.md, vertical = OcSpace.xs),
                     )
                 }
-                if (images.size > 1) {
+                if (pages.size > 1) {
                     LazyRow(
                         state = strip,
                         modifier = Modifier
@@ -391,9 +399,9 @@ fun ImagePager(
                         contentPadding = PaddingValues(horizontal = OcSpace.md),
                         horizontalArrangement = Arrangement.spacedBy(OcSpace.sm),
                     ) {
-                        items(count = images.size, key = { index -> images[index].key }) { index ->
+                        items(count = pages.size, key = { index -> pages[index].key }) { index ->
                             MediaThumb(
-                                image = images[index],
+                                image = pages[index],
                                 selected = index == pager.currentPage,
                                 modifier = Modifier
                                     .size(StripThumb)

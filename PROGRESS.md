@@ -1,4 +1,4 @@
-<!-- ship: v0.1.78 (versionCode 79) -->
+<!-- ship: v0.1.79 (versionCode 80) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -1272,6 +1272,11 @@ visible rings on every control, native terminal control bytes/arrows/F-keys + ke
   result is cached per process, so opening the app with Tailscale off pinned a 2.x server to 1.x routes
   and every call parsed the web UI HTML (`Unexpected JSON token … '<'`) until a force-stop. Now the
   IOException propagates and the next call probes again (seen on a real phone, Nov 2026).
+- **Media pager:** `ImagePager` must freeze its list (`remember { images }`): `rememberPagerState` keeps
+  the page count captured at its first composition, while the session's gallery is live (a running turn
+  adds tool images, the reconciling refresh replaces messages). A shrinking list left the pager asking
+  for a page past the end — `IndexOutOfBoundsException: Index 29 out of bounds for length 29` while
+  viewing images during a running session (v0.1.78). Page keys/content now use the frozen list.
 - **Chat grouping drops invisible marker messages** (`idle`, 2.x `model-switched` / `agent-switched`),
   so `ChatTurnCache` entries do **not** map 1:1 to messages. The old reuse loop counted messages per
   entry and drifted by the markers, reusing the entry that starts at the boundary and regrouping it
