@@ -329,7 +329,11 @@ Single `:app` module. No DI framework.
   on open. Canvas state is not saveable across rotation (documented).
 - File transfers use `FileWriter.writeBytes`/`readBytes` (16 MB `FileTransfer` cap, path-checked) and
   are separate from the editor's 2 MB text save. Uploads confirm the overwrite before using `force`;
-  downloads use SAF `CreateDocument` and are byte-exact.
+  downloads use SAF `CreateDocument` and are byte-exact. `FileWriter.downloadTo` streams V2 files
+  straight from `/api/fs/read` to the SAF output (no 16 MB memory cap; 1.x still uses the PTY path).
+  Viewer downloads run app-scoped in `FileDownloads` with `FileDownloadService` (foreground dataSync
+  service + progress notification) and show progress in the viewer; leaving the screen or backgrounding
+  the app does not cancel them.
 - Content search goes through `search.content` on the helper (rg → git grep → grep, argument arrays,
   500 matches/200 files, 8 MB/15 s caps) and must send `search.cancel {token}` when the query changes
   or the VM clears. 2.x has no server route; show the helper-required state instead of "No results".
@@ -374,8 +378,8 @@ Single `:app` module. No DI framework.
   delegates to it (CodeScreen is unchanged). Keep its parameters compatible. Create/rename/delete
   run through `FileOps` one-shot PTY scripts because neither API generation has a route; names are
   validated by `FileOpsScripts` (`..`, separators, NUL/CR/LF, 255 chars) and every path still goes
-  through `EditorFiles.resolve`. Uploads/downloads stay at `FileTransfer.MAX_BYTES` (16 MB) and
-  content search keeps the helper caps (200 files / 500 matches / 8 MB / 15 s).
+  through `EditorFiles.resolve`. Uploads stay at `FileTransfer.MAX_BYTES` (16 MB); viewer downloads
+  stream without that cap on V2. Content search keeps the helper caps (200 files / 500 matches / 8 MB / 15 s).
 - `Segmented` segments must not use `fillMaxHeight()`: in a full-height parent the row then takes
   the whole screen (this broke Diff's Changes/Git tabs). Keep the track at a 48 dp `heightIn`; the
   `ShellUiTest` guards it.

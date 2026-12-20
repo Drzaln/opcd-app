@@ -380,30 +380,59 @@ class OpenCodeApi(
     suspend fun fileContent(path: String, directory: String?): FileContent = when (protocol()) {
         Protocol.V1 -> v1.fileContent(path, directory)
         Protocol.V2 -> {
-            val encoded = URLEncoder.encode(path, "UTF-8").replace("+", "%20").replace("%2F", "/")
-            val url = buildString {
-                append(baseUrl())
-                append("api/fs/read/")
-                append(encoded)
-                if (directory != null) append("?location[directory]=").append(URLEncoder.encode(directory, "UTF-8"))
-            }
-            val bytes = readBody(url)
+            val bytes = readBody(fileReadUrl(path, directory))
             val binary = bytes.any { it == 0.toByte() }
             FileContent(type = if (binary) "binary" else "text", content = if (binary) "" else String(bytes, Charsets.UTF_8))
+        }
+    }
+
+    private fun fileReadUrl(path: String, directory: String?): String {
+        val encoded = URLEncoder.encode(path, "UTF-8").replace("+", "%20").replace("%2F", "/")
+        return buildString {
+            append(baseUrl())
+            append("api/fs/read/")
+            append(encoded)
+            if (directory != null) append("?location[directory]=").append(URLEncoder.encode(directory, "UTF-8"))
         }
     }
 
     /** Exact file bytes (V2 `/api/fs/read`). V1's `/file/content` decodes/normalizes text, so it has no equivalent. */
     suspend fun fileBytes(path: String, directory: String?): ByteArray {
         check(protocol() == Protocol.V2) { "raw file read needs opencode 2.x" }
-        val encoded = URLEncoder.encode(path, "UTF-8").replace("+", "%20").replace("%2F", "/")
-        val url = buildString {
-            append(baseUrl())
-            append("api/fs/read/")
-            append(encoded)
-            if (directory != null) append("?location[directory]=").append(URLEncoder.encode(directory, "UTF-8"))
+        return readBody(fileReadUrl(path, directory))
+    }
+
+    /**
+     * Streams exact file bytes into [output] without buffering the whole file in memory (V2 only).
+     * Returns the byte count. [onProgress] receives (bytes, total); total is -1 when unknown.
+     * The body is consumed on the IO dispatcher; callers own [output].
+     */
+    suspend fun streamFile(
+        path: String,
+        directory: String?,
+        output: java.io.OutputStream,
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ): Long {
+        check(protocol() == Protocol.V2) { "raw file read needs opencode 2.x" }
+        return withContext(Dispatchers.IO) {
+            v2.fsRead(fileReadUrl(path, directory)).use { body ->
+                val total = body.contentLength()
+                onProgress(0L, total)
+                val input = body.byteStream()
+                val buffer = ByteArray(64 * 1024)
+                var readBytes = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (read == 0) continue
+                    output.write(buffer, 0, read)
+                    readBytes += read
+                    onProgress(readBytes, total)
+                }
+                output.flush()
+                readBytes
+            }
         }
-        return readBody(url)
     }
 
     /**

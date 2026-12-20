@@ -263,7 +263,53 @@ class FileWriter(
         data class Failed(val reason: String) : BytesResult
     }
 
-    /** Exact on-disk bytes for download (binary included), capped for memory safety. */
+    sealed interface DownloadResult {
+        data class Ok(val bytes: Long) : DownloadResult
+        data class Failed(val reason: String) : DownloadResult
+    }
+
+    /**
+     * Streams the exact on-disk bytes to [output] for a download, with no whole-file memory cap on
+     * opencode 2.x (the body goes straight from the HTTP stream to the SAF destination). Older 1.x
+     * servers still use the PTY read path, which keeps the 16 MB transfer cap.
+     */
+    suspend fun downloadTo(
+        path: String,
+        dir: String?,
+        output: java.io.OutputStream,
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ): DownloadResult {
+        val root = projectRoot(dir) ?: return DownloadResult.Failed("Pick a project folder first")
+        val relative = when (val check = EditorFiles.resolve(root, path)) {
+            is EditorFiles.PathCheck.Ok -> check.relative
+            is EditorFiles.PathCheck.Rejected -> return DownloadResult.Failed(check.reason)
+        }
+        return try {
+            if (api.protocol() == Protocol.V2) {
+                DownloadResult.Ok(api.streamFile(relative, root, output, onProgress))
+            } else {
+                when (val result = readBytes(relative, root)) {
+                    is BytesResult.Ok -> {
+                        val size = result.bytes.size.toLong()
+                        onProgress(0L, size)
+                        output.write(result.bytes)
+                        output.flush()
+                        onProgress(size, size)
+                        DownloadResult.Ok(size)
+                    }
+                    is BytesResult.Failed -> DownloadResult.Failed(result.reason)
+                }
+            }
+        } catch (e: retrofit2.HttpException) {
+            DownloadResult.Failed(if (e.code() == 404) "File not found on the Mac" else "Download failed (HTTP ${e.code()})")
+        } catch (e: ReadError) {
+            DownloadResult.Failed(e.message ?: "Download failed")
+        } catch (e: Exception) {
+            DownloadResult.Failed("Download failed: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /** Exact on-disk bytes for previews/small transfers (binary included), capped for memory safety. */
     suspend fun readBytes(path: String, dir: String?, maxBytes: Long = FileTransfer.MAX_BYTES): BytesResult {
         val root = projectRoot(dir) ?: return BytesResult.Failed("Pick a project folder first")
         val relative = when (val check = EditorFiles.resolve(root, path)) {

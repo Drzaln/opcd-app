@@ -10,11 +10,16 @@ import androidx.core.app.NotificationCompat
 import dev.opencode.mobile.MainActivity
 import dev.opencode.mobile.R
 import dev.opencode.mobile.data.model.PermissionRequest
+import dev.opencode.mobile.data.net.FileTransfer
+import dev.opencode.mobile.download.FileDownloadLogic
 
 object Notifications {
     const val CHANNEL_WATCH = "watch"
     const val CHANNEL_DONE = "done"
+    const val CHANNEL_DOWNLOAD = "downloads"
     const val WATCH_ID = 1
+    const val DOWNLOAD_ID = 2
+    const val DOWNLOAD_DONE_ID = 3
 
     const val ACTION_PERMISSION = "dev.opencode.mobile.PERMISSION_ACTION"
     const val EXTRA_SERVER = "server"
@@ -36,6 +41,41 @@ object Notifications {
                 description = "A turn finished, or opencode needs an answer."
             },
         )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_DOWNLOAD, "File downloads", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Progress for background file downloads."
+                setShowBadge(false)
+            },
+        )
+    }
+
+    /** Ongoing progress notification for [FileDownloadService]. */
+    fun downloadProgress(context: Context, title: String, bytes: Long, total: Long): Notification {
+        val text = FileDownloadLogic.progressText(bytes, total)
+        val builder = NotificationCompat.Builder(context, CHANNEL_DOWNLOAD)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openApp(context))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+        if (total > 0) {
+            builder.setProgress(100, FileDownloadLogic.percent(bytes, total), false)
+        } else {
+            builder.setProgress(0, 0, true)
+        }
+        return builder.build()
+    }
+
+    fun postDownloadDone(context: Context, fileName: String, bytes: Long) {
+        post(context, DOWNLOAD_DONE_ID, "Download complete", "Saved $fileName (${FileTransfer.sizeLabel(bytes)})")
+    }
+
+    fun postDownloadFailed(context: Context, fileName: String, reason: String) {
+        post(context, DOWNLOAD_DONE_ID, "Download failed", "$fileName\n$reason")
     }
 
     fun watchNotification(context: Context, text: String): Notification =

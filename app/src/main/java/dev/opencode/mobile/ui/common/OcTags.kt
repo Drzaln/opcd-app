@@ -46,6 +46,7 @@ object OcTags {
 
     const val FILES_LIST = "oc.files.list"
     const val FILES_SEARCH = "oc.files.search"
+    const val FILE_DOWNLOAD_PROGRESS = "oc.file.download.progress"
 
     const val SETTINGS_MCP = "oc.settings.mcp"
 

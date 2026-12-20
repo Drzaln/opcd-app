@@ -1,4 +1,4 @@
-<!-- ship: v0.1.80 (versionCode 81) -->
+<!-- ship: v0.1.81 (versionCode 82) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -1024,8 +1024,8 @@ green.
   falls back to server `find`. `FileSearchModel` groups files by folder (root first) and content by
   path, drops blanks/duplicates and is unit-tested.
 - **Viewer (`ui/file/FileViewerScreen.kt`):** syntax-highlighted source with line target, font-size
-  controls bound to the device-wide editor size (A−/A+, 10–24 sp), save-to-Downloads (exact bytes,
-  16 MB), share, Read-only pill and source/preview toggles. `PreviewPolicy` decides Markdown/HTML/
+  controls bound to the device-wide editor size (A−/A+, 10–24 sp), save-to-Downloads (exact bytes;
+  V2 streams to SAF with no 16 MB cap), share, Read-only pill and source/preview toggles. `PreviewPolicy` decides Markdown/HTML/
   image; `ImagePreview` reads bytes through `FileWriter`, downsamples to 24 MP and reports cap/decode
   errors. HTML keeps the sandbox: no JS bridge, only `preview.local` assets from the project
   (8 MB/asset, 10 s), external links to the browser, fullscreen with Back to exit. Markdown uses the
@@ -1564,9 +1564,12 @@ emulator (`wm size`/`wm density`, reset afterwards).
   and a confirmation lists target folder + sizes with an explicit overwrite warning. Upload runs
   sequentially with an indeterminate progress dialog and Cancel; confirmed overwrites use `force`.
   After the batch the listing refreshes.
-- **Download:** `FileViewerScreen` gets a Save-to-Downloads action using `CreateDocument`; bytes come
-  from the same `readBytes` path (binary included) and are written to the SAF stream. Verify with the
-  shown hash; the editor and download share the exact on-disk bytes.
+- **Download:** `FileViewerScreen` gets a Save-to-Downloads action using `CreateDocument`; V2 streams
+  exact bytes through `OpenCodeApi.streamFile` / `FileWriter.downloadTo` straight to the SAF stream so
+  large binaries (APKs etc.) aren't capped at 16 MB. Downloads live in app-scoped `FileDownloads`
+  (keyed progress state + foreground `FileDownloadService` with a progress notification), so they
+  keep running when the viewer closes or the app is backgrounded; the viewer shows percent/bytes and
+  a progress bar. 1.x falls back to `readBytes` (16 MB PTY path).
 - Verified on the Pad: 18 B upload landed verbatim in the project; `AGENTS.md` downloaded with a
   matching SHA-256. Unit tests for target-path sanitising/size labels.
 

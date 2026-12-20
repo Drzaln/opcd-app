@@ -32,10 +32,12 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
@@ -57,8 +59,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,12 +79,15 @@ import dev.opencode.mobile.data.model.FileContent
 import dev.opencode.mobile.data.net.FileTransfer
 import dev.opencode.mobile.data.net.FileWriter
 import dev.opencode.mobile.data.net.ServerConfig
+import dev.opencode.mobile.download.FileDownloadLogic
+import dev.opencode.mobile.download.FileDownloadState
 import dev.opencode.mobile.ui.common.Banner
 import dev.opencode.mobile.ui.common.CodeHighlighter
 import dev.opencode.mobile.ui.common.EmptyState
 import dev.opencode.mobile.ui.common.FontScale
 import dev.opencode.mobile.ui.common.MarkdownPreview
 import dev.opencode.mobile.ui.common.OcIconButton
+import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.SavedCopyNote
 import dev.opencode.mobile.ui.common.StatusPill
 import dev.opencode.mobile.ui.common.languageForPath
@@ -89,11 +96,9 @@ import dev.opencode.mobile.ui.common.shareText
 import dev.opencode.mobile.ui.theme.OcSize
 import dev.opencode.mobile.ui.theme.OcSpace
 import dev.opencode.mobile.ui.theme.OcTheme
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.max
 
 class FileViewModel(
@@ -196,8 +201,13 @@ fun FileViewerScreen(
     val projectImageLoader: suspend (String) -> Bitmap? = remember(writer, appVm) {
         { imagePath -> loadProjectImage(writer, imagePath, appVm.currentDirectory.value) }
     }
-    var downloading by remember { mutableStateOf(false) }
-    var downloadError by remember { mutableStateOf<String?>(null) }
+    val currentDirectory by appVm.currentDirectory.collectAsState()
+    val downloadKey = remember(server.id, currentDirectory, path) {
+        FileDownloadLogic.key(server.id, currentDirectory, path)
+    }
+    val downloadStates by app.fileDownloads.states.collectAsState()
+    val download = downloadStates[downloadKey]
+    val downloading = download is FileDownloadState.Running
     val previewKind = remember(path) { PreviewPolicy.kindFor(path) }
     val isMarkdown = previewKind == PreviewKind.MARKDOWN
     val isHtml = previewKind == PreviewKind.HTML
@@ -220,34 +230,14 @@ fun FileViewerScreen(
     BackHandler(enabled = previewFullscreen) { previewFullscreen = false }
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { target ->
         if (target == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            downloading = true
-            val result = withContext(Dispatchers.IO) { writer.readBytes(path, appVm.currentDirectory.value) }
-            var savedOk = false
-            var savedSize = 0L
-            when (result) {
-                is FileWriter.BytesResult.Ok -> {
-                    val written = withContext(Dispatchers.IO) {
-                        runCatching {
-                            app.contentResolver.openOutputStream(target)?.use { out ->
-                                out.write(result.bytes); out.flush()
-                            } ?: error("Could not open the destination")
-                        }
-                    }
-                    if (written.isSuccess) {
-                        savedOk = true
-                        savedSize = result.bytes.size.toLong()
-                    } else {
-                        downloadError = written.exceptionOrNull()?.message
-                    }
-                }
-                is FileWriter.BytesResult.Failed -> downloadError = result.reason
-            }
-            downloading = false
-            if (savedOk) {
-                android.widget.Toast.makeText(context, "Saved ${FileTransfer.sizeLabel(savedSize)}", android.widget.Toast.LENGTH_SHORT).show()
-            }
-        }
+        app.fileDownloads.start(
+            key = downloadKey,
+            server = server,
+            path = path,
+            directory = currentDirectory ?: appVm.currentDirectory.value,
+            target = target,
+            fileName = FileDownloadLogic.fileName(path),
+        )
     }
     fun changeFont(delta: Float) {
         scope.launch { app.serverStore.setEditorFontSize(FontScale.clamp(fontSp + delta)) }
@@ -290,12 +280,30 @@ fun FileViewerScreen(
                                 onClick = { onViewChanges(path) },
                             )
                         }
-                        OcIconButton(
-                            Icons.Filled.Download,
-                            contentDescription = "Save to Downloads",
-                            enabled = !downloading,
-                            onClick = { saveLauncher.launch(path.substringAfterLast('/')) },
-                        )
+                        val running = download as? FileDownloadState.Running
+                        if (running != null) {
+                            Box(
+                                Modifier.size(OcSize.touch),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (running.total > 0) {
+                                    CircularProgressIndicator(
+                                        progress = { FileDownloadLogic.fraction(running.bytes, running.total) },
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                }
+                            }
+                        } else {
+                            OcIconButton(
+                                Icons.Filled.Download,
+                                contentDescription = "Save to Downloads",
+                                enabled = !downloading,
+                                onClick = { saveLauncher.launch(FileDownloadLogic.fileName(path)) },
+                            )
+                        }
                         val text = ui.content?.takeIf { it.type != "binary" }?.content
                         if (!text.isNullOrBlank()) {
                             OcIconButton(
@@ -321,7 +329,22 @@ fun FileViewerScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            downloadError?.let { Banner(it, error = true, onDismiss = { downloadError = null }) }
+            when (val active = download) {
+                is FileDownloadState.Running -> DownloadProgressRow(active)
+                is FileDownloadState.Done -> Banner(
+                    text = "Saved ${active.fileName} (${FileTransfer.sizeLabel(active.bytes)})",
+                    error = false,
+                    onDismiss = { app.fileDownloads.clear(downloadKey) },
+                    modifier = Modifier.padding(horizontal = OcSpace.md, vertical = OcSpace.xs),
+                )
+                is FileDownloadState.Failed -> Banner(
+                    text = active.reason,
+                    error = true,
+                    onDismiss = { app.fileDownloads.clear(downloadKey) },
+                    modifier = Modifier.padding(horizontal = OcSpace.md, vertical = OcSpace.xs),
+                )
+                null -> Unit
+            }
             val content = ui.content
             val error = ui.error
             if (content == null) {
@@ -426,6 +449,53 @@ fun FileViewerScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DownloadProgressRow(download: FileDownloadState.Running, modifier: Modifier = Modifier) {
+    val c = OcTheme.colors
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(c.surfaceVariant.copy(alpha = 0.65f))
+            .padding(horizontal = OcSpace.md, vertical = OcSpace.sm)
+            .testTag(OcTags.FILE_DOWNLOAD_PROGRESS),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Filled.Download,
+                contentDescription = null,
+                tint = c.link,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(OcSpace.xs))
+            Text(
+                "Downloading ${download.fileName}",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = c.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(OcSpace.sm))
+            Text(
+                FileDownloadLogic.progressText(download.bytes, download.total),
+                fontSize = 11.sp,
+                color = c.textSecondary,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.height(OcSpace.xs))
+        if (download.total > 0) {
+            LinearProgressIndicator(
+                progress = { FileDownloadLogic.fraction(download.bytes, download.total) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
     }
 }
