@@ -1,4 +1,4 @@
-<!-- ship: v0.1.81 (versionCode 82) -->
+<!-- ship: v0.1.82 (versionCode 83) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -696,6 +696,12 @@ First five of ten selected improvements; all verified on Medium_Tablet.
   (attaches the image to the composer, cross-session via a scoped ask queue, never sends or opens the
   IME). Verified on Medium_Tablet: strip navigation 1/2 ↔ 2/2, swipe dismiss returns to the sheet,
   Ask shows the attachment chip with `mInputShown=false`.
+- **Media viewer + multi-image attach:** the pager now lays out its top toolbar, image band and
+  bottom thumbnail strip as separate rows, so neither the controls nor the strip cover the image.
+  The composer's Photos/Files pickers use `PickMultipleVisualMedia` / `OpenMultipleDocuments`, and
+  `ChatViewModel.addAttachments` resolves and appends the whole list in order with dedupe. Verified on
+  the phone emulator: 3 photos picked → 3 chips → send; pager 1/2 ↔ 2/2 with the image fully between
+  the controls and strip.
 - **Command palette (`1cu.5`):** `Ctrl+Shift+P`/`Ctrl+K` overlay (activity shortcut route, works with
   WebView focus) with recent actions, tabs, settings, current-directory sessions, debounced
   `findFiles` and commands. Arrows/Enter/Esc/tap; files open in the editor. Verified: opens over the
@@ -1191,8 +1197,8 @@ notifications (foreground service toggle) · mDNS scan + Tailscale remote field 
 picker** (tappable folder card + scrollable sheet, filter when the project list grows, active-folder
 checkmark, server-default + custom-path entries, no stale-session flash on switch) ·
 message pagination (load-older on scroll + pull-to-refresh) · in-app permission prompts
-(Allow once / Always / Deny) · image + file attachments from the phone (rendered inline; tap an image
-for fullscreen pinch-zoom; V2 user `files` attachments are mapped back on load) · **per-session Media
+(Allow once / Always / Deny) · image + file attachments from the phone (multi-select picker; rendered
+inline; tap an image for fullscreen pinch-zoom; V2 user `files` attachments are mapped back on load) · **per-session Media
 gallery** (top-bar count → grid → swipe pager; includes agent/tool screenshots, which also render as
 thumbnails inside tool cards — V2 `state.content` file blocks mapped to `attachments`) ·
 agent questions in-app (single/multi-select + custom text, answer or dismiss) ·

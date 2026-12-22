@@ -277,11 +277,20 @@ class ChatViewModel(
         _input.value = _input.value.let { if (it.isBlank()) text else "$it\n\n$text" }
     }
 
-    fun addAttachment(uri: String) {
-        if (_attachments.value.any { it.uri == uri }) return
+    fun addAttachment(uri: String) = addAttachments(listOf(uri))
+
+    fun addAttachments(uris: List<String>) {
+        val pending = uris.distinct().filter { uri -> _attachments.value.none { it.uri == uri } }
+        if (pending.isEmpty()) return
         viewModelScope.launch {
-            val resolved = withContext(Dispatchers.IO) { describe(uri) } ?: return@launch
-            _attachments.update { it + resolved }
+            val resolved = withContext(Dispatchers.IO) {
+                pending.mapNotNull { describe(it) }
+            }
+            if (resolved.isEmpty()) return@launch
+            _attachments.update { current ->
+                val existing = current.mapTo(HashSet()) { it.uri }
+                current + resolved.filterNot { it.uri in existing }
+            }
         }
     }
 

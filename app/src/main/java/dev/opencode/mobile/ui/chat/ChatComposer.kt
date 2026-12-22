@@ -433,8 +433,8 @@ private fun AttachMenu(
             onClick = { expanded = true },
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(text = { Text("Photo") }, onClick = { expanded = false; onPickPhoto() })
-            DropdownMenuItem(text = { Text("File") }, onClick = { expanded = false; onPickFile() })
+            DropdownMenuItem(text = { Text("Photos") }, onClick = { expanded = false; onPickPhoto() })
+            DropdownMenuItem(text = { Text("Files") }, onClick = { expanded = false; onPickFile() })
             DropdownMenuItem(text = { Text("Sketch") }, onClick = { expanded = false; onSketch() })
         }
     }

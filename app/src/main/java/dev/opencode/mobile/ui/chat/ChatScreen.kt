@@ -343,11 +343,11 @@ fun ChatScreen(
         if (showSearch) closeSearch() else onToggleReview?.invoke()
     }
 
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        uri?.let { vm.addAttachment(it.toString()) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        if (uris.isNotEmpty()) vm.addAttachments(uris.map { it.toString() })
     }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { vm.addAttachment(it.toString()) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.addAttachments(uris.map { it.toString() })
     }
 
     // What this session is actually using when the user hasn't overridden it: the last assistant

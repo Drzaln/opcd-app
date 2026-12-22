@@ -98,7 +98,6 @@ import dev.opencode.mobile.ui.common.OcSheet
 import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.shareUri
 import dev.opencode.mobile.ui.theme.OcRadius
-import dev.opencode.mobile.ui.theme.OcSize
 import dev.opencode.mobile.ui.theme.OcSpace
 import dev.opencode.mobile.ui.theme.OcTheme
 import kotlinx.coroutines.Dispatchers
@@ -305,18 +304,7 @@ fun ImagePager(
                     )
                 },
         ) {
-            Box(Modifier.fillMaxSize().graphicsLayer { translationY = drag.value }) {
-                HorizontalPager(
-                    state = pager,
-                    modifier = Modifier.fillMaxSize(),
-                    // A defensive miss only quiets the pager for one frame; it can no longer throw.
-                    key = { page -> pages.getOrNull(page)?.key ?: "page:$page" },
-                    userScrollEnabled = !pageZoomed,
-                ) { page ->
-                    pages.getOrNull(page)?.let { image ->
-                        PagerImage(image, onScale = { scale -> zoom[page] = scale })
-                    }
-                }
+            Column(Modifier.fillMaxSize().graphicsLayer { translationY = drag.value }) {
                 val current = pages[pager.currentPage.coerceIn(0, pages.lastIndex)]
                 val messageId = current.messageId
                 Row(
@@ -373,25 +361,37 @@ fun ImagePager(
                             .padding(horizontal = OcSpace.md, vertical = OcSpace.xs),
                     )
                 }
-                if (pageZoomed) {
-                    Text(
-                        "Pinch to zoom out",
-                        color = Color.White.copy(alpha = 0.8f),
-                        fontSize = 11.sp,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .statusBarsPadding()
-                            .padding(top = OcSize.appBar)
-                            .clip(RoundedCornerShape(OcRadius.control))
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .padding(horizontal = OcSpace.md, vertical = OcSpace.xs),
-                    )
+                // The image gets its own band between the bar and the strip, so neither covers it.
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    HorizontalPager(
+                        state = pager,
+                        modifier = Modifier.fillMaxSize(),
+                        // A defensive miss only quiets the pager for one frame; it can no longer throw.
+                        key = { page -> pages.getOrNull(page)?.key ?: "page:$page" },
+                        userScrollEnabled = !pageZoomed,
+                    ) { page ->
+                        pages.getOrNull(page)?.let { image ->
+                            PagerImage(image, onScale = { scale -> zoom[page] = scale })
+                        }
+                    }
+                    if (pageZoomed) {
+                        Text(
+                            "Pinch to zoom out",
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = OcSpace.sm)
+                                .clip(RoundedCornerShape(OcRadius.control))
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .padding(horizontal = OcSpace.md, vertical = OcSpace.xs),
+                        )
+                    }
                 }
                 if (pages.size > 1) {
                     LazyRow(
                         state = strip,
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .navigationBarsPadding()
                             .padding(vertical = OcSpace.sm)
@@ -410,6 +410,8 @@ fun ImagePager(
                             )
                         }
                     }
+                } else {
+                    Spacer(Modifier.navigationBarsPadding())
                 }
             }
         }

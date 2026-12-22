@@ -257,8 +257,11 @@ Single `:app` module. No DI framework.
   parts. The grid/pager offer Save (SAF), Share (FileProvider temp in `cacheDir/media`) and Open message
   (scroll + highlight); `MediaBytes.kt`/`MediaFiles.kt` own decoding, caps and temp cleanup. The pager
   adds swipe-down dismiss at 1×, a thumbnail strip and Ask agent (attaches to the composer via the
-  scoped media-ask queue). `ChatSearch.kt` (Ctrl+F) scans loaded messages and reuses the same reveal
-  path for jumps.
+  scoped media-ask queue). The pager lays out toolbar, image band and strip as separate rows so the
+  chrome never covers the image. Composer image/file pickers are multi-select
+  (`PickMultipleVisualMedia` / `OpenMultipleDocuments`) and go through `ChatViewModel.addAttachments`
+  (ordered, deduped) for the multi-part send path. `ChatSearch.kt` (Ctrl+F) scans loaded messages and
+  reuses the same reveal path for jumps.
   Settings → **MCP servers** (`McpServers.kt`) lists `/api/mcp` (2.x) or `/mcp` (1.x) status
   and error text per server, normalized in `data/net/McpStatus.kt`.
 - **Redesign routes:** `git/{serverId}?path={path}` is a pushed `GitScreen` (file viewer's View
@@ -470,7 +473,8 @@ curl -u opencode:secret http://127.0.0.1:4199/file/content?path=settings.gradle.
   connection status chip
   in the Sessions/Chat app bars (`ConnectionIndicator` + `AppViewModel.connection`, `/global/health`
   every 30 s), new-session auto-navigate (`createSession` → `onChat` opens the created session),
-  image/file attachments from the phone (inline images; tap for fullscreen pinch-zoom), V2 user
+  multi-select image/file attachments from the phone (inline images; tap for fullscreen pinch-zoom;
+  viewer toolbar/thumbnail strip outside the image band), V2 user
   attachment mapping (`files:[{data,mime,source,name?}]` → `Part(type="file")`), **tablet physical
   keyboard support** (focus rings + Tab/arrow navigation, Ctrl+1–4/Ctrl+Tab tabs, Sessions
   Ctrl+F/N/R, Chat Ctrl+Enter/Esc, F1/Ctrl+Shift+/ cheat sheet, native terminal control bytes/F-keys,
