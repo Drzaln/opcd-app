@@ -1,6 +1,7 @@
 package dev.opencode.mobile.ui.editor
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EditorStatusTest {
@@ -53,6 +54,13 @@ class EditorStatusTest {
             "Kotlin · Saved · Ln 1, Col 1",
             editorStatusText(tab(language = EditorLanguage.KOTLIN), 1 to 1, LspStatus.FAILED),
         )
+    }
+
+    @Test
+    fun imageTabsArePreviewOnly() {
+        val tab = EditorTab("assets/01-home.png", EditorLanguage.IMAGE)
+        assertTrue(tab.isImage)
+        assertEquals("Image · Preview", editorStatusText(tab, 2 to 3, LspStatus.READY))
     }
 
     @Test

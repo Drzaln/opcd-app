@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.opencode.mobile.OpenCodeApp
+import dev.opencode.mobile.data.net.EditorFiles
 import dev.opencode.mobile.data.net.FileWriter
 import dev.opencode.mobile.data.net.GitChange
 import dev.opencode.mobile.data.net.GitResult
@@ -16,6 +17,7 @@ import dev.opencode.mobile.data.net.ServerConfig
 import dev.opencode.mobile.ui.common.DiffLine
 import dev.opencode.mobile.ui.common.DiffLines
 import dev.opencode.mobile.ui.common.loadProjectImage
+import dev.opencode.mobile.ui.file.PreviewPolicy
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -67,12 +69,14 @@ enum class EditorLanguage(
     YAML("yaml", "YAML", CommentSyntax.HASH),
     XML("xml", "XML", CommentSyntax.HTML),
     DOTENV("dotenv", "Dotenv", CommentSyntax.HASH),
-    PLAIN("plain", "Plain text", CommentSyntax.NONE);
+    PLAIN("plain", "Plain text", CommentSyntax.NONE),
+    IMAGE("image", "Image", CommentSyntax.NONE);
 
     companion object {
         fun forPath(path: String): EditorLanguage {
             val name = path.substringAfterLast('/').lowercase()
             if (name == ".env" || name.startsWith(".env.") || name.endsWith(".env")) return DOTENV
+            if (PreviewPolicy.isImage(name)) return IMAGE
             return when (name.substringAfterLast('.', "")) {
                 "ts", "mts", "cts" -> TYPESCRIPT
                 "tsx" -> TSX
@@ -103,6 +107,8 @@ data class EditorTab(
     val message: String? = null,
 ) {
     val name: String get() = path.substringAfterLast('/')
+    /** Raster images open as read-only previews: no CodeMirror document, no saving. */
+    val isImage: Boolean get() = language == EditorLanguage.IMAGE
 }
 
 /** The file changed on the Mac since it was opened; the save was refused. */
@@ -302,10 +308,14 @@ class EditorViewModel(
     /** Reopens the previous session's tabs once, then lets the save collector take over. */
     private suspend fun restoreWorkspace() {
         val dir = projectDir()
-        val saved = dir?.let { workspace.load(it) }
+        val saved = workspace.load(dir)
         if (saved != null && _ui.value.tabs.isEmpty()) {
             val tabs = ArrayList<EditorTab>()
             for (entry in saved.tabs) {
+                if (EditorLanguage.forPath(entry.path) == EditorLanguage.IMAGE) {
+                    if (tabs.none { it.path == entry.path }) tabs += EditorTab(entry.path, EditorLanguage.IMAGE)
+                    continue
+                }
                 val read = runCatching { writer.read(entry.path, dir) }.getOrNull()
                 if (read is ReadResult.Ok) {
                     val file = read.file
@@ -415,7 +425,7 @@ class EditorViewModel(
             val snapshot = snapshots[tab.path]
             send(EditorCommand.Load(tab.path, snapshot ?: saved, tab.language, 0, if (snapshot != null) saved else null))
         }
-        state.active?.let { send(EditorCommand.Show(it, restoreLine ?: 0)) }
+        state.activeTab?.takeIf { !it.isImage }?.let { send(EditorCommand.Show(it.path, restoreLine ?: 0)) }
         restoreLine = null
         // A save in flight when the page went away can't be answered any more.
         if (pendingSaves.isNotEmpty()) {
@@ -436,6 +446,10 @@ class EditorViewModel(
         }
         _ui.update { it.copy(loading = path, error = null) }
         viewModelScope.launch {
+            if (EditorLanguage.forPath(path) == EditorLanguage.IMAGE) {
+                openImage(path)
+                return@launch
+            }
             when (val result = writer.read(path, projectDir())) {
                 is ReadResult.Ok -> {
                     val file = result.file
@@ -465,6 +479,35 @@ class EditorViewModel(
                 }
             }
         }
+    }
+
+    /** Images open as preview tabs without the text read (the preview loads their bytes itself). */
+    private suspend fun openImage(path: String) {
+        val root = writer.projectRoot(projectDir())
+        if (root == null) {
+            _ui.update { it.copy(loading = null, error = "${path.substringAfterLast('/')}: Pick a project folder first") }
+            return
+        }
+        val relative = when (val check = EditorFiles.resolve(root, path)) {
+            is EditorFiles.PathCheck.Ok -> check.relative
+            is EditorFiles.PathCheck.Rejected -> {
+                _ui.update { it.copy(loading = null, error = "${path.substringAfterLast('/')}: ${check.reason}") }
+                return
+            }
+        }
+        val existing = _ui.value.tabs.firstOrNull { it.path == relative }
+        if (existing != null) {
+            _ui.update { it.copy(loading = null) }
+            select(existing.path)
+            return
+        }
+        _ui.update { ui ->
+            val tabs = if (ui.tabs.any { it.path == relative }) ui.tabs else ui.tabs + EditorTab(relative, EditorLanguage.IMAGE)
+            ui.copy(tabs = tabs, active = relative, loading = null, cursor = null)
+        }
+        send(EditorCommand.Blur)
+        app.serverStore.addRecentFile(server.id, projectDir(), relative)
+        refreshPreview()
     }
 
     fun offlineCopyShown() = _ui.update { it.copy(offlineCopy = null) }
@@ -500,8 +543,9 @@ class EditorViewModel(
     fun onOpenFile(path: String) = open(path)
 
     fun select(path: String, line: Int = 0) {
+        val image = _ui.value.tabs.firstOrNull { it.path == path }?.isImage == true
         _ui.update { it.copy(active = path) }
-        send(EditorCommand.Show(path, line))
+        if (image) send(EditorCommand.Blur) else send(EditorCommand.Show(path, line))
         refreshPreview()
     }
 
@@ -552,17 +596,18 @@ class EditorViewModel(
     fun cancelClose() = _ui.update { it.copy(pendingClose = null) }
 
     fun close(path: String) {
+        val closing = _ui.value.tabs.firstOrNull { it.path == path }
         savedText.remove(path)
         baseHash.remove(path)
         snapshots.remove(path)
-        send(EditorCommand.Close(path))
+        if (closing?.isImage != true) send(EditorCommand.Close(path))
         _ui.update { ui ->
             val index = ui.tabs.indexOfFirst { it.path == path }
             val tabs = ui.tabs.filterNot { it.path == path }
             val active = if (ui.active == path) tabs.getOrNull((index - 1).coerceAtLeast(0))?.path else ui.active
             ui.copy(tabs = tabs, active = active, pendingClose = null)
         }
-        _ui.value.active?.let { send(EditorCommand.Show(it, 0)) }
+        _ui.value.activeTab?.takeIf { !it.isImage }?.let { send(EditorCommand.Show(it.path, 0)) }
         refreshPreview()
     }
 
@@ -629,6 +674,7 @@ class EditorViewModel(
     fun save(path: String? = _ui.value.active) {
         val target = path ?: return
         val tab = _ui.value.tabs.firstOrNull { it.path == target } ?: return
+        if (tab.isImage) return
         if (tab.status == SaveStatus.SAVING) return
         val id = nextRequest++
         pendingSaves[id] = target
@@ -716,13 +762,20 @@ class EditorViewModel(
 
     // ---- editor commands ----
 
-    fun insert(text: String) = send(EditorCommand.Insert(text))
+    fun insert(text: String) {
+        if (_ui.value.activeTab?.isImage == true) return
+        send(EditorCommand.Insert(text))
+    }
 
-    fun command(name: String) = send(EditorCommand.Run(name))
+    fun command(name: String) {
+        if (_ui.value.activeTab?.isImage == true) return
+        send(EditorCommand.Run(name))
+    }
 
     /** Language-aware comment toggle; JSON/plain get a notice instead of a silent no-op. */
     fun toggleComment() {
         val tab = _ui.value.activeTab ?: return
+        if (tab.isImage) return
         if (!tab.language.comment.supported) {
             _ui.update { it.copy(notice = "${tab.language.label} files don't support comments") }
             return

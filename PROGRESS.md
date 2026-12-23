@@ -1,4 +1,4 @@
-<!-- ship: v0.1.82 (versionCode 83) -->
+<!-- ship: v0.1.83 (versionCode 84) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -378,6 +378,25 @@ V2 differences that matter (verified against 2.0.26):
   base URL/folder encoding, path traversal rejection and MIME/encoding maps
   (`ui/file/HtmlPreviewAssetsTest.kt`). Not tested: external-link hand-off, a page that navigates itself
   to another project page, and the phone-width route (same composable as the tablet route).
+
+### Image preview in Code
+
+- Raster image paths (`PreviewPolicy`: png/jpg/jpeg/gif/webp/avif/bmp/ico/heic/heif) open as
+  read-only **image tabs** from the Code tree, Recent, Go to file, git/diff links and the phone
+  editor route. `EditorLanguage.IMAGE` (`EditorTab.isImage`); `EditorViewModel.openImage` resolves
+  the path with `EditorFiles.resolve` and skips the text read; tabs persist in `EditorWorkspace`
+  and restore without a file read.
+- The CodeMirror WebView stays composed under the preview (undo, per-tab state, LSP survive) but is
+  made non-interactive (`EditorWebView(interactive = false)`: non-focusable + `Blur`) with cleared
+  semantics; the opaque `ImagePreview` overlay consumes pointer events. Image tabs have no save
+  button/key row/LSP status, show an image tab icon and `Image · Preview` status, and their ⋮ menu is
+  Go to file / Open in viewer / Close tab. `ImagePreview` caps at the existing 16 MB image / 24 MP
+  decode limits. `restoreWorkspace()` now loads the empty-folder key too, so tabs (text and image)
+  restore under **Server default** as well.
+- Verified on Medium_Tablet (AVD, 1280×720 dp, light) against opencode 2.6.6: tree PNG opens with
+  the real WebView alive underneath, image ↔ Markdown tab switching keeps CodeMirror content, and
+  the image viewer menu opens the read-only viewer. (Earlier: apksim tablet + phone; apksim WebView
+  is blank.)
 
 ## Phase 2 — optional Mac helper (slices 1–4 built: pairing + TypeScript + format on save, Metro, adb, device screen + emulators; then iOS simulators slice 1)
 

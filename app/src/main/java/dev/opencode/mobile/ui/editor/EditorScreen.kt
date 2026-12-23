@@ -71,6 +71,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,6 +104,7 @@ import dev.opencode.mobile.ui.common.pinchToZoom
 import dev.opencode.mobile.ui.common.rememberPaneState
 import dev.opencode.mobile.ui.common.FontScale
 import dev.opencode.mobile.ui.file.FileViewerScreen
+import dev.opencode.mobile.ui.file.ImagePreview
 import dev.opencode.mobile.ui.terminal.MIN_WEBVIEW_CHROME
 import dev.opencode.mobile.ui.terminal.webViewChromeMajor
 import dev.opencode.mobile.ui.terminal.webViewVersionLabel
@@ -252,7 +256,7 @@ private fun EditorTopBar(
                 ConnectionIndicator(state = connection, onRecheck = { appVm.refreshConnection() })
             }
         }
-        ui.activeTab?.let { SaveStatusButton(vm = vm, tab = it) }
+        ui.activeTab?.takeIf { !it.isImage }?.let { SaveStatusButton(vm = vm, tab = it) }
         OcIconButton(
             icon = Icons.Outlined.Search,
             contentDescription = "Go to file",
@@ -281,40 +285,45 @@ fun EditorOverflowMenu(vm: EditorViewModel, onViewReadOnly: (String) -> Unit, as
     val tab = ui.activeTab
     val entries = buildList {
         add(EditorMenuEntry("Go to file") { vm.showPalette(true) })
-        add(EditorMenuEntry("Find and replace") { vm.command("find") })
-        add(EditorMenuEntry("Go to line") { vm.command("goToLine") })
-        val comment = tab?.language?.comment
-        add(
-            EditorMenuEntry(
-                if (comment?.supported == false) "Comments not supported (${tab.language.label})" else "Toggle comment",
-                enabled = comment?.supported == true,
-            ) { vm.toggleComment() },
-        )
-        add(EditorMenuEntry(if (ui.softWrap) "Soft wrap: on" else "Soft wrap: off") { vm.toggleWrap() })
-        if (tab?.language == EditorLanguage.MARKDOWN) {
-            add(EditorMenuEntry(if (preview.open) "Hide markdown preview" else "Preview markdown") { vm.togglePreview() })
-        }
-        if (tab?.language in LSP_LANGUAGES) {
-            when (ui.lsp) {
-                LspStatus.READY -> {
-                    add(EditorMenuEntry("Go to definition") { vm.command("definition") })
-                    add(EditorMenuEntry("Find references") { vm.command("references") })
-                    add(EditorMenuEntry("Rename symbol") { vm.command("rename") })
-                    add(EditorMenuEntry("Signature help") { vm.command("signature") })
-                    add(EditorMenuEntry("Format document") { vm.command("format") })
-                    add(EditorMenuEntry("Problems") { vm.command("problems") })
-                }
-                LspStatus.STARTING -> add(EditorMenuEntry("Language server starting…", enabled = false) {})
-                LspStatus.FAILED -> add(EditorMenuEntry("Restart language server") { vm.retryLsp() })
-                LspStatus.OFF -> add(EditorMenuEntry("Language server: pair the Mac helper", enabled = false) {})
-            }
-        }
-        add(EditorMenuEntry("Redo") { vm.command("redo") })
-        add(EditorMenuEntry("Undo") { vm.command("undo") })
-        if (tab != null) {
-            add(EditorMenuEntry("Ask agent about selection") { vm.command("askAgent") })
-            add(EditorMenuEntry("View read-only") { onViewReadOnly(tab.path) })
+        if (tab != null && tab.isImage) {
+            add(EditorMenuEntry("Open in viewer") { onViewReadOnly(tab.path) })
             add(EditorMenuEntry("Close tab") { vm.requestClose(tab.path) })
+        } else {
+            add(EditorMenuEntry("Find and replace") { vm.command("find") })
+            add(EditorMenuEntry("Go to line") { vm.command("goToLine") })
+            val comment = tab?.language?.comment
+            add(
+                EditorMenuEntry(
+                    if (comment?.supported == false) "Comments not supported (${tab.language.label})" else "Toggle comment",
+                    enabled = comment?.supported == true,
+                ) { vm.toggleComment() },
+            )
+            add(EditorMenuEntry(if (ui.softWrap) "Soft wrap: on" else "Soft wrap: off") { vm.toggleWrap() })
+            if (tab?.language == EditorLanguage.MARKDOWN) {
+                add(EditorMenuEntry(if (preview.open) "Hide markdown preview" else "Preview markdown") { vm.togglePreview() })
+            }
+            if (tab?.language in LSP_LANGUAGES) {
+                when (ui.lsp) {
+                    LspStatus.READY -> {
+                        add(EditorMenuEntry("Go to definition") { vm.command("definition") })
+                        add(EditorMenuEntry("Find references") { vm.command("references") })
+                        add(EditorMenuEntry("Rename symbol") { vm.command("rename") })
+                        add(EditorMenuEntry("Signature help") { vm.command("signature") })
+                        add(EditorMenuEntry("Format document") { vm.command("format") })
+                        add(EditorMenuEntry("Problems") { vm.command("problems") })
+                    }
+                    LspStatus.STARTING -> add(EditorMenuEntry("Language server starting…", enabled = false) {})
+                    LspStatus.FAILED -> add(EditorMenuEntry("Restart language server") { vm.retryLsp() })
+                    LspStatus.OFF -> add(EditorMenuEntry("Language server: pair the Mac helper", enabled = false) {})
+                }
+            }
+            add(EditorMenuEntry("Redo") { vm.command("redo") })
+            add(EditorMenuEntry("Undo") { vm.command("undo") })
+            if (tab != null) {
+                add(EditorMenuEntry("Ask agent about selection") { vm.command("askAgent") })
+                add(EditorMenuEntry("View read-only") { onViewReadOnly(tab.path) })
+                add(EditorMenuEntry("Close tab") { vm.requestClose(tab.path) })
+            }
         }
     }
     if (asSheet) {
@@ -389,6 +398,7 @@ fun EditorPane(
 ) {
     val uiState = vm.ui.collectAsState()
     val ui = uiState.value
+    val imageActive = ui.activeTab?.isImage == true
     val preview by vm.preview.collectAsState()
     val recentState = vm.recentFiles.collectAsState(initial = emptyList())
     val c = OcTheme.colors
@@ -459,7 +469,7 @@ fun EditorPane(
             onRetry = { appVm.refreshHelper(); vm.retryLsp() },
         )
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val showPreview = preview.open && supported && ui.tabs.isNotEmpty()
+            val showPreview = !imageActive && preview.open && supported && ui.tabs.isNotEmpty()
             if (showPreview && maxWidth >= 720.dp) {
                 // Wide: editor | preview, resizable. The editor surface is movable content, so
                 // opening/closing the preview never tears down the WebView.
@@ -478,7 +488,7 @@ fun EditorPane(
                 if (showPreview) EditorPreviewPane(vm = vm, modifier = Modifier.fillMaxSize())
             }
         }
-        if (supported && ui.tabs.isNotEmpty() && !preview.open &&
+        if (supported && ui.tabs.isNotEmpty() && !imageActive && !preview.open &&
             (alwaysShowKeys || (ui.editorFocused && WindowInsets.isImeVisible))
         ) {
             EditorKeyRow(vm = vm)
@@ -534,6 +544,9 @@ private fun EditorSurface(
     modifier: Modifier = Modifier,
 ) {
     val c = OcTheme.colors
+    val activeImage = ui.activeTab?.takeIf { it.isImage }
+    val servers by appVm.servers.collectAsState()
+    val server = remember(servers, serverId) { servers.firstOrNull { it.id == serverId } }
     Box(modifier.fillMaxSize().testTag(OcTags.CODE_EDITOR)) {
         when {
             !supported -> {
@@ -550,14 +563,45 @@ private fun EditorSurface(
                     }
                 }
             }
-            else -> EditorWebView(
-                vm = vm,
-                fontSizeSp = fontSp.floatValue,
-                modifier = Modifier.fillMaxSize().pinchToZoom(
-                    value = { fontSp.floatValue },
-                    onChange = { fontSp.floatValue = it },
+            else -> Box(
+                Modifier.fillMaxSize().then(
+                    if (activeImage != null) Modifier.clearAndSetSemantics {} else Modifier,
                 ),
-            )
+            ) {
+                EditorWebView(
+                    vm = vm,
+                    fontSizeSp = fontSp.floatValue,
+                    interactive = activeImage == null,
+                    modifier = Modifier.fillMaxSize().pinchToZoom(
+                        value = { fontSp.floatValue },
+                        onChange = { fontSp.floatValue = it },
+                    ),
+                )
+            }
+        }
+        // Image tabs preview over the CodeMirror WebView, which stays composed (undo, state, LSP)
+        // underneath and is made non-focusable so hidden keys/touches cannot edit the old document.
+        if (supported && activeImage != null && server != null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(c.bg)
+                    .pointerInput(activeImage.path) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+                    .testTag(OcTags.CODE_IMAGE),
+            ) {
+                ImagePreview(
+                    path = activeImage.path,
+                    server = server,
+                    projectDir = { appVm.currentDirectory.value },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         if (ui.tabs.isEmpty()) {
             Column(

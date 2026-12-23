@@ -39,6 +39,10 @@ class EditorLanguageTest {
             "icon.svg" to EditorLanguage.XML,
             ".env.local" to EditorLanguage.DOTENV,
             "notes.txt" to EditorLanguage.PLAIN,
+            "assets/01-home.png" to EditorLanguage.IMAGE,
+            "photo.JPG" to EditorLanguage.IMAGE,
+            "anim.webp" to EditorLanguage.IMAGE,
+            "icon.ico" to EditorLanguage.IMAGE,
         )
         for ((path, language) in expected) {
             assertEquals(path, language, EditorLanguage.forPath(path))

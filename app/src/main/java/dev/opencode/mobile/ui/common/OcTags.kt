@@ -35,6 +35,7 @@ object OcTags {
 
     const val CODE_TREE = "oc.code.tree"
     const val CODE_EDITOR = "oc.code.editor"
+    const val CODE_IMAGE = "oc.code.image"
     const val CODE_PANEL = "oc.code.panel"
     const val CODE_SAVE = "oc.code.save"
     const val CODE_GOTO_FILE = "oc.code.gotofile"

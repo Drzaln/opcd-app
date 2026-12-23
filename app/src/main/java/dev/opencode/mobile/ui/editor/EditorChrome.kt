@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -180,7 +181,7 @@ private fun EditorTabItem(vm: EditorViewModel, tab: EditorTab, active: Boolean) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            Icons.Outlined.Description,
+            if (tab.isImage) Icons.Outlined.Image else Icons.Outlined.Description,
             contentDescription = null,
             tint = if (active) c.link else c.textSecondary,
             modifier = Modifier.size(15.dp),
@@ -194,15 +195,19 @@ private fun EditorTabItem(vm: EditorViewModel, tab: EditorTab, active: Boolean) 
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (tab.dirty) {
-            Spacer(Modifier.width(6.dp))
-            Box(
-                Modifier.size(7.dp).clip(CircleShape).background(c.warning)
-                    .semantics { contentDescription = "Unsaved changes" },
-            )
+        if (!tab.isImage) {
+            if (tab.dirty) {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    Modifier.size(7.dp).clip(CircleShape).background(c.warning)
+                        .semantics { contentDescription = "Unsaved changes" },
+                )
+            } else {
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Outlined.Check, contentDescription = "Saved", tint = c.green, modifier = Modifier.size(14.dp))
+            }
         } else {
             Spacer(Modifier.width(4.dp))
-            Icon(Icons.Outlined.Check, contentDescription = "Saved", tint = c.green, modifier = Modifier.size(14.dp))
         }
         Box(
             Modifier
@@ -288,6 +293,7 @@ private fun LspDot(lsp: LspStatus) {
 
 /** "TypeScript · LSP ready · Edited · Ln 12, Col 4" — pure so it can be unit-tested. */
 internal fun editorStatusText(tab: EditorTab, cursor: Pair<Int, Int>?, lsp: LspStatus): String {
+    if (tab.isImage) return "${tab.language.label} · Preview"
     val status = when (tab.status) {
         SaveStatus.SAVING -> "Saving…"
         SaveStatus.SAVED -> if (tab.dirty) "Edited" else "Saved"

@@ -13,7 +13,7 @@ Kotlin · Jetpack Compose · Material 3 · dark theme · minSdk 26.
 
 | Area | What you get |
 |---|---|
-| Code | **CodeMirror 6 editor that saves to your Mac**: tabs with dirty dots / saved checks, undo per tab, **tabs/active file/cursor restored after the app is killed**, syntax highlighting (TS/TSX, JS/JSX, JSON, Kotlin + Gradle KTS, Markdown, CSS, YAML, XML), bracket matching + auto-close, auto-indent, soft wrap, find/replace, go to line, coding key row above the keyboard, always visible while a file is open (`//` toggle comment, `⇡`/`⇣` multi-cursor, `Sel+` next occurrence), hardware shortcuts (Ctrl+S/P/F/G, Ctrl+/, Ctrl+D, Ctrl+Alt+↑/↓), "Go to file" palette, recent files, project folder switch, **font size + pinch zoom** (10–24 sp), **live Markdown preview** (split when the editor is wide, full-area on the phone), **Ask agent about selection** prefills the chat (with file + line range), never sends by itself. Saves are verified by SHA-256; if the file changed on the Mac you get **Reload / Overwrite / Show diff** instead of a silent overwrite |
+| Code | **CodeMirror 6 editor that saves to your Mac**: tabs with dirty dots / saved checks, undo per tab, **tabs/active file/cursor restored after the app is killed**, **image preview tabs** (PNG/JPG/WebP/GIF/… open read-only over the editor; CodeMirror stays alive underneath), syntax highlighting (TS/TSX, JS/JSX, JSON, Kotlin + Gradle KTS, Markdown, CSS, YAML, XML), bracket matching + auto-close, auto-indent, soft wrap, find/replace, go to line, coding key row above the keyboard, always visible while a file is open (`//` toggle comment, `⇡`/`⇣` multi-cursor, `Sel+` next occurrence), hardware shortcuts (Ctrl+S/P/F/G, Ctrl+/, Ctrl+D, Ctrl+Alt+↑/↓), "Go to file" palette, recent files, project folder switch, **font size + pinch zoom** (10–24 sp), **live Markdown preview** (split when the editor is wide, full-area on the phone), **Ask agent about selection** prefills the chat (with file + line range), never sends by itself. Saves are verified by SHA-256; if the file changed on the Mac you get **Reload / Overwrite / Show diff** instead of a silent overwrite |
 | Tablet / landscape | The four tabs move to a side rail (≥ 720 dp). Sessions │ chat side by side, with the open session highlighted; the chat's **review** button opens **chat │ Changes/File** beside the conversation (resizable, back closes it). Files │ preview likewise. Code: project header + tab/status strip, file tree │ editor │ **agent chat dock** (off by default; Settings → Appearance → Agent chat in Code) │ Terminal / Git / Metro / Android bottom panel; the dock is resizable/hideable (Ctrl+Shift+J) and shares the real session with Sessions (streaming a reply never takes editor focus, IME or caret); below 1000 dp the dock is a **Chat** bottom-panel tab. The Terminal panel has **PTY tabs** (+ new shell, × kill); live device screen in a right-hand column (≥ 1000 dp, with the Mac helper). Settings and the server list stay a readable centered column. **Panes resize and hide like an IDE:** drag any divider (double-tap resets), drag a pane closed to hide it, tap its edge to bring it back; Code has header toggles plus Ctrl+B (tree), Ctrl+J (panel), Ctrl+` (Terminal panel), Ctrl+Alt+B (device column) — these also work while the editor/terminal has focus, and can be turned off in Settings for tmux. **Physical keyboard:** Tab/Shift+Tab focus with visible rings, Ctrl+1–4 / Ctrl+Tab switch tabs, Ctrl+K / Ctrl+Shift+P opens the **command palette** anywhere, Ctrl+F/N/R on Sessions, Ctrl+F in chat searches the conversation, Ctrl+Shift+J toggles the Code chat dock, Ctrl+Enter sends chat, F1 (or Ctrl+Shift+/) opens the shortcut list; the terminal takes hardware keys (arrows, Tab, Esc, Ctrl+letters, F-keys). Sizes are remembered per orientation |
 | Git | Branch + "N changed" in the editor, Changes list with per-file diffs and **stage / unstage / discard** (diff confirmation), **Commit…** staged files only (or Stage all first); nothing is pushed |
 | Mac helper (optional) | A small companion you run on the Mac (`helper/`, see [section 6](#6-mac-helper-optional)): **TypeScript** completions, errors, go to definition, rename, find references; **project content search** (ripgrep, case/glob, cancellable); **format on save** (Prettier/ESLint); **Metro** start/stop/reload with live logs; **Android** devices — build & run, wireless connect, logcat; a **live device screen** with touch (a lighter stream on mobile data); **start/stop the Mac's emulators** (uses `avdslim` when installed); **iOS simulators** on the Mac — start/stop (slim with `simslim`), build & run, logs, live screen with touch |
@@ -212,12 +212,14 @@ can also be switched off if a shell needs Ctrl+1–4 / Ctrl+Tab.
    in place; the tree's **⋮** adds a file or folder, toggles hidden files and refreshes. On the
    Files screen, long-press any file for **Open / Edit / View read-only / Rename / Delete** and use
    the breadcrumb to jump back up.
-2. **Tap a file** to edit it. Long-press → **View read-only** if you only want to look. The read-only
-   viewer has **A−/A+** for text size, a **Download** action for exact bytes (large files stream in the
-   background with progress), and preview toggles for
-   Markdown (headings, lists, tables, quotes, links, code; no inline images), `.html`/`.htm` and
-   raster images. The HTML preview loads relative CSS/JS/images from the project, blocks everything
-   else and can go **fullscreen** with the expand icon (Back exits).
+2. **Tap a file** to edit it. Tapping a raster image (PNG, JPG, WebP, GIF, …) opens a read-only
+   **image preview tab** in Code with its dimensions and size; the ⋮ menu has **Open in viewer** for
+   the full read-only tools (fullscreen, download, share). Long-press → **View read-only** also works.
+   The read-only viewer has **A−/A+** for text size, a **Download** action for exact bytes (large
+   files stream in the background with progress), and preview toggles for Markdown (headings, lists,
+   tables, quotes, links, code; no inline images), `.html`/`.htm` and raster images. The HTML preview
+   loads relative CSS/JS/images from the project, blocks everything else and can go **fullscreen**
+   with the expand icon (Back exits).
 3. **Type** with the soft keyboard. The key row above it has `Tab // ⇡ ⇣ Sel+ ← → { } ( ) [ ] < > = ' " ;`
    and undo; brackets and quotes pair up, Enter keeps the indent, `//` toggles comments on the
    selection (language-aware: `#` in YAML/.env, block comments in CSS/XML/Markdown), `⇡`/`⇣` add a
@@ -237,8 +239,9 @@ comment. On a Markdown file the app bar shows an **eye**: it opens a **live prev
 buffer (side by side with the editor on a tablet, full area on the phone; close with the pane's ×).
 **Ask agent about selection** (accessory row **Ask**, or ⋮) prefills the chat with the
 selected range, the file path and a fenced snippet. Several files open as tabs (a dot marks unsaved
-ones). File links in chat and diffs open the editor at that line. Files over 2 MB and binary files
-open read-only.
+ones). File links in chat and diffs open the editor at that line. Raster images open as preview tabs
+(no editing or saving); files over 2 MB and other binary files show a read-only hint in Code — use
+**View read-only** in the file menu.
 
 **Tablet or landscape phone (≥ 720 dp):** the Code · Sessions · Terminal · Settings tabs sit in a
 side rail instead of the bottom bar (with labels on tablets, icons only on a landscape phone).

@@ -179,11 +179,14 @@ Single `:app` module. No DI framework.
   `EditorViewModel.preview` + `togglePreview()` (eye in the app bars), text via the existing
   `GetText`/`onText` bridge round trip refreshed 350 ms after `onChange` (200 KB cap), pane splits
   beside the editor at ≥ 720 dp and overlays it otherwise (`EditorCommand.Blur` clears the IME); the
-  WebView stays composed. Comment toggle and multi-cursor are CodeMirror commands driven from the
-  accessory row / `__ocCommand`; `toggleComment` uses the language's `commentTokens` (JSON/plain have
-  none, so it is a no-op). Open tabs, the active file and its cursor line persist per server+folder in
-  SharedPreferences (`EditorWorkspace.kt`, 500 ms debounce) and restore on process start; unsaved
-  buffers are not restored. `ChatDock.kt` + an embedded `ChatScreen` put the real session chat in a
+  WebView stays composed. Raster images open as read-only image tabs (`EditorLanguage.IMAGE`,
+  `EditorTab.isImage`, `EditorViewModel.openImage`) with `ImagePreview` overlaying the still-composed
+  WebView, which is made non-interactive (`EditorWebView(interactive = false)` + Blur). Comment
+  toggle and multi-cursor are CodeMirror commands driven from the accessory row / `__ocCommand`;
+  `toggleComment` uses the language's `commentTokens` (JSON/plain have none, so it is a no-op). Open
+  tabs, the active file and its cursor line persist per server+folder in SharedPreferences
+  (`EditorWorkspace.kt`, 500 ms debounce) and restore on process start (including the empty-folder
+  key for Server default); unsaved buffers are not restored. `ChatDock.kt` + an embedded `ChatScreen` put the real session chat in a
   Code side column (≥1000 dp, `Chat | Device`) or bottom-panel tab (720–999 dp); it shares the chat
   VM and must never move keyboard focus/IME/caret while streaming or resizing. The dock is **off by
   default** (`ServerStore.codeChatDock`): Settings → Appearance → "Agent chat in Code" enables it,

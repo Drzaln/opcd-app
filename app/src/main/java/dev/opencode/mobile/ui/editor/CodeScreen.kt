@@ -501,7 +501,7 @@ private fun WideCode(
                         modifier = Modifier.testTag(OcTags.CODE_GOTO_FILE),
                     )
                 }
-                ui.activeTab?.let { SaveStatusButton(vm = vm, tab = it) }
+                ui.activeTab?.takeIf { !it.isImage }?.let { SaveStatusButton(vm = vm, tab = it) }
                 PreviewAction(vm = vm)
                 LayoutToggles(
                     tree = treePane.visible,

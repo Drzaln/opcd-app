@@ -53,7 +53,7 @@ private const val TAG = "CodeEditor"
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun EditorWebView(vm: EditorViewModel, modifier: Modifier = Modifier, fontSizeSp: Float = 13f) {
+fun EditorWebView(vm: EditorViewModel, modifier: Modifier = Modifier, fontSizeSp: Float = 13f, interactive: Boolean = true) {
     val colors = OcTheme.colors
     val density = LocalDensity.current
     val holder = remember { EditorWebHolder() }
@@ -75,12 +75,18 @@ fun EditorWebView(vm: EditorViewModel, modifier: Modifier = Modifier, fontSizeSp
                     vm = vm,
                     holder = holder,
                     backgroundArgb = colors.bg.toArgb(),
+                    interactive = interactive,
                     onReady = { ready++ },
                     onFail = { message ->
                         android.util.Log.e(TAG, message)
                         jsError = message
                     },
                 )
+            },
+            update = { web ->
+                web.isFocusable = interactive
+                web.isFocusableInTouchMode = interactive
+                if (!interactive && web.hasFocus()) web.clearFocus()
             },
             onRelease = {
                 holder.web = null
@@ -173,6 +179,7 @@ private fun createEditorWebView(
     vm: EditorViewModel,
     holder: EditorWebHolder,
     backgroundArgb: Int,
+    interactive: Boolean,
     onReady: () -> Unit,
     onFail: (String) -> Unit,
 ): WebView = WebView(context).apply {
@@ -184,8 +191,8 @@ private fun createEditorWebView(
     settings.displayZoomControls = false
     overScrollMode = View.OVER_SCROLL_NEVER
     importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-    isFocusable = true
-    isFocusableInTouchMode = true
+    isFocusable = interactive
+    isFocusableInTouchMode = interactive
     setBackgroundColor(backgroundArgb)
     // Hidden until the page reports ready: a WebView's first frame can be drawn before Compose has
     // laid it out (full-window, in the page's default colours), which flashed dark over the rest of
