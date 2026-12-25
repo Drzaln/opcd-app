@@ -1,4 +1,4 @@
-<!-- ship: v0.1.83 (versionCode 84) -->
+<!-- ship: v0.1.84 (versionCode 85) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -1597,6 +1597,12 @@ emulator (`wm size`/`wm density`, reset afterwards).
   a progress bar. 1.x falls back to `readBytes` (16 MB PTY path).
 - Verified on the Pad: 18 B upload landed verbatim in the project; `AGENTS.md` downloaded with a
   matching SHA-256. Unit tests for target-path sanitising/size labels.
+- **Long-press Download:** the Files browser, Recent/search results and the Code tab's
+  `ProjectFileTree` add **Download** to `FileEntryMenu` for files. `rememberFileDownload`
+  (`FileBrowserParts.kt`) runs the same `CreateDocument` picker and hands the path to
+  `FileDownloads.start` / `FileDownloadService`, so downloads keep running with the progress
+  notification and final Done/Failed notification. Launcher lifecycle comes from the hosting
+  composable (tree or Files screen); directories never show the item.
 
 ### Project content search (`opencode-android-app-jqy.1`)
 

@@ -374,6 +374,7 @@ fun FilesScreen(
             initializer { FilesViewModel(app, server, dir, projectDir = { appVm.currentDirectory.value }) }
         },
     )
+    val downloadFile = rememberFileDownload(app, server) { appVm.currentDirectory.value }
     val ui by vm.ui.collectAsState()
     val scope = rememberCoroutineScope()
     val ops = remember(server) { FileOps(server, app.repository.apiFor(server)) }
@@ -525,6 +526,7 @@ fun FilesScreen(
                     onMenu = { menuFor = it },
                     onRename = { openNameDialog(NameKind.RENAME, it.path.substringBeforeLast('/', ""), it) },
                     onDelete = { deleteTarget = it },
+                    onDownload = { downloadFile(it) },
                     menuFor = menuFor,
                     onDismissMenu = { menuFor = null },
                 )
@@ -550,6 +552,7 @@ fun FilesScreen(
                     onNewFolderIn = { openNameDialog(NameKind.NEW_FOLDER, it.path) },
                     onShowHidden = { showHidden = true },
                     onRetry = vm::refresh,
+                    onDownload = { downloadFile(it) },
                 )
             }
         }
@@ -684,6 +687,7 @@ private fun FileBrowserList(
     onNewFolderIn: (FileNode) -> Unit,
     onShowHidden: () -> Unit,
     onRetry: () -> Unit,
+    onDownload: (String) -> Unit,
 ) {
     if (ui.loading && ui.files.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -720,6 +724,7 @@ private fun FileBrowserList(
                     onDismissMenu = onDismissMenu,
                     onEdit = onEditFile?.let { edit -> { edit(path) } },
                     onViewReadOnly = onViewReadOnly?.let { view -> { view(path) } },
+                    onDownload = { onDownload(path) },
                     onRename = { onRename(node) },
                     onDelete = { onDelete(node) },
                 )
@@ -770,6 +775,7 @@ private fun FileBrowserList(
                     onDismissMenu = onDismissMenu,
                     onEdit = if (isDir) null else onEditFile?.let { edit -> { edit(node.path) } },
                     onViewReadOnly = if (isDir) null else onViewReadOnly?.let { view -> { view(node.path) } },
+                    onDownload = { onDownload(node.path) },
                     onNewFile = { onNewFileIn(node) },
                     onNewFolder = { onNewFolderIn(node) },
                     onRename = { onRename(node) },
@@ -793,6 +799,7 @@ private fun FileRow(
     onDismissMenu: () -> Unit,
     onEdit: (() -> Unit)? = null,
     onViewReadOnly: (() -> Unit)?,
+    onDownload: () -> Unit,
     onNewFile: (() -> Unit)? = null,
     onNewFolder: (() -> Unit)? = null,
     onRename: () -> Unit,
@@ -860,6 +867,7 @@ private fun FileRow(
             onOpen = onClick,
             onEdit = onEdit,
             onViewReadOnly = onViewReadOnly,
+            onDownload = if (isDir) null else onDownload,
             onNewFile = onNewFile ?: {},
             onNewFolder = onNewFolder ?: {},
             onRename = onRename,
@@ -879,6 +887,7 @@ private fun FileSearchResults(
     onDismissMenu: () -> Unit,
     onRename: (FileNode) -> Unit,
     onDelete: (FileNode) -> Unit,
+    onDownload: (String) -> Unit,
     menuFor: String?,
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -951,6 +960,7 @@ private fun FileSearchResults(
                             onDismissMenu = onDismissMenu,
                             onEdit = onEditFile?.let { edit -> { edit(path) } },
                             onViewReadOnly = onViewReadOnly?.let { view -> { view(path) } },
+                            onDownload = { onDownload(path) },
                             onRename = { onRename(node) },
                             onDelete = { onDelete(node) },
                         )

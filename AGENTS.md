@@ -339,7 +339,9 @@ Single `:app` module. No DI framework.
   straight from `/api/fs/read` to the SAF output (no 16 MB memory cap; 1.x still uses the PTY path).
   Viewer downloads run app-scoped in `FileDownloads` with `FileDownloadService` (foreground dataSync
   service + progress notification) and show progress in the viewer; leaving the screen or backgrounding
-  the app does not cancel them.
+  the app does not cancel them. The file long-press menu (**Download**, files only) reuses
+  `rememberFileDownload` (`FileBrowserParts.kt`) → the same `CreateDocument` + `FileDownloads` flow,
+  wired in both `ProjectFileTree` and the full `FilesScreen` (recent, listing, search results).
 - Content search goes through `search.content` on the helper (rg → git grep → grep, argument arrays,
   500 matches/200 files, 8 MB/15 s caps) and must send `search.cancel {token}` when the query changes
   or the VM clears. 2.x has no server route; show the helper-required state instead of "No results".

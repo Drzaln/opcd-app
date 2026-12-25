@@ -1,5 +1,7 @@
 package dev.opencode.mobile.ui.files
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,7 +39,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.opencode.mobile.OpenCodeApp
 import dev.opencode.mobile.data.net.FileOpsScripts
+import dev.opencode.mobile.data.net.ServerConfig
+import dev.opencode.mobile.download.FileDownloadLogic
 import dev.opencode.mobile.ui.theme.OcRadius
 import dev.opencode.mobile.ui.theme.OcSize
 import dev.opencode.mobile.ui.theme.OcTheme
@@ -133,6 +139,36 @@ private fun BreadcrumbCrumb(label: String, leadingHome: Boolean, selected: Boole
     }
 }
 
+/** Long-press download: SAF destination picker, then app-scoped transfer with progress notification. */
+@Composable
+internal fun rememberFileDownload(
+    app: OpenCodeApp,
+    server: ServerConfig,
+    directory: () -> String?,
+): (String) -> Unit {
+    val pending = remember { mutableStateOf<String?>(null) }
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { target ->
+        val path = pending.value
+        pending.value = null
+        if (target == null || path == null) return@rememberLauncherForActivityResult
+        val dir = directory()
+        app.fileDownloads.start(
+            key = FileDownloadLogic.key(server.id, dir, path),
+            server = server,
+            path = path,
+            directory = dir,
+            target = target,
+            fileName = FileDownloadLogic.fileName(path),
+        )
+    }
+    return { path ->
+        pending.value = path
+        launcher.launch(FileDownloadLogic.fileName(path))
+    }
+}
+
 /** Long-press/overflow actions for a file or folder row. */
 @Composable
 internal fun FileEntryMenu(
@@ -142,6 +178,7 @@ internal fun FileEntryMenu(
     onOpen: () -> Unit,
     onEdit: (() -> Unit)?,
     onViewReadOnly: (() -> Unit)?,
+    onDownload: (() -> Unit)? = null,
     onNewFile: () -> Unit,
     onNewFolder: () -> Unit,
     onRename: () -> Unit,
@@ -155,6 +192,9 @@ internal fun FileEntryMenu(
             }
             onViewReadOnly?.let { view ->
                 DropdownMenuItem(text = { Text("View read-only") }, onClick = { onDismiss(); view() })
+            }
+            onDownload?.let { download ->
+                DropdownMenuItem(text = { Text("Download") }, onClick = { onDismiss(); download() })
             }
         }
         if (isDirectory) {

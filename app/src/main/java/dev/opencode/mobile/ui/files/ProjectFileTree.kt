@@ -116,6 +116,7 @@ fun ProjectFileTree(
     val ops = remember(server) { FileOps(server, api) }
     val scope = rememberCoroutineScope()
     val projectDir = { appVm.currentDirectory.value }
+    val downloadFile = rememberFileDownload(app, server) { projectDir() }
 
     var children by remember(server.id, dir) { mutableStateOf<Map<String, List<FileNode>>>(emptyMap()) }
     var loading by remember(server.id, dir) { mutableStateOf<Set<String>>(emptySet()) }
@@ -425,6 +426,7 @@ fun ProjectFileTree(
                                     onOpen = { onOpenFile(path, null) },
                                     onEdit = onEditFile?.let { edit -> { edit(path) } },
                                     onViewReadOnly = onViewReadOnly?.let { view -> { view(path) } },
+                                    onDownload = { downloadFile(path) },
                                     onNewFile = {},
                                     onNewFolder = {},
                                     onRename = { nameDialog(NameTarget(NameKind.RENAME, path.substringBeforeLast('/', ""), node)) },
@@ -544,6 +546,7 @@ fun ProjectFileTree(
                             onDismissMenu = { menuFor = null },
                             onEdit = onEditFile?.let { edit -> { edit(item.node.path) } },
                             onViewReadOnly = onViewReadOnly?.let { view -> { view(item.node.path) } },
+                            onDownload = { downloadFile(item.node.path) },
                             onNewFile = { nameDialog(NameTarget(NameKind.NEW_FILE, item.node.path)) },
                             onNewFolder = { nameDialog(NameTarget(NameKind.NEW_FOLDER, item.node.path)) },
                             onRename = { nameDialog(NameTarget(NameKind.RENAME, item.node.path.substringBeforeLast('/', ""), item.node)) },
@@ -609,6 +612,7 @@ private fun TreeRow(
     onDismissMenu: () -> Unit,
     onEdit: (() -> Unit)?,
     onViewReadOnly: (() -> Unit)?,
+    onDownload: () -> Unit,
     onNewFile: () -> Unit,
     onNewFolder: () -> Unit,
     onRename: () -> Unit,
@@ -673,6 +677,7 @@ private fun TreeRow(
             onOpen = onOpen,
             onEdit = onEdit,
             onViewReadOnly = onViewReadOnly,
+            onDownload = onDownload,
             onNewFile = onNewFile,
             onNewFolder = onNewFolder,
             onRename = onRename,
