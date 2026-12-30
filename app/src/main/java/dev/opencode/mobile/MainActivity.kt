@@ -38,6 +38,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -93,6 +94,10 @@ class MainActivity : ComponentActivity() {
     /** A debug (`oc://`) link waiting for the shell; cleared once navigated so it re-plays once. */
     private var debugLink by mutableStateOf<DebugLink?>(null)
 
+    /** Content from an incoming Android share, waiting for the active server/composer. */
+    private var pendingShare by mutableStateOf<SharedPayload?>(null)
+    private var shareSerial = 0
+
     /**
      * Hardware keys are routed before the view hierarchy: Compose's `onPreviewKeyEvent` only sees
      * them while one of its nodes has focus, and the editor/terminal WebViews own focus while they
@@ -107,13 +112,28 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         DebugRoutes.parse(intent.data)?.let { debugLink = it }
+        receiveShare(intent)
+    }
+
+    private fun receiveShare(intent: Intent?) {
+        if (!ShareIntake.accepts(intent)) return
+        val source = intent ?: return
+        val serial = ++shareSerial
+        lifecycleScope.launch {
+            val payload = ShareIntake.read(applicationContext, source)
+            if (serial != shareSerial) return@launch
+            if (payload != null) pendingShare = payload
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Only a fresh launch honours the intent: a recreated activity (rotation) replays the same
         // intent, and the nav stack is restored, so the link must not navigate again.
-        if (savedInstanceState == null) debugLink = DebugRoutes.parse(intent?.data)
+        if (savedInstanceState == null) {
+            debugLink = DebugRoutes.parse(intent?.data)
+            receiveShare(intent)
+        }
         setContent {
             val app = application as OpenCodeApp
             val appVm: AppViewModel = viewModel(
@@ -252,19 +272,29 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    val askAgent: (String, String) -> Unit = { serverId, text ->
+                    fun promptAgent(
+                        serverId: String,
+                        text: String,
+                        attachments: List<SharedAttachment> = emptyList(),
+                        notice: String? = null,
+                    ) {
                         val dir = appVm.currentDirectory.value
-                        appVm.setDraft(serverId, text)
+                        fun deliver(sessionId: String?) {
+                            appVm.setDraft(serverId, text, attachments, sessionId)
+                            notice?.let { slots.toaster.show(it) }
+                        }
                         val lastChat = appVm.lastChat.value?.takeIf { it.serverId == serverId && it.directory == dir }
                         // Wide + Code: prefill the docked chat in place. No navigation, no focus
                         // change, nothing sent; the editor keeps its caret and IME.
                         if (wide && codeChatDock && currentTab(navController) == AppTab.CODE) {
                             if (lastChat != null) {
+                                deliver(lastChat.sessionId)
                                 codeChatSession = lastChat.sessionId
                                 codeChatRequest++
                             } else scope.launch {
                                 val created = appVm.createSession(serverId, dir)
                                 if (created != null) {
+                                    deliver(created)
                                     codeChatSession = created
                                     codeChatRequest++
                                 } else {
@@ -272,13 +302,37 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         } else if (lastChat != null) {
+                            deliver(lastChat.sessionId)
                             openChat(serverId, lastChat.sessionId)
                         } else scope.launch {
                             val created = appVm.createSession(serverId, dir)
-                            if (created != null) openChat(serverId, created)
-                            else if (wide) navigateTab(navController, serverId, AppTab.SESSIONS)
-                            else navController.navigate(Routes.sessions(serverId))
+                            if (created != null) {
+                                deliver(created)
+                                openChat(serverId, created)
+                            } else {
+                                if (text.isNotBlank() || attachments.isNotEmpty()) {
+                                    deliver(null)
+                                }
+                                if (wide) navigateTab(navController, serverId, AppTab.SESSIONS)
+                                else navController.navigate(Routes.sessions(serverId))
+                            }
                         }
+                    }
+
+                    val askAgent: (String, String) -> Unit = { serverId, text ->
+                        promptAgent(serverId, text)
+                    }
+
+                    LaunchedEffect(pendingShare, active?.id) {
+                        val share = pendingShare ?: return@LaunchedEffect
+                        if (share.text.isBlank() && share.attachments.isEmpty()) {
+                            pendingShare = null
+                            share.notice?.let { slots.toaster.show(it) }
+                            return@LaunchedEffect
+                        }
+                        val current = active ?: return@LaunchedEffect
+                        pendingShare = null
+                        promptAgent(current.id, share.text, share.attachments, share.notice)
                     }
 
                     val backEntry by navController.currentBackStackEntryAsState()

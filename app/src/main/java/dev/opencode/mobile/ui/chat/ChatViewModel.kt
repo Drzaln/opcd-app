@@ -7,6 +7,7 @@ import android.util.Base64
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.opencode.mobile.OpenCodeApp
+import dev.opencode.mobile.SharedAttachment
 import dev.opencode.mobile.data.model.Agent
 import dev.opencode.mobile.data.model.Command
 import dev.opencode.mobile.data.model.CommandBody
@@ -322,6 +323,17 @@ class ChatViewModel(
         val attachment = Attachment(uri = Uri.fromFile(file).toString(), name = name, mime = mime, sourceKey = image.key)
         _attachments.update { list -> if (list.any { it.sourceKey == image.key }) list else list + attachment }
         MediaAttachResult.Attached(attachment)
+    }
+
+    /** Attachments copied by an incoming share (already resolved name/MIME, no content query needed). */
+    fun addPreparedAttachments(items: List<SharedAttachment>) {
+        if (items.isEmpty()) return
+        _attachments.update { current ->
+            val existing = current.mapTo(HashSet()) { it.uri }
+            val fresh = items.filter { existing.add(it.uri) }
+                .map { Attachment(uri = it.uri, name = it.name, mime = it.mime) }
+            if (fresh.isEmpty()) current else current + fresh
+        }
     }
 
     fun removeAttachment(uri: String) {

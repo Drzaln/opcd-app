@@ -1,4 +1,4 @@
-<!-- ship: v0.1.84 (versionCode 85) -->
+<!-- ship: v0.1.85 (versionCode 86) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -1718,6 +1718,27 @@ area. Connected `ShellUiTest` (9 tests, including the dialog) and all JVM tests 
 keyboard (emulator only), and whether Android shows the soft IME on a real device (the system
 "Show virtual keyboard" setting decides for WebViews; the terminal asks to hide it, and shortcuts
 only reach the activity when the IME is not taking the keys).
+
+---
+
+## Incoming Android share target (WhatsApp chats/images)
+
+- `MainActivity` declares `ACTION_SEND` (`text/plain`, `image/*`, `application/zip` /
+  `application/x-zip-compressed`) and `ACTION_SEND_MULTIPLE` (`image/*`) filters, so the app appears in
+  the system share sheet. `ShareIntake.read()` runs on IO right after `onCreate`/`onNewIntent` because
+  the URI read grant belongs to the incoming intent.
+- `ShareIntake` resolves shared content: `EXTRA_TEXT` or a `.txt` URI becomes composer text; shared
+  images are copied to `cacheDir/media` as attachments; WhatsApp "export chat with media" `.zip`
+  archives yield `_chat.txt` text plus image entries (videos/audio ignored). Caps: 4 MB text, 20
+  images / 16 MB each / 40 MB total; skipped images/text/archive failures surface as a toast notice.
+- Shares reuse the Ask-agent routing (`MainActivity.promptAgent`): waiting for an active server, then
+  reusing `AppViewModel.lastChat` or creating a session and prefilling the composer (wide Code dock
+  included). `AppViewModel.Draft` now carries `attachments` (prepared `SharedAttachment`s) and a
+  target `sessionId`; `ChatScreen` consumes it via `ChatViewModel.prefill()` +
+  `addPreparedAttachments()`. Nothing auto-sends and no keyboard is forced.
+- Validated: `:app:compileDebugKotlin`, `:app:testDebugUnitTest`, `:app:assembleDebug` pass; merged
+  manifest contains the share filters. **Not verified on a device:** WhatsApp share sheet flow and zip
+  media extraction with real exported archives.
 
 ---
 

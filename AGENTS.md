@@ -170,8 +170,14 @@ Single `:app` module. No DI framework.
   embedded `FileViewerScreen` + Edit). MainActivity owns the layout: opening review hides the session
   list (`sessions.list` `PaneState`), then chat │ review (`chat.review`, sizedAtEnd) each keep ≥360 dp;
   a message diff opens this pane instead of pushing `Routes.DIFF`. ReviewPane needs `statusBarsPadding`.
-  "Ask agent" drafts live in `AppViewModel.draft` (+ `lastChat`/`createSession`), are consumed by
-  `ChatScreen` into `ChatViewModel.prefill()` and never auto-send.
+  "Ask agent" and Android-share drafts live in `AppViewModel.draft` (+ `lastChat`/`createSession`;
+  carries prepared attachments and a target `sessionId`), are consumed by `ChatScreen` into
+  `ChatViewModel.prefill()`/`addPreparedAttachments()` and never auto-send.
+- `ShareIntake.kt` (`MainActivity` `ACTION_SEND`/`ACTION_SEND_MULTIPLE` handling): shares text/chat
+  `.txt`, images, and WhatsApp `.zip` exports. Manifest filters cover `text/plain`, `image/*`,
+  `application/zip` (`SEND_MULTIPLE` for images). Shared URIs are copied to `cacheDir/media` under the
+  temporary grant; caps 20 images / 16 MB each / 40 MB total, text 4 MB; zip `_chat.txt` becomes the
+  composer draft and image entries become attachments (other media skipped).
 - `ui/editor`: the code editor — CodeMirror 6 in a WebView (`EditorWebView`, same inline/size/version
   recipe as the xterm terminal; bundle built from `tools/editor-bundle/` with esbuild and committed to
   `assets/editor/`, never part of Gradle), `EditorViewModel` (activity-scoped tabs, saves, conflicts,
@@ -290,11 +296,13 @@ Single `:app` module. No DI framework.
   messages page means the session was deleted (here or on another device): `sessionMissing` stops
   polling and the hosts reset — the Code dock goes to New session, wide Sessions clears
   `selectedSession`, the pushed chat route pops. Never surface that as a load error.
-- **Ask agent** entry points all funnel into `MainActivity`'s `askAgent(serverId, text)`: editor
-  selection (CodeMirror `askAgent` → `EditorBridge.onAskAgent`; the accessory-row **Ask** key and ⋮
-  item), terminal (native long-press menu / xterm **Ask agent**), a diff file header's chat icon, and
-  the logcat toolbar **Ask**. If a target session is open it reuses `AppViewModel.lastChat`; otherwise
-  it creates one for the current folder (tablet: select it in Sessions; phone: push CHAT).
+- **Ask agent** and **incoming shares** funnel into `MainActivity`'s `promptAgent(serverId, text,
+  attachments, notice)`: editor selection (CodeMirror `askAgent` → `EditorBridge.onAskAgent`; the
+  accessory-row **Ask** key and ⋮ item), terminal (native long-press menu / xterm **Ask agent**), a
+  diff file header's chat icon, the logcat toolbar **Ask**, and `ShareIntake.read()` from
+  `ACTION_SEND`/`ACTION_SEND_MULTIPLE` (pending until an active server exists). If a target session
+  is open it reuses `AppViewModel.lastChat`; otherwise it creates one for the current folder (tablet:
+  select it in Sessions; phone: push CHAT).
 - **Embedded terminal tabs:** `TerminalScreen(embedded = true)` draws a PTY tab strip (attach, kill,
   `+` shells) above the renderer. The top-level Terminal tab keeps its session list. `TerminalViewModel`
   is per Code nav entry, so tabs survive panel hide/show and rotation; switching reattaches and the

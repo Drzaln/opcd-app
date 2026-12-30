@@ -324,11 +324,13 @@ fun ChatScreen(
         (sketchUris - next).forEach { SketchFiles.delete(context, it) }
         sketchUris = next
     }
-    // "Ask agent" landed here: prefill the composer (never auto-send) and remember this chat.
+    // "Ask agent" or an outside share landed here: prefill the composer (never auto-send) and remember this chat.
     LaunchedEffect(draft) {
         val d = draft ?: return@LaunchedEffect
         if (d.serverId != serverId) return@LaunchedEffect
+        if (d.sessionId != null && d.sessionId != sessionId) return@LaunchedEffect
         vm.prefill(d.text)
+        vm.addPreparedAttachments(d.attachments)
         appVm.consumeDraft(d)
     }
     // "Ask agent about this image" from another chat's viewer: attach the image it handed over.

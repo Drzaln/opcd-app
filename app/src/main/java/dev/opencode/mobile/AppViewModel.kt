@@ -422,14 +422,25 @@ class AppViewModel(private val app: OpenCodeApp) : ViewModel() {
 
     // ---- "Ask agent": a prefilled draft waiting for the chat composer ----
 
-    data class Draft(val serverId: String, val text: String)
+    data class Draft(
+        val serverId: String,
+        val text: String,
+        val attachments: List<SharedAttachment> = emptyList(),
+        /** When set, only that chat consumes the draft; older chats ignore it during navigation. */
+        val sessionId: String? = null,
+    )
 
     private val _draft = MutableStateFlow<Draft?>(null)
-    /** A prompt produced by a selection somewhere (editor, terminal, diff, logcat), to be prefilled. */
+    /** A prompt produced by a selection or outside share, to be prefilled in the composer. */
     val draft: StateFlow<Draft?> = _draft
 
-    fun setDraft(serverId: String, text: String) {
-        _draft.value = Draft(serverId, text)
+    fun setDraft(
+        serverId: String,
+        text: String,
+        attachments: List<SharedAttachment> = emptyList(),
+        sessionId: String? = null,
+    ) {
+        _draft.value = Draft(serverId, text, attachments, sessionId)
     }
 
     fun consumeDraft(draft: Draft) {
