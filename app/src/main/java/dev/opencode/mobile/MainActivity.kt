@@ -79,7 +79,9 @@ import dev.opencode.mobile.ui.shell.PaletteAction
 import dev.opencode.mobile.ui.shell.PaletteEntry
 import dev.opencode.mobile.ui.shell.PromptsHost
 import dev.opencode.mobile.ui.shell.ProvideAppSlots
+import dev.opencode.mobile.ui.shell.ShareTargetSheet
 import dev.opencode.mobile.ui.shell.ShellProvider
+import dev.opencode.mobile.data.net.ServerConfig
 import dev.opencode.mobile.update.UpdateDialog
 import dev.opencode.mobile.ui.terminal.TerminalScreen
 import dev.opencode.mobile.ui.theme.Motion
@@ -96,6 +98,8 @@ class MainActivity : ComponentActivity() {
 
     /** Content from an incoming Android share, waiting for the active server/composer. */
     private var pendingShare by mutableStateOf<SharedPayload?>(null)
+    /** A parsed share waiting on the session/New-session picker sheet. */
+    private var shareChoice by mutableStateOf<ShareChoice?>(null)
     private var shareSerial = 0
 
     /**
@@ -272,6 +276,26 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    fun deliverPrompt(
+                        serverId: String,
+                        sessionId: String?,
+                        text: String,
+                        attachments: List<SharedAttachment>,
+                        notice: String?,
+                    ) {
+                        appVm.setDraft(serverId, text, attachments, sessionId)
+                        notice?.let { slots.toaster.show(it) }
+                        if (sessionId == null) return
+                        // Wide + Code: prefill the docked chat in place. No navigation, no focus
+                        // change, nothing sent; the editor keeps its caret and IME.
+                        if (wide && codeChatDock && currentTab(navController) == AppTab.CODE) {
+                            codeChatSession = sessionId
+                            codeChatRequest++
+                        } else {
+                            openChat(serverId, sessionId)
+                        }
+                    }
+
                     fun promptAgent(
                         serverId: String,
                         text: String,
@@ -279,39 +303,27 @@ class MainActivity : ComponentActivity() {
                         notice: String? = null,
                     ) {
                         val dir = appVm.currentDirectory.value
-                        fun deliver(sessionId: String?) {
-                            appVm.setDraft(serverId, text, attachments, sessionId)
-                            notice?.let { slots.toaster.show(it) }
-                        }
                         val lastChat = appVm.lastChat.value?.takeIf { it.serverId == serverId && it.directory == dir }
-                        // Wide + Code: prefill the docked chat in place. No navigation, no focus
-                        // change, nothing sent; the editor keeps its caret and IME.
                         if (wide && codeChatDock && currentTab(navController) == AppTab.CODE) {
                             if (lastChat != null) {
-                                deliver(lastChat.sessionId)
-                                codeChatSession = lastChat.sessionId
-                                codeChatRequest++
+                                deliverPrompt(serverId, lastChat.sessionId, text, attachments, notice)
                             } else scope.launch {
                                 val created = appVm.createSession(serverId, dir)
                                 if (created != null) {
-                                    deliver(created)
-                                    codeChatSession = created
-                                    codeChatRequest++
+                                    deliverPrompt(serverId, created, text, attachments, notice)
                                 } else {
                                     slots.toaster.show("Couldn't start a chat")
                                 }
                             }
                         } else if (lastChat != null) {
-                            deliver(lastChat.sessionId)
-                            openChat(serverId, lastChat.sessionId)
+                            deliverPrompt(serverId, lastChat.sessionId, text, attachments, notice)
                         } else scope.launch {
                             val created = appVm.createSession(serverId, dir)
                             if (created != null) {
-                                deliver(created)
-                                openChat(serverId, created)
+                                deliverPrompt(serverId, created, text, attachments, notice)
                             } else {
                                 if (text.isNotBlank() || attachments.isNotEmpty()) {
-                                    deliver(null)
+                                    deliverPrompt(serverId, null, text, attachments, notice)
                                 }
                                 if (wide) navigateTab(navController, serverId, AppTab.SESSIONS)
                                 else navController.navigate(Routes.sessions(serverId))
@@ -332,7 +344,7 @@ class MainActivity : ComponentActivity() {
                         }
                         val current = active ?: return@LaunchedEffect
                         pendingShare = null
-                        promptAgent(current.id, share.text, share.attachments, share.notice)
+                        shareChoice = ShareChoice(current, appVm.currentDirectory.value, share)
                     }
 
                     val backEntry by navController.currentBackStackEntryAsState()
@@ -861,12 +873,65 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
                         }
+                        shareChoice?.let { choice ->
+                            ShareTargetSheet(
+                                appVm = appVm,
+                                server = choice.server,
+                                directory = choice.directory,
+                                payload = choice.payload,
+                                onDismiss = { shareChoice = null },
+                                onPick = { sessionId ->
+                                    shareChoice = null
+                                    if (sessionId != null) {
+                                        deliverPrompt(
+                                            choice.server.id,
+                                            sessionId,
+                                            choice.payload.text,
+                                            choice.payload.attachments,
+                                            choice.payload.notice,
+                                        )
+                                    } else scope.launch {
+                                        val created = appVm.createSession(choice.server.id, choice.directory)
+                                        if (created != null) {
+                                            deliverPrompt(
+                                                choice.server.id,
+                                                created,
+                                                choice.payload.text,
+                                                choice.payload.attachments,
+                                                choice.payload.notice,
+                                            )
+                                        } else {
+                                            if (choice.payload.text.isNotBlank() || choice.payload.attachments.isNotEmpty()) {
+                                                deliverPrompt(
+                                                    choice.server.id,
+                                                    null,
+                                                    choice.payload.text,
+                                                    choice.payload.attachments,
+                                                    choice.payload.notice,
+                                                )
+                                            } else {
+                                                choice.payload.notice?.let { slots.toaster.show(it) }
+                                            }
+                                            slots.toaster.show("Couldn't start a chat")
+                                            if (wide) navigateTab(navController, choice.server.id, AppTab.SESSIONS)
+                                            else navController.navigate(Routes.sessions(choice.server.id))
+                                        }
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
+
+private data class ShareChoice(
+    val server: ServerConfig,
+    val directory: String?,
+    val payload: SharedPayload,
+)
 
 @Composable
 private fun GlobalKeyboardShortcuts(

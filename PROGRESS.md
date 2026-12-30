@@ -1,4 +1,4 @@
-<!-- ship: v0.1.85 (versionCode 86) -->
+<!-- ship: v0.1.86 (versionCode 87) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -1731,11 +1731,12 @@ only reach the activity when the IME is not taking the keys).
   images are copied to `cacheDir/media` as attachments; WhatsApp "export chat with media" `.zip`
   archives yield `_chat.txt` text plus image entries (videos/audio ignored). Caps: 4 MB text, 20
   images / 16 MB each / 40 MB total; skipped images/text/archive failures surface as a toast notice.
-- Shares reuse the Ask-agent routing (`MainActivity.promptAgent`): waiting for an active server, then
-  reusing `AppViewModel.lastChat` or creating a session and prefilling the composer (wide Code dock
-  included). `AppViewModel.Draft` now carries `attachments` (prepared `SharedAttachment`s) and a
-  target `sessionId`; `ChatScreen` consumes it via `ChatViewModel.prefill()` +
-  `addPreparedAttachments()`. Nothing auto-sends and no keyboard is forced.
+- After the active server is known, a parsed share opens `ShareTargetSheet` listing sessions in the
+  current folder (filter + timestamps) plus **New session**; picking one calls
+  `MainActivity.deliverPrompt`, which sets the draft and opens that chat (wide Code dock included).
+  `AppViewModel.Draft` carries `attachments` (prepared `SharedAttachment`s) and a target `sessionId`;
+  `ChatScreen` consumes it via `ChatViewModel.prefill()` + `addPreparedAttachments()`. Nothing
+  auto-sends and no keyboard is forced. Ask-agent entries still auto-target `lastChat`/new session.
 - Validated: `:app:compileDebugKotlin`, `:app:testDebugUnitTest`, `:app:assembleDebug` pass; merged
   manifest contains the share filters. **Not verified on a device:** WhatsApp share sheet flow and zip
   media extraction with real exported archives.

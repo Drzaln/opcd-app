@@ -166,11 +166,12 @@ Screens use standard Android navigation animations (slide in/out on push, revers
   strip sit outside the image, so they never cover it).
   Long-press a message to copy. `± diff` under your message shows that turn's changes. `Abort` stops a
   running turn. Todos appear in a collapsible panel.
-  **Share into the app** from another app's share sheet (e.g. WhatsApp): shared text/chat `.txt` is
-  prefilled in the composer, shared images are attached (up to 20 images / 16 MB each / 40 MB total),
-  and WhatsApp "export chat with media" `.zip` files are unpacked into the transcript plus images
+  **Share into the app** from another app's share sheet (e.g. WhatsApp): a **Share to session** sheet
+  lets you pick an existing session or **New session**; shared text/chat `.txt` is prefilled in the
+  composer, shared images are attached (up to 20 images / 16 MB each / 40 MB total), and WhatsApp
+  "export chat with media" `.zip` files are unpacked into the transcript plus images
   (videos/audio skipped). Nothing is sent until you press send; if no server is active yet, pick one
-  first and the share lands when the chat opens.
+  first and the sheet appears when it's ready.
 - **Header** — `N tokens · N% used · $N spent` for the current session (matches the TUI).
 - **Code** (first tab) — write code on the phone; see [section 5](#5-writing-code-on-the-phone).
 - **Mac helper features** (TypeScript, Metro, Android devices, device screen) — see
