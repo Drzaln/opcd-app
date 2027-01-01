@@ -146,12 +146,18 @@ Single `:app` module. No DI framework.
   policy-allowed http(s), project-relative paths with a base; used by chat, the file viewer preview and
   the editor's live preview pane), `ImageViewer` (shared zoom dialog), `DiffLines`, `CodeBlock`,
   `AgentPrompt` (the 12k-capped "Ask agent" draft: editor/terminal/diff/logcat headers + fences),
-  `AppBottomBar`/`AppNavRail` (top-level nav: **Code · Sessions · Terminal · Settings**; `TabFocus`
-  keeps keyboard focus on the selected tab after Ctrl+1–4), `KeyboardShortcuts` (activity-level
+  `AppBottomBar`/`AppNavRail` (top-level nav: **Code · Sessions · Beads · Terminal · Settings**; `TabFocus`
+  keeps keyboard focus on the selected tab after Ctrl+1–5), `KeyboardShortcuts` (activity-level
   `ShortcutHost`/`OnAppShortcut` routing + the F1/Settings cheat sheet), `HardwareKeyboard`
   (`rememberPhysicalKeyboard`), plus the redesign primitives: `OcCard`, `Segmented`, `SearchField`,
   `EmptyState`, `Banner`, `StatusPill`, `SectionHeader`, `MutedLabel`, `OcSheet`, `ToastHost`/`Toaster`,
   `OcIconButton`, focus ring.
+- `ui/beads`: `BeadsScreen` + `BeadsViewModel` (kanban tab for the current project's `.beads` tickets
+  through the Mac helper: columns Open/In progress/Blocked/Deferred/Closed, dependency-blocked `open`
+  tickets render in Blocked via `bd blocked`; filtered board, ticket detail sheet with status chips,
+  New-ticket sheet; foreground-only 10 s polling, cache key `beads:<server>:<dir>`, offline helper
+  states) and `BeadsModel.kt` (pure column/filter/sort rules); wire parsing in
+  `data/model/Beads.kt` + `data/net/BeadsJson.kt`.
 - `ui/files`: `FilesScreen` (breadcrumb + folders/files/Recent + grouped fuzzy/content search + upload),
   `ProjectFileTree` (published reusable expand-in-place tree used by the compact Code pane; folder
   expansion, hidden toggle, search and open/edit/read-only/new/rename/delete), `FileSearchModel`
@@ -206,7 +212,9 @@ Single `:app` module. No DI framework.
   owned by the helper) over one WebSocket. App side: `data/net/HelperClient.kt` (`HelperManager`,
   owned by `OpenCodeApp`; notifications go through one ordered queue), Settings → Mac helper, LSP
   wiring in `EditorViewModel`, Metro in `ui/editor/Metro.kt` (`MetroController` on `EditorViewModel.metro`,
-  `MetroPanel` / `MetroSheet` / `MetroAction`), adb in `helper/src/adb.ts` + `ui/editor/Android.kt`
+  `MetroPanel` / `MetroSheet` / `MetroAction`), Beads in `helper/src/beads.ts` (`beads.list` /
+  `beads.setStatus` / `beads.create`, one `bd` CLI spawn per call, `.beads` folder + validated
+  id/status/priority/type required) + `ui/beads/`, adb in `helper/src/adb.ts` + `ui/editor/Android.kt`
   (`AndroidController` on `EditorViewModel.android`: devices, build & run, logcat, emulators via
   `helper/src/emu.ts`), live screen in `helper/src/screen.ts` (scrcpy 5 relay) + `ui/editor/Screen.kt`
   (`ScreenController` on `EditorViewModel.screen`, MediaCodec decoder, `DeviceScreen`).
@@ -252,7 +260,7 @@ Single `:app` module. No DI framework.
   `OcTheme.colors` roles (editor roles: `textBody`, `lineNumber`, `accent`, `accentSoft`, `link`,
   `warning`, `errorText`/`errorBg`, `editorLine`, `popup`, `syntax.*`).
 - Unit tests: `./gradlew :app:testDebugUnitTest`; `OC_IT=1` adds live round trips against `make serve`.
-- Navigation: the four tabs (Code · Sessions · Terminal · Settings, `Routes.isTab`) crossfade;
+- Navigation: the five tabs (Code · Sessions · Beads · Terminal · Settings, `Routes.isTab`) crossfade;
   everything else uses standard push/pop slides (`Motion.MEDIUM` + `FastOutSlowInEasing` in
   `MainActivity`). Tabs are switched with `navigateTab` (Sessions is the root; other tabs replace each
   other with saved state). Don't set per-screen transitions unless a screen needs something different.
@@ -366,7 +374,7 @@ Single `:app` module. No DI framework.
   focus.** Hardware shortcuts are therefore routed at the activity: `MainActivity.dispatchKeyEvent`
   sends keys to the shared `ShortcutHost` first, and screens register with `OnAppShortcut`
   (`ui/common/KeyboardShortcuts.kt`, priority; newest wins on a tie). The Code layout's Ctrl+B/J/`
-  shortcuts and the global F1 / Ctrl+1–4 / Ctrl+Tab handlers use it; the editor's CodeMirror keymap,
+  shortcuts and the global F1 / Ctrl+1–5 / Ctrl+Tab handlers use it; Beads adds Ctrl+F/N/R; the editor's CodeMirror keymap,
   terminal.html's keydown handler and Compose `onPreviewKeyEvent` remain as fallbacks. Add new
   shortcuts there, not with a bespoke activity callback. `ServerStore.paneShortcuts` and
   `appShortcuts` (Settings → Appearance) disable the Code and tab sets for tmux. F1 is deliberately
@@ -486,14 +494,17 @@ curl -u opencode:secret http://127.0.0.1:4199/file/content?path=settings.gradle.
   smoothness (row layout cache + off-main PTY parsing + serialized emulator reads; `verticalScroll`
   with fling and a follow-tail that never yanks you up, plus an exact canvas viewport so the prompt
   isn't clipped; keyboard resize scrolls rows through scrollback instead of dropping them),
+  **Beads kanban tab** (current project's `.beads` via the Mac helper: status columns, dependency
+  blockers, priority/labels/assignee, filter, detail status moves with `--if-status` guard, new ticket,
+  cached last board, foreground-only 10 s refresh; helper `beads.*` methods),
   connection status chip
   in the Sessions/Chat app bars (`ConnectionIndicator` + `AppViewModel.connection`, `/global/health`
   every 30 s), new-session auto-navigate (`createSession` → `onChat` opens the created session),
   multi-select image/file attachments from the phone (inline images; tap for fullscreen pinch-zoom;
   viewer toolbar/thumbnail strip outside the image band), V2 user
   attachment mapping (`files:[{data,mime,source,name?}]` → `Part(type="file")`), **tablet physical
-  keyboard support** (focus rings + Tab/arrow navigation, Ctrl+1–4/Ctrl+Tab tabs, Sessions
-  Ctrl+F/N/R, Chat Ctrl+Enter/Esc, F1/Ctrl+Shift+/ cheat sheet, native terminal control bytes/F-keys,
+  keyboard support** (focus rings + Tab/arrow navigation, Ctrl+1–5/Ctrl+Tab tabs, Sessions
+  Ctrl+F/N/R, Beads Ctrl+F/N/R, Chat Ctrl+Enter/Esc, F1/Ctrl+Shift+/ cheat sheet, native terminal control bytes/F-keys,
   keyboard auto-focus, `Tab shortcuts` setting).
   SSE events are filtered by `sessionID` (`ChatViewModel.isOwnSession`) — the directory-scoped stream
   carries every session in the folder, so unfiltered patching glitched the open chat.

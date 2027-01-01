@@ -8,6 +8,7 @@ the helper adds what opencode doesn't:
 | ✅ | **Pairing** — the phone shows a 4-digit code, the Mac asks you to Allow it |
 | ✅ | **TypeScript language server** in the editor — completions, errors, hover, go to definition, project-wide rename, find references |
 | ✅ | **Project content search** — ripgrep (git grep/grep fallback), case and glob filters, capped results, cancellable |
+| ✅ | **Beads kanban** — list a project's tickets (`bd list` + `bd blocked`), move a ticket's status with an optional guard, create a ticket |
 | ✅ | **Format on save** — Prettier (the project's own version and config), then `eslint --fix` when the project has ESLint |
 | ✅ | **Metro** — start / stop / reload for React Native and Expo projects, live logs with errors highlighted |
 | ✅ | **Android** — the Mac's adb devices, wireless pair/connect, build & run on a device, logcat |
@@ -33,6 +34,10 @@ npm start
 Then in the app: **Settings → Mac helper → Pair**. The phone shows a code; a dialog on the Mac shows
 the same code — press **Allow**. (No GUI session, e.g. over ssh? The terminal asks `y/N` instead.)
 After that the phone reconnects on its own whenever the helper is running.
+
+The Beads board additionally needs the Beads CLI (`bd`) on the Mac's `PATH`, and the selected project
+must already contain a `.beads` directory (`bd init`). It is not installed by the helper; the board
+shows `bd`'s own error (for example a schema mismatch) when a call fails.
 
 Optional tools (each feature appears in the app only when its tool is found):
 
@@ -210,7 +215,9 @@ are capped at 64 KB, streams stop on abort, and the process never logs the passw
 - Only one pairing request can wait at a time, so nobody on the network can stack up dialogs.
 - A paired phone can start a language server, run Prettier/ESLint, and start Metro (the project's own
   `expo` / `react-native` CLI from `node_modules/.bin`, else `npx --no-install`) in folders it names
-  (absolute, existing, never `/`); format paths must stay inside that folder. Treat pairing like giving that
+  (absolute, existing, never `/`); format paths must stay inside that folder. Beads calls require an
+  existing `.beads` folder, spawn `bd` with an argument array (never a shell), and accept only
+  validated ids/statuses/priorities/types. Treat pairing like giving that
   phone your terminal — which the app already has through opencode.
 - `OC_HELPER_AUTO_APPROVE=1` skips the dialog for automated tests and is ignored unless the helper
   listens on 127.0.0.1 only.
@@ -232,6 +239,9 @@ pair.revoke → {removed}              the calling phone unpairs itself (its tok
 format    {root, path, text} → {text, changed, steps[], warnings[]}
 search.content {root, query, glob?, caseSensitive?, maxResults?, token} → {engine, matches:[{file,line,column?,text}], truncated, files}
 search.cancel  {token}             kills the in-flight rg/git-grep/grep child
+beads.list     {root}              → {issues: bd list --json --all --limit 0 rows, blockedBy: {id: [blockerId]}, fetchedAt}
+beads.setStatus {root, id, status, from?} → {ok: true}   runs `bd update <id> --status <status> [--if-status <from>] --json`
+beads.create   {root, title, description?, priority?, type?} → {id}   runs `bd create --json --title …`
 adb.devices                → {adb, devices: [{serial, state, model, transport}]}
 adb.pair    {host, port, code} / adb.connect {host, port} / adb.disconnect {serial} / adb.reverse {serial, port?}
 adb.qrStart → {id, name, password, payload, state: "waiting"}   (feature "adbqr"; payload = WIFI:T:ADB;S:<name>;P:<password>;;)
@@ -335,6 +345,7 @@ The project's own TypeScript is used when it has one; otherwise the bundled Type
 ```bash
 npm test   # pairing (+ unpair/revoke and re-pair), auth refusal, LSP completions/diagnostics/definition
            # and a second relay session, format, content search (rg/git grep/grep, caps, cancellation),
+           # beads list/blocked/status guard/create against a fake bd,
            # Metro detect/start/logs/reload/stop against a stand-in `react-native start`,
            # adb devices/connect/pair, QR pairing, build & run and logcat against a fake adb + gradlew,
            # emulators (fake emulator + avdslim), iOS simulators (fake xcrun + simslim + idb_companion),

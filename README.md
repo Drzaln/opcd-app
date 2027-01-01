@@ -3,7 +3,7 @@
 Native Android client for [opencode](https://opencode.ai). Connect your phone to the opencode
 server running on your Mac over **Tailscale** and keep working from anywhere: **write code yourself in
 a real editor that saves to the Mac**, read and resume sessions, chat with live streaming, browse the
-project, review diffs, commit, search the codebase, and get notified when a turn finishes.
+project, review diffs, commit, search the codebase, track Beads tickets on a kanban board, and get notified when a turn finishes.
 
 Kotlin · Jetpack Compose · Material 3 · dark theme · minSdk 26.
 
@@ -14,9 +14,10 @@ Kotlin · Jetpack Compose · Material 3 · dark theme · minSdk 26.
 | Area | What you get |
 |---|---|
 | Code | **CodeMirror 6 editor that saves to your Mac**: tabs with dirty dots / saved checks, undo per tab, **tabs/active file/cursor restored after the app is killed**, **image preview tabs** (PNG/JPG/WebP/GIF/… open read-only over the editor; CodeMirror stays alive underneath), syntax highlighting (TS/TSX, JS/JSX, JSON, Kotlin + Gradle KTS, Markdown, CSS, YAML, XML), bracket matching + auto-close, auto-indent, soft wrap, find/replace, go to line, coding key row above the keyboard, always visible while a file is open (`//` toggle comment, `⇡`/`⇣` multi-cursor, `Sel+` next occurrence), hardware shortcuts (Ctrl+S/P/F/G, Ctrl+/, Ctrl+D, Ctrl+Alt+↑/↓), "Go to file" palette, recent files, project folder switch, **font size + pinch zoom** (10–24 sp), **live Markdown preview** (split when the editor is wide, full-area on the phone), **Ask agent about selection** prefills the chat (with file + line range), never sends by itself. Saves are verified by SHA-256; if the file changed on the Mac you get **Reload / Overwrite / Show diff** instead of a silent overwrite |
-| Tablet / landscape | The four tabs move to a side rail (≥ 720 dp). Sessions │ chat side by side, with the open session highlighted; the chat's **review** button opens **chat │ Changes/File** beside the conversation (resizable, back closes it). Files │ preview likewise. Code: project header + tab/status strip, file tree │ editor │ **agent chat dock** (off by default; Settings → Appearance → Agent chat in Code) │ Terminal / Git / Metro / Android bottom panel; the dock is resizable/hideable (Ctrl+Shift+J) and shares the real session with Sessions (streaming a reply never takes editor focus, IME or caret); below 1000 dp the dock is a **Chat** bottom-panel tab. The Terminal panel has **PTY tabs** (+ new shell, × kill); live device screen in a right-hand column (≥ 1000 dp, with the Mac helper). Settings and the server list stay a readable centered column. **Panes resize and hide like an IDE:** drag any divider (double-tap resets), drag a pane closed to hide it, tap its edge to bring it back; Code has header toggles plus Ctrl+B (tree), Ctrl+J (panel), Ctrl+` (Terminal panel), Ctrl+Alt+B (device column) — these also work while the editor/terminal has focus, and can be turned off in Settings for tmux. **Physical keyboard:** Tab/Shift+Tab focus with visible rings, Ctrl+1–4 / Ctrl+Tab switch tabs, Ctrl+K / Ctrl+Shift+P opens the **command palette** anywhere, Ctrl+F/N/R on Sessions, Ctrl+F in chat searches the conversation, Ctrl+Shift+J toggles the Code chat dock, Ctrl+Enter sends chat, F1 (or Ctrl+Shift+/) opens the shortcut list; the terminal takes hardware keys (arrows, Tab, Esc, Ctrl+letters, F-keys). Sizes are remembered per orientation |
+| Tablet / landscape | The five tabs move to a side rail (≥ 720 dp). Sessions │ chat side by side, with the open session highlighted; the chat's **review** button opens **chat │ Changes/File** beside the conversation (resizable, back closes it). Files │ preview likewise. Code: project header + tab/status strip, file tree │ editor │ **agent chat dock** (off by default; Settings → Appearance → Agent chat in Code) │ Terminal / Git / Metro / Android bottom panel; the dock is resizable/hideable (Ctrl+Shift+J) and shares the real session with Sessions (streaming a reply never takes editor focus, IME or caret); below 1000 dp the dock is a **Chat** bottom-panel tab. The Terminal panel has **PTY tabs** (+ new shell, × kill); live device screen in a right-hand column (≥ 1000 dp, with the Mac helper). Settings and the server list stay a readable centered column. **Panes resize and hide like an IDE:** drag any divider (double-tap resets), drag a pane closed to hide it, tap its edge to bring it back; Code has header toggles plus Ctrl+B (tree), Ctrl+J (panel), Ctrl+` (Terminal panel), Ctrl+Alt+B (device column) — these also work while the editor/terminal has focus, and can be turned off in Settings for tmux. **Physical keyboard:** Tab/Shift+Tab focus with visible rings, Ctrl+1–5 / Ctrl+Tab switch tabs, Ctrl+K / Ctrl+Shift+P opens the **command palette** anywhere, Ctrl+F/N/R on Sessions, Ctrl+F/N/R on Beads, Ctrl+F in chat searches the conversation, Ctrl+Shift+J toggles the Code chat dock, Ctrl+Enter sends chat, F1 (or Ctrl+Shift+/) opens the shortcut list; the terminal takes hardware keys (arrows, Tab, Esc, Ctrl+letters, F-keys). Sizes are remembered per orientation |
 | Git | Branch + "N changed" in the editor, Changes list with per-file diffs and **stage / unstage / discard** (diff confirmation), **Commit…** staged files only (or Stage all first); nothing is pushed |
-| Mac helper (optional) | A small companion you run on the Mac (`helper/`, see [section 6](#6-mac-helper-optional)): **TypeScript** completions, errors, go to definition, rename, find references; **project content search** (ripgrep, case/glob, cancellable); **format on save** (Prettier/ESLint); **Metro** start/stop/reload with live logs; **Android** devices — build & run, wireless connect, logcat; a **live device screen** with touch (a lighter stream on mobile data); **start/stop the Mac's emulators** (uses `avdslim` when installed); **iOS simulators** on the Mac — start/stop (slim with `simslim`), build & run, logs, live screen with touch |
+| Mac helper (optional) | A small companion you run on the Mac (`helper/`, see [section 6](#6-mac-helper-optional)): **TypeScript** completions, errors, go to definition, rename, find references; **project content search** (ripgrep, case/glob, cancellable); **format on save** (Prettier/ESLint); **Beads kanban** (`bd list` / `bd update` / `bd create` in the current project); **Metro** start/stop/reload with live logs; **Android** devices — build & run, wireless connect, logcat; a **live device screen** with touch (a lighter stream on mobile data); **start/stop the Mac's emulators** (uses `avdslim` when installed); **iOS simulators** on the Mac — start/stop (slim with `simslim`), build & run, logs, live screen with touch |
+| Beads | Kanban board for the current project's `.beads` tickets (via the Mac helper): columns **Open · In progress · Blocked · Deferred · Closed** (dependency-blocked tickets show under Blocked), priority P0–P4, type, labels, assignee and comments; filter tickets; tap a card for the description, blockers and links and **move it between statuses** (status-guarded `bd update`); **New ticket** creates one with title/description/priority/type; auto-refreshes every 10 s in the foreground, keeps the last board as a saved copy when the helper/`bd` is unavailable |
 | Sessions | One context bar (project/folder + branch + changed count), **project selector** (recent / all / server default / custom path) and branch picker; list/resume, search, new (opens immediately), a visible **session actions sheet** (rename, fork, share/unshare or the 2.x unavailable state, delete confirmation, diff), status dots, tokens + cost; app-wide permission/question prompts stay in sync across devices (answering on one dismisses the others) |
 | Chat | Live streaming (SSE, incremental), markdown + code highlighting (including **inline images**), **one grouped assistant turn** (byline + usage line, collapsible tool activity), visible message actions (copy, share/fork, revert/undo, delete, diff), todos, queued indicator, multi-select image/file attachments (inline; tap to zoom; remote http(s) images), **agent/tool screenshots inline** (MCP `device_*` output) and a per-session **Media** gallery (count badge → image grid → swipe pager with pinch/double-tap zoom; swipe down to close, non-overlapping toolbar + thumbnail strip, **Save / Share / Open the source message / Ask agent**), **find in conversation** (Ctrl+F), **pen sketch** attach, **Ask agent** prefill from editor/terminal/diff/logcat, and **Android share target** — share text/chats, images (single or multiple), or a WhatsApp chat export `.zip` (transcript + images) into the app; content lands in the composer prefilled/attached, never auto-sent. Live updates pause while the app is in the background (unless notifications are on) and catch up on return; if the session was deleted elsewhere, the chat returns to the **New session** state instead of a 404 |
 | Agents/models | Pick agent + model per message, plus the model's reasoning variant (low/high/max, when offered); the composer chips show the session's real agent + model when nothing is overridden; selection remembered **per session** (last pick becomes the default for new sessions); per-message model name |
@@ -184,6 +185,12 @@ Screens use standard Android navigation animations (slide in/out on push, revers
   **Paste** sends your clipboard to the shell; **Copy** copies the selection or the visible screen.
   With a hardware keyboard the terminal takes focus as soon as it opens: arrows/Tab/Esc, Ctrl+C/D/Z
   and the F-keys reach the shell, and Ctrl+Shift+C/V copy the visible screen / paste (native renderer).
+- **Beads** — open the **Beads** tab to see the current project's tickets on a kanban board.
+  Tap a ticket to read its description and dependencies and move it to another status; **New ticket**
+  creates one (`bd create`). Needs the Mac helper paired and the Beads CLI (`bd`) on the Mac's PATH
+  (the project must have a `.beads` folder). The board refreshes every 10 s while you're looking at
+  it and falls back to the saved copy when unreachable. Filter with the box above the board
+  (`Ctrl+F`), refresh with `Ctrl+R`, new ticket with `Ctrl+N`.
 - **Notifications** — Servers screen → toggle **Notify when a turn finishes**, grant the permission.
   You'll get a notification when opencode finishes or needs input, even with the app backgrounded.
 - **OpenCode Go usage** (optional) — Settings → **OpenCode Go** → paste your Go API key (copy it from
@@ -194,11 +201,12 @@ Screens use standard Android navigation animations (slide in/out on push, revers
 
 A hardware keyboard works without touching the screen: **Tab / Shift+Tab** move focus (every focused
 control draws the same 2 dp ring), **Enter / Space** activate it, and the arrow keys move through the
-session list and other lists. **Ctrl+1–4** jump to Code · Sessions · Terminal · Settings,
+session list and other lists. **Ctrl+1–5** jump to Code · Sessions · Beads · Terminal · Settings,
 **Ctrl+Tab / Ctrl+Shift+Tab** cycle tabs, **Ctrl+K / Ctrl+Shift+P** opens the global command palette
 (tabs, settings, sessions, files, commands), **Ctrl+Shift+J** toggles the Code chat dock,
-**F1** (Sessions/Chat/Settings) or **Ctrl+Shift+/** opens
+**F1** (Sessions/Beads/Chat/Settings) or **Ctrl+Shift+/** opens
 the full shortcut list (F1 stays with the shell on Code/Terminal). Sessions adds **Ctrl+F** (filter) / **Ctrl+N** (new) / **Ctrl+R** (refresh);
+Beads adds **Ctrl+F** (filter) / **Ctrl+N** (new ticket) / **Ctrl+R** (refresh);
 Chat adds **Ctrl+F** (find in conversation), **Ctrl+Enter** (send), **Shift+Enter** (new line) and
 **Esc** (leave the composer). Code
 keeps the editor shortcuts (Ctrl+S/P/F/G etc.) and pane toggles. In the terminal, special keys go to
@@ -207,7 +215,7 @@ for copy/paste in the native renderer; opening a terminal with a physical keyboa
 it automatically and asks Android to keep the soft keyboard down.
 
 Discover the list any time in **Settings → Appearance → Keyboard shortcuts**, where **Tab shortcuts**
-can also be switched off if a shell needs Ctrl+1–4 / Ctrl+Tab.
+can also be switched off if a shell needs Ctrl+1–5 / Ctrl+Tab.
 
 ---
 
@@ -287,6 +295,7 @@ is running and paired; everything else works without it.
 | Start/stop emulators | The Android emulator (Android Studio); `avdslim` if you want slim, low-memory emulators |
 | iOS simulators: start/stop, Run, Logs | Xcode with an iOS simulator runtime (`xcode-select` pointing at Xcode, not just the Command Line Tools); CocoaPods for Expo/React Native builds; `simslim` (`brew install mobai-app/tap/simslim`) if you want slim, low-memory simulators |
 | iOS simulator screen | `brew install facebook/fb/idb-companion` (Meta's idb companion) |
+| Beads kanban | The Beads CLI (`bd`) on the Mac's PATH and a project folder with `.beads` (`bd init`); the helper runs `bd list --json --all`, `bd blocked --json`, `bd update` and `bd create` there |
 
 ### Set up once
 

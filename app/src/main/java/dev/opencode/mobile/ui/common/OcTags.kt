@@ -51,6 +51,16 @@ object OcTags {
 
     const val SETTINGS_MCP = "oc.settings.mcp"
 
+    const val BEADS_BOARD = "oc.beads.board"
+    const val BEADS_SEARCH = "oc.beads.search"
+    const val BEADS_NEW = "oc.beads.new"
+
+    /** One kanban card; [id] is the beads issue id (e.g. `bd-1a2b`). */
+    fun beadCard(id: String): String = "oc.beads.card.$id"
+
+    /** A status chip in the ticket sheet; [status] is the wire status (`in_progress`, …). */
+    fun beadStatus(status: String): String = "oc.beads.status.$status"
+
     const val PALETTE = "oc.palette"
     const val PALETTE_SEARCH = "oc.palette.search"
     const val PALETTE_ROW = "oc.palette.row"

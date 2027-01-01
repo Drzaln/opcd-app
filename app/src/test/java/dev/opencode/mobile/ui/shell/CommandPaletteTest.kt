@@ -20,6 +20,7 @@ class CommandPaletteTest {
         val ids = entries.map { it.id }
         assertTrue(ids.contains("tab.code"))
         assertTrue(ids.contains("tab.sessions"))
+        assertTrue(ids.contains("tab.beads"))
         assertTrue(ids.contains("tab.terminal"))
         assertTrue(ids.contains("tab.settings"))
         assertTrue(ids.contains("settings.mcp"))

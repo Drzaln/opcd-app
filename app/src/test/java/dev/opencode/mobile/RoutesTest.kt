@@ -13,6 +13,7 @@ class RoutesTest {
     fun tabRoutesAreClassifiedForCrossfade() {
         assertTrue(Routes.isTab(Routes.sessions("srv")))
         assertTrue(Routes.isTab(Routes.code("srv")))
+        assertTrue(Routes.isTab(Routes.beads("srv")))
         assertTrue(Routes.isTab(Routes.terminal("srv")))
         assertTrue(Routes.isTab(Routes.settings("srv")))
     }
@@ -33,9 +34,9 @@ class RoutesTest {
     fun everyDestinationPatternIsDistinct() {
         val patterns = setOf(
             Routes.SERVERS, Routes.SETTINGS, Routes.TERMINAL, Routes.SESSIONS, Routes.CHAT,
-            Routes.FILES, Routes.FILE, Routes.DIFF, Routes.GIT, Routes.CODE, Routes.EDITOR,
+            Routes.FILES, Routes.FILE, Routes.DIFF, Routes.GIT, Routes.CODE, Routes.EDITOR, Routes.BEADS,
         )
-        assertEquals(11, patterns.size)
+        assertEquals(12, patterns.size)
         assertTrue(Routes.CHAT.contains("{serverId}") && Routes.CHAT.contains("{sessionId}"))
         assertTrue(Routes.FILE.contains("{path}") && Routes.FILE.contains("{line}"))
     }
@@ -65,6 +66,7 @@ class RoutesTest {
         assertEquals(AppTab.SESSIONS, RouteContract.tabFor(Routes.SESSIONS))
         assertEquals(AppTab.CODE, RouteContract.tabFor(Routes.CODE))
         assertEquals(AppTab.CODE, RouteContract.tabFor(Routes.EDITOR))
+        assertEquals(AppTab.BEADS, RouteContract.tabFor(Routes.BEADS))
         assertEquals(AppTab.TERMINAL, RouteContract.tabFor(Routes.TERMINAL))
         assertNull(RouteContract.tabFor(Routes.SETTINGS))
         assertEquals(AppTab.SETTINGS, RouteContract.tabFor(Routes.SETTINGS, settingsAsTab = true))
@@ -76,6 +78,7 @@ class RoutesTest {
     fun routeContractBuildsTabRoutes() {
         assertEquals(Routes.sessions("srv"), RouteContract.tabRoute(AppTab.SESSIONS, "srv"))
         assertEquals(Routes.code("srv"), RouteContract.tabRoute(AppTab.CODE, "srv"))
+        assertEquals(Routes.beads("srv"), RouteContract.tabRoute(AppTab.BEADS, "srv"))
         assertEquals(Routes.terminal("srv"), RouteContract.tabRoute(AppTab.TERMINAL, "srv"))
         assertEquals(Routes.settings("srv"), RouteContract.tabRoute(AppTab.SETTINGS, "srv"))
     }

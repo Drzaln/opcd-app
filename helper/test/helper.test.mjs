@@ -2,7 +2,7 @@
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync } from "node:fs"
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import WebSocket from "ws"
@@ -14,6 +14,36 @@ const project = mkdtempSync(join(tmpdir(), "oc-helper-proj-"))
 let helper
 let helperLog = ""
 const fakeAdb = join(home, "fake-adb")
+const fakeBin = join(home, "fake-bin")
+const fakeBd = join(fakeBin, "bd")
+
+// Stand-in Beads CLI: fixtures for list/blocked, a call log for mutations, and a stale status guard.
+const FAKE_BD = `#!/usr/bin/env node
+const fs = require("fs")
+const a = process.argv.slice(2)
+const log = (extra) => fs.appendFileSync(process.env.OC_TEST_HOME + "/bd-calls.jsonl", JSON.stringify({ args: a, cwd: process.cwd(), ...extra }) + "\\n")
+if (a[0] === "list") {
+  console.log(JSON.stringify([
+    { id: "bd-1", title: "Wire the board", status: "open", priority: 1, issue_type: "feature", assignee: "rizal", labels: ["app"], dependency_count: 0, comment_count: 2 },
+    { id: "bd-2", title: "Blocked ticket", status: "open", priority: 2, issue_type: "task", dependency_count: 1 },
+  ]))
+} else if (a[0] === "blocked") {
+  console.log(JSON.stringify([{ id: "bd-2", title: "Blocked ticket", blocked_by: ["bd-1"] }]))
+} else if (a[0] === "update") {
+  log({ kind: "update" })
+  if (a[1] === "bd-stale") {
+    console.error('Error updating bd-stale: status mismatch: bd-stale has status "closed", expected "open"')
+    process.exit(13)
+  }
+  console.log(JSON.stringify([{ id: a[1], status: a[a.indexOf("--status") + 1] }]))
+} else if (a[0] === "create") {
+  log({ kind: "create" })
+  console.log(JSON.stringify({ id: "bd-new", title: a[a.indexOf("--title") + 1], status: "open", priority: Number(a[a.indexOf("-p") + 1]), issue_type: a[a.indexOf("-t") + 1] }))
+} else {
+  console.error("unexpected bd args: " + a.join(" "))
+  process.exit(2)
+}
+`
 
 // Stand-in adb: canned `devices -l`, connect/pair/reverse answers, and a short logcat.
 const FAKE_ADB = `#!/usr/bin/env node
@@ -95,6 +125,9 @@ const fakeEmulator = join(home, "fake-emulator")
 const fakeAvdslim = join(home, "fake-avdslim")
 
 before(async () => {
+  mkdirSync(fakeBin, { recursive: true })
+  writeFileSync(fakeBd, FAKE_BD)
+  chmodSync(fakeBd, 0o755)
   writeFileSync(fakeAdb, FAKE_ADB)
   chmodSync(fakeAdb, 0o755)
   writeFileSync(fakeEmulator, "#!/bin/sh\n[ \"$1\" = -list-avds ] && printf 'Medium_Phone\\nPixel_9\\n'\n")
@@ -112,7 +145,7 @@ before(async () => {
   writeFileSync(join(project, "src", "a.ts"), "export const greeting = 'hi'\nexport function shout(s: string) { return s.toUpperCase() }\n")
   writeFileSync(join(project, "src", "b.ts"), "import { shout } from './a'\nconst n: number = 'oops'\nshout('x').toLower\n")
   helper = spawn(process.execPath, ["dist/helper.mjs", "--port", String(port), "--host", "127.0.0.1"], {
-    env: { ...process.env, HOME: home, OC_HELPER_AUTO_APPROVE: "1", OC_HELPER_ADB: fakeAdb, OC_HELPER_EMULATOR: fakeEmulator, OC_HELPER_AVDSLIM: fakeAvdslim, OC_HELPER_XCRUN: fakeXcrun, OC_HELPER_SIMSLIM: fakeSimslim, OC_HELPER_IDB_COMPANION: fakeCompanion, OC_HELPER_DNSSD: join(home, "no-dns-sd"), OC_TEST_HOME: home },
+    env: { ...process.env, HOME: home, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, OC_HELPER_AUTO_APPROVE: "1", OC_HELPER_ADB: fakeAdb, OC_HELPER_EMULATOR: fakeEmulator, OC_HELPER_AVDSLIM: fakeAvdslim, OC_HELPER_XCRUN: fakeXcrun, OC_HELPER_SIMSLIM: fakeSimslim, OC_HELPER_IDB_COMPANION: fakeCompanion, OC_HELPER_DNSSD: join(home, "no-dns-sd"), OC_TEST_HOME: home },
     stdio: ["ignore", "pipe", "pipe"],
   })
   await new Promise((resolve, reject) => {
@@ -219,6 +252,51 @@ test("lsp: completions + diagnostics through the relay, and format", async () =>
   const again = await lsp("initialize", { processId: null, rootUri: `file://${project}`, capabilities: {} })
   assert.ok(again.result.capabilities.completionProvider, "a second relay session initializes")
   assert.ok((await rpc("lsp.stop", { session })).result.ok)
+  ws.close()
+})
+
+test("beads: list, status update with guard, create", async () => {
+  const ws = await connect(token)
+  let nextId = 1
+  const waiting = new Map()
+  ws.on("message", (raw) => {
+    const msg = JSON.parse(String(raw))
+    if (msg.id != null && waiting.has(msg.id)) { waiting.get(msg.id)(msg); waiting.delete(msg.id) }
+  })
+  const rpc = (method, params) => new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); ws.send(JSON.stringify({ id, method, params })) })
+
+  const repo = mkdtempSync(join(tmpdir(), "oc-helper-beads-"))
+  mkdirSync(join(repo, ".beads"))
+  const noBeads = mkdtempSync(join(tmpdir(), "oc-helper-nobeads-"))
+
+  const info = await (await fetch(base + "/helper/info")).json()
+  assert.ok(info.features.includes("beads"), "beads advertised")
+  assert.match((await rpc("beads.list", { root: noBeads })).error.message, /No \.beads folder/)
+  assert.match((await rpc("beads.list", { root: "/" })).error.message, /absolute folder/)
+
+  const list = (await rpc("beads.list", { root: repo })).result
+  assert.equal(list.issues.length, 2)
+  assert.equal(list.issues[0].title, "Wire the board")
+  assert.deepEqual(list.blockedBy, { "bd-2": ["bd-1"] })
+  assert.ok(list.fetchedAt > 0)
+
+  assert.deepEqual((await rpc("beads.setStatus", { root: repo, id: "bd-1", status: "in_progress", from: "open" })).result, { ok: true })
+  assert.match((await rpc("beads.setStatus", { root: repo, id: "bd-1", status: "nope" })).error.message, /status/)
+  assert.match((await rpc("beads.setStatus", { root: repo, id: "bd-1; rm -rf /", status: "open" })).error.message, /Invalid ticket id/)
+  assert.match((await rpc("beads.setStatus", { root: repo, id: "bd-stale", status: "in_progress", from: "open" })).error.message, /status mismatch/)
+
+  const created = (await rpc("beads.create", { root: repo, title: "Ship it", priority: 1, type: "bug", description: "details" })).result
+  assert.equal(created.id, "bd-new")
+  assert.match((await rpc("beads.create", { root: repo, title: "  " })).error.message, /Title/)
+  assert.match((await rpc("beads.create", { root: repo, title: "x", priority: 9 })).error.message, /Priority/)
+  assert.match((await rpc("beads.create", { root: repo, title: "x", type: "weird" })).error.message, /type/)
+
+  const calls = readFileSync(join(home, "bd-calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l))
+  const update = calls.find((c) => c.kind === "update" && c.args[1] === "bd-1")
+  assert.deepEqual(update.args, ["update", "bd-1", "--status", "in_progress", "--json", "--if-status", "open"])
+  assert.equal(update.cwd, realpathSync(repo), "bd runs inside the project folder")
+  const create = calls.find((c) => c.kind === "create" && c.args.includes("Ship it"))
+  assert.deepEqual(create.args, ["create", "--json", "--title", "Ship it", "-p", "1", "-t", "bug", "-d", "details"])
   ws.close()
 })
 

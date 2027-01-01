@@ -643,7 +643,7 @@ private fun AppearanceCard(
         SwitchRow(
             icon = Icons.Filled.Keyboard,
             title = "Tab shortcuts",
-            description = "Ctrl+1–4 switch tabs · Ctrl+Tab cycles. Turn off when the terminal needs those keys.",
+            description = "Ctrl+1–5 switch tabs · Ctrl+Tab cycles. Turn off when the terminal needs those keys.",
             checked = appShortcuts,
             onCheckedChange = onAppShortcuts,
         )

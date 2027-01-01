@@ -16,6 +16,7 @@ internal data class DebugLink(
     enum class Target(val slug: String) {
         CODE("code"),
         SESSIONS("sessions"),
+        BEADS("beads"),
         CHAT("chat"),
         FILE("file"),
         SETTINGS("settings"),
@@ -56,6 +57,7 @@ internal object DebugRoutes {
     fun destination(link: DebugLink, serverId: String): String? = when (link.target) {
         DebugLink.Target.CODE -> Routes.code(serverId)
         DebugLink.Target.SESSIONS -> Routes.sessions(serverId)
+        DebugLink.Target.BEADS -> Routes.beads(serverId)
         DebugLink.Target.CHAT -> link.session?.let { Routes.chat(serverId, it) }
         DebugLink.Target.FILE -> link.path?.let { Routes.file(serverId, it, link.line) }
         DebugLink.Target.SETTINGS -> Routes.settings(serverId)

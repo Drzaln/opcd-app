@@ -46,6 +46,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import dev.opencode.mobile.ui.beads.BeadsScreen
 import dev.opencode.mobile.ui.chat.ChatScreen
 import dev.opencode.mobile.ui.chat.ReviewPane
 import dev.opencode.mobile.ui.common.AppShortcutHost
@@ -517,6 +518,17 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     composable(
+                                        route = Routes.BEADS,
+                                        arguments = listOf(androidx.navigation.navArgument("serverId") { type = androidx.navigation.NavType.StringType }),
+                                    ) { entry ->
+                                        val serverId = entry.arguments?.getString("serverId") ?: return@composable
+                                        BeadsScreen(
+                                            appVm = appVm,
+                                            serverId = serverId,
+                                            onTab = { tab -> navigateTab(navController, serverId, tab) },
+                                        )
+                                    }
+                                    composable(
                                         route = Routes.SESSIONS,
                                         arguments = listOf(androidx.navigation.navArgument("serverId") { type = androidx.navigation.NavType.StringType }),
                                     ) { entry ->
@@ -530,6 +542,7 @@ class MainActivity : ComponentActivity() {
                                                     else navController.navigate(Routes.chat(serverId, sessionId))
                                                 },
                                                 onFiles = { navigateTab(navController, serverId, AppTab.CODE) },
+                                                onBeads = { navigateTab(navController, serverId, AppTab.BEADS) },
                                                 onSettings = { navigateTab(navController, serverId, AppTab.SETTINGS) },
                                                 onTerminal = { navigateTab(navController, serverId, AppTab.TERMINAL) },
                                                 onDiff = { sessionId -> navController.navigate(Routes.diff(serverId, sessionId)) },
@@ -974,8 +987,9 @@ private fun GlobalKeyboardShortcuts(
         when (event.keyCode) {
             android.view.KeyEvent.KEYCODE_1 -> { go(AppTab.CODE); true }
             android.view.KeyEvent.KEYCODE_2 -> { go(AppTab.SESSIONS); true }
-            android.view.KeyEvent.KEYCODE_3 -> { go(AppTab.TERMINAL); true }
-            android.view.KeyEvent.KEYCODE_4 -> { go(AppTab.SETTINGS); true }
+            android.view.KeyEvent.KEYCODE_3 -> { go(AppTab.BEADS); true }
+            android.view.KeyEvent.KEYCODE_4 -> { go(AppTab.TERMINAL); true }
+            android.view.KeyEvent.KEYCODE_5 -> { go(AppTab.SETTINGS); true }
             android.view.KeyEvent.KEYCODE_TAB -> {
                 val tabs = AppTab.entries
                 val current = currentTab(navController) ?: AppTab.SESSIONS

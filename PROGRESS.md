@@ -1,4 +1,4 @@
-<!-- ship: v0.1.86 (versionCode 87) -->
+<!-- ship: v0.1.87 (versionCode 88) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -23,8 +23,8 @@ after updating this file.
 
 - `OpenCodeApp` — owns `ServerStore` (prefs), `OpenCodeRepository` (HTTP/SSE), `CacheStore` (Room).
 - `MainActivity` — NavHost + `Routes` (servers→sessions→chat/files/file/diff, **code**, **editor**).
-  Bottom nav = `ui/common/AppBottomBar` (**Code · Sessions · Terminal · Settings**; `AppNavRail` on
-  short landscape screens).
+  Bottom nav = `ui/common/AppBottomBar` (**Code · Sessions · Beads · Terminal · Settings**; `AppNavRail` on
+  short landscape screens). Routes include `beads/{serverId}`.
 - `AppViewModel` — servers list, active server, `currentDirectory`, notifications toggle, `probe()`.
 - `data/model/Dtos.kt` — all kotlinx DTOs.
 - `data/net/`: `OpenCodeApi` (app-facing compat client — auto-detects 1.x vs 2.0), `OpenCodeV1Api`
@@ -35,7 +35,9 @@ after updating this file.
 - `notify/` — notification channels + `SessionWatchService` (foreground SSE watcher).
 - `ui/common/` — `CodeHighlighter` (Prism4j), `Markdown`, `DiffLines`, `CodeBlock`, `shortenPath`,
   `ConnectionIndicator`.
-- `ui/{servers,sessions,chat,files,file,diff,settings}/` — screens + their ViewModels.
+- `ui/{servers,sessions,chat,files,file,diff,settings,beads}/` — screens + their ViewModels.
+  `ui/beads/`: `BeadsScreen` + `BeadsViewModel` + `BeadsModel` (Beads kanban through the Mac helper;
+  wire parsing in `data/model/Beads.kt` + `data/net/BeadsJson.kt`, cache key `beads:<server>:<dir>`).
 - `ui/editor/` — the code editor (see "Code editor" below): `EditorViewModel` (activity-scoped per
   server + folder: tabs, save/conflict state, git), `EditorWebView` (CodeMirror WebView + bridge),
   `EditorScreen` (phone route, tabs, key row, dialogs, palette, Changes/Commit), `CodeScreen` (Code tab:
@@ -1679,9 +1681,9 @@ the screen, and the terminal behaves like a real terminal instead of a text fiel
   own focus. Screens register with `OnAppShortcut(priority)` (`ui/common/KeyboardShortcuts.kt`);
   newest wins on a tie, higher priority first. The old single-purpose `setCodeShortcut` callback is
   gone; `CodeScreen` registers Ctrl+B / Ctrl+J / Ctrl+` through the host.
-- **Global:** Ctrl+1–4 Code · Sessions · Terminal · Settings, Ctrl+Tab / Ctrl+Shift+Tab cycle,
-  F1 (Sessions/Chat/Settings — Code/Terminal keep it for the shell) or Ctrl+Shift+/ opens the cheat
-  sheet. `AppShell`/`AppBottomBar` show a focus ring on every tab; `TabFocus` remembers whether focus
+- **Global:** Ctrl+1–5 Code · Sessions · Beads · Terminal · Settings, Ctrl+Tab / Ctrl+Shift+Tab cycle,
+  F1 (Sessions/Beads/Chat/Settings — Code/Terminal keep it for the shell) or Ctrl+Shift+/ opens the cheat
+  sheet. Beads adds Ctrl+F (filter) / Ctrl+N (new ticket) / Ctrl+R (refresh). `AppShell`/`AppBottomBar` show a focus ring on every tab; `TabFocus` remembers whether focus
   was on the tab strip and moves it to the newly selected tab after a keyboard switch (instead of
   leaving the ring on the old one).
 - **Focus/interaction:** Tab/Shift+Tab traversal works through Compose; arrows move between session
@@ -1700,7 +1702,7 @@ the screen, and the terminal behaves like a real terminal instead of a text fiel
   `rememberPhysicalKeyboard` auto-focuses the terminal when a real keyboard is attached and hides the
   IME; the hidden field is focused without opening the soft keyboard.
 - **Settings → Appearance:** `Tab shortcuts` switch (default on, turn off when a shell needs
-  Ctrl+1–4/Ctrl+Tab) and a `Keyboard shortcuts` row that opens the same F1 cheat sheet. The catalog
+  Ctrl+1–5/Ctrl+Tab) and a `Keyboard shortcuts` row that opens the same F1 cheat sheet. The catalog
   lives in `KeyboardShortcutCatalog` — keep it in step with handlers.
 - **State:** `ServerStore.appShortcuts` (`navigation_shortcuts`) stores the toggle; the help dialog
   is `KeyboardShortcutsDialog`.
@@ -1720,6 +1722,30 @@ keyboard (emulator only), and whether Android shows the soft IME on a real devic
 only reach the activity when the IME is not taking the keys).
 
 ---
+
+## Beads kanban tab (Mac helper)
+
+- **Helper** (`helper/src/beads.ts`, advertised as `beads` in `/helper/info`):
+  - `beads.list {root}` → requires `root/.beads`, runs `bd list --json --all --limit 0` and
+    `bd blocked --json` in parallel, returns `{issues, blockedBy, fetchedAt}`. Dependency-blocked
+    issues stay `"open"` in beads, so the app places them in **Blocked** using `blockedBy`.
+  - `beads.setStatus {root, id, status, from?}` → `bd update <id> --status <status> [--if-status <from>] --json`
+    (stale guard exits 13 → error text; app resyncs). `beads.create {root, title, description?,
+    priority?, type?}` → `bd create --json --title … -p … -t … [-d …]`.
+  - No shell: `spawn("bd", args, {cwd: root})`; ids/statuses/types validated with allowlists. Errors
+    surface `bd`'s stderr (e.g. missing `bd`, no `.beads`, schema mismatch) and are shown in the app.
+- **App:** `Beads` tab (`Routes.beads(serverId)`); board columns Open/In progress/Blocked/Deferred/
+  Closed with priority P0–P4, type, labels, assignee, comment count and blocker line; filter field;
+  detail sheet shows markdown description, blockers, counts and status chips; New-ticket sheet
+  (title/description/priority/type). Foreground-only 10 s poll + immediate refresh on open/folder/
+  helper-ready; last good board cached under `beads:<server>:<dir>` and shown with a helper-offline
+  banner when unreachable. Helper not ready/feature missing states link to Settings/Retry. Root comes
+  from `currentDirectory` (or `/path` `directory` for Server default).
+- **Tests:** helper `helper.test.mjs` (`beads: list, status update with guard, create` against a fake
+  `bd`); JVM `BeadsJsonTest` (parse/params/cache) + `BeadsModelTest` (columns incl. dependency-blocked,
+  sorting, filter, labels); Routes/CommandPalette/ShellUiTest updated for the fifth tab.
+- **Not yet verified on a device** in this environment (no emulator attached); live `bd` calls need a
+  real `.beads` project and matching `bd` schema.
 
 ## Incoming Android share target (WhatsApp chats/images)
 

@@ -19,21 +19,23 @@ object Routes {
     const val GIT = "git/{serverId}?path={path}"
     const val CODE = "code/{serverId}"
     const val EDITOR = "editor/{serverId}?path={path}&line={line}"
+    const val BEADS = "beads/{serverId}"
 
     /** Settings as a tab inside a server (bottom bar), or from the server list (back arrow). */
     // `tab` is explicit: a server's id can be the empty string (servers saved by older versions).
     fun settings(serverId: String? = null) = "settings?serverId=${java.net.URLEncoder.encode(serverId.orEmpty(), "UTF-8")}&tab=${serverId != null}"
     fun sessions(serverId: String) = "sessions/$serverId"
 
-    /** The four bottom-bar destinations switch with a crossfade; everything else slides. */
+    /** The five bottom-bar destinations switch with a crossfade; everything else slides. */
     fun isTab(route: String?) = route != null && (route.startsWith("sessions/") || route.startsWith("code/") ||
-        route.startsWith("terminal/") || route.startsWith("settings"))
+        route.startsWith("beads/") || route.startsWith("terminal/") || route.startsWith("settings"))
 
     fun terminal(serverId: String) = "terminal/$serverId"
     fun chat(serverId: String, sessionId: String) = "chat/$serverId/$sessionId"
     fun files(serverId: String, dir: String) = "files/$serverId?dir=${java.net.URLEncoder.encode(dir, "UTF-8")}"
     fun file(serverId: String, path: String, line: Int? = null) = "file/$serverId?path=${java.net.URLEncoder.encode(path, "UTF-8")}&line=${line ?: -1}"
     fun code(serverId: String) = "code/$serverId"
+    fun beads(serverId: String) = "beads/$serverId"
     fun editor(serverId: String, path: String? = null, line: Int? = null) =
         "editor/$serverId?path=${java.net.URLEncoder.encode(path.orEmpty(), "UTF-8")}&line=${line ?: -1}"
     fun diff(serverId: String, sessionId: String, messageId: String? = null) =
@@ -52,6 +54,7 @@ object RouteContract {
         Routes.SESSIONS -> AppTab.SESSIONS
         // On wide screens a file link (editor route) opens the IDE layout, which is the Code tab.
         Routes.CODE, Routes.EDITOR -> AppTab.CODE
+        Routes.BEADS -> AppTab.BEADS
         Routes.TERMINAL -> AppTab.TERMINAL
         Routes.SETTINGS -> if (settingsAsTab) AppTab.SETTINGS else null
         else -> null
@@ -61,6 +64,7 @@ object RouteContract {
     fun tabRoute(tab: AppTab, serverId: String): String = when (tab) {
         AppTab.SESSIONS -> Routes.sessions(serverId)
         AppTab.CODE -> Routes.code(serverId)
+        AppTab.BEADS -> Routes.beads(serverId)
         AppTab.TERMINAL -> Routes.terminal(serverId)
         AppTab.SETTINGS -> Routes.settings(serverId)
     }

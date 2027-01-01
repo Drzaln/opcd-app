@@ -113,7 +113,7 @@ object KeyboardShortcutCatalog {
         ShortcutGroup(
             "App",
             listOf(
-                Shortcut("Ctrl+1 / 2 / 3 / 4", "Code · Sessions · Terminal · Settings"),
+                Shortcut("Ctrl+1 / 2 / 3 / 4 / 5", "Code · Sessions · Beads · Terminal · Settings"),
                 Shortcut("Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab"),
                 Shortcut("Ctrl+Shift+P / Ctrl+K", "Command palette"),
                 Shortcut("Tab / Shift+Tab", "Move focus"),
@@ -157,6 +157,14 @@ object KeyboardShortcutCatalog {
                 Shortcut("Ctrl+`", "Terminal panel"),
                 Shortcut("Ctrl+Shift+J", "Agent chat dock"),
                 Shortcut("Ctrl+Alt+B", "Chat / device column"),
+            ),
+        ),
+        ShortcutGroup(
+            "Beads",
+            listOf(
+                Shortcut("Ctrl+F", "Focus the ticket filter"),
+                Shortcut("Ctrl+N", "New ticket"),
+                Shortcut("Ctrl+R", "Refresh tickets"),
             ),
         ),
         ShortcutGroup(

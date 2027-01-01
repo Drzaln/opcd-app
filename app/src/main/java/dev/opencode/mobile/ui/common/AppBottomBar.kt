@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.ViewKanban
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,10 +55,11 @@ import dev.opencode.mobile.ui.theme.OcSpace
 import dev.opencode.mobile.ui.theme.OcTheme
 import dev.opencode.mobile.ui.theme.minTouchTarget
 
-/** The four top-level destinations. [label] is what TalkBack reads and the rail/bottom bar shows. */
+/** The five top-level destinations. [label] is what TalkBack reads and the rail/bottom bar shows. */
 enum class AppTab(val label: String, val icon: ImageVector) {
     CODE("Code", Icons.Outlined.Code),
     SESSIONS("Sessions", Icons.AutoMirrored.Outlined.Chat),
+    BEADS("Beads", Icons.Outlined.ViewKanban),
     TERMINAL("Terminal", Icons.Outlined.Terminal),
     SETTINGS("Settings", Icons.Outlined.Settings),
 }
@@ -94,7 +96,7 @@ object TabFocus {
 val LocalNavRail = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /**
- * Phone navigation: four 48 dp destinations with a 48×30 selected pill, a 10.5 sp label that may
+ * Phone navigation: five 48 dp destinations with a 48×30 selected pill, a 10.5 sp label that may
  * grow with dynamic type, and its own navigation-bar inset so it can be the bottom bar of any
  * layout. Selected state is exposed to TalkBack (`Role.Tab` + `selected`).
  */

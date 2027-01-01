@@ -171,7 +171,7 @@ class ShellUiTest {
             }
         }
         rule.onNodeWithText("Keyboard shortcuts").assertExists()
-        rule.onNodeWithText("Ctrl+1 / 2 / 3 / 4").assertExists()
+        rule.onNodeWithText("Ctrl+1 / 2 / 3 / 4 / 5").assertExists()
         rule.onNodeWithText("Ctrl+Enter").assertExists()
         rule.onNodeWithText("Done").performClick()
         assertTrue(dismissed)

@@ -118,6 +118,8 @@ fun SessionsScreen(
     onChat: (String) -> Unit,
     /** Opens the Code tab. */
     onFiles: () -> Unit,
+    /** Opens the Beads ticket board. */
+    onBeads: () -> Unit,
     onSettings: () -> Unit,
     onTerminal: () -> Unit,
     onDiff: (String) -> Unit,
@@ -226,6 +228,7 @@ fun SessionsScreen(
             AppBottomBar(AppTab.SESSIONS) { tab ->
                 when (tab) {
                     AppTab.CODE -> onFiles()
+                    AppTab.BEADS -> onBeads()
                     AppTab.TERMINAL -> onTerminal()
                     AppTab.SETTINGS -> onSettings()
                     AppTab.SESSIONS -> Unit

@@ -17,6 +17,7 @@ import { confirmPairing, notify, type Approval } from "./confirm.ts"
 import { LspSession } from "./lsp.ts"
 import { formatText, insideRoot } from "./format.ts"
 import { contentSearch, cancelSearch } from "./search.ts"
+import { beadsList, beadsSetStatus, beadsCreate } from "./beads.ts"
 import { MetroManager } from "./metro.ts"
 import { ScreenSession, findScrcpyServer } from "./screen.ts"
 import { EmulatorManager, listAvds, findEmulator } from "./emu.ts"
@@ -27,7 +28,7 @@ import { qrCredentials, qrPayload, qrPair } from "./adbqr.ts"
 
 export const VERSION = "0.1.0"
 export const PROTOCOL = 1
-export const FEATURES = ["pair", "lsp", "format", "metro", "search"]
+export const FEATURES = ["pair", "lsp", "format", "metro", "search", "beads"]
 
 /** Features this Mac can offer right now ("adb" only when platform-tools are installed, "ios" with Xcode). */
 export function features(): string[] {
@@ -203,6 +204,12 @@ function onConnection(ws: WebSocket, device: { id: string; name: string }, devic
         case "search.cancel":
           cancelSearch(msg.params?.token == null ? undefined : String(msg.params.token))
           return reply({ ok: true })
+        case "beads.list":
+          return reply(await beadsList(checkRoot(msg.params?.root)))
+        case "beads.setStatus":
+          return reply(await beadsSetStatus(checkRoot(msg.params?.root), msg.params ?? {}))
+        case "beads.create":
+          return reply(await beadsCreate(checkRoot(msg.params?.root), msg.params ?? {}))
         case "format": {
           const root = checkRoot(msg.params?.root)
           const file = resolve(root, String(msg.params?.path ?? ""))
