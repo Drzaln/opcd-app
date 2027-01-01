@@ -154,9 +154,11 @@ Single `:app` module. No DI framework.
   `OcIconButton`, focus ring.
 - `ui/beads`: `BeadsScreen` + `BeadsViewModel` (kanban tab for the current project's `.beads` tickets
   through the Mac helper: columns Open/In progress/Blocked/Deferred/Closed, dependency-blocked `open`
-  tickets render in Blocked via `bd blocked`; filtered board, ticket detail sheet with status chips,
-  New-ticket sheet; foreground-only 10 s polling, cache key `beads:<server>:<dir>`, offline helper
-  states) and `BeadsModel.kt` (pure column/filter/sort rules); wire parsing in
+  tickets render in Blocked via `bd blocked`; filtered board, full ticket detail sheet (description,
+  acceptance criteria, design, notes, due/defer/estimate, metadata, parent/deps/dependents, lease
+  expiry warning, lazy `beads.show` detail + comments) with status chips, New-ticket sheet;
+  foreground-only 10 s polling, cache key `beads:<server>:<dir>`, offline helper
+  states) and `BeadsModel.kt` (pure column/filter/sort/due/lease rules); wire parsing in
   `data/model/Beads.kt` + `data/net/BeadsJson.kt`.
 - `ui/files`: `FilesScreen` (breadcrumb + folders/files/Recent + grouped fuzzy/content search + upload),
   `ProjectFileTree` (published reusable expand-in-place tree used by the compact Code pane; folder
@@ -213,8 +215,9 @@ Single `:app` module. No DI framework.
   owned by `OpenCodeApp`; notifications go through one ordered queue), Settings → Mac helper, LSP
   wiring in `EditorViewModel`, Metro in `ui/editor/Metro.kt` (`MetroController` on `EditorViewModel.metro`,
   `MetroPanel` / `MetroSheet` / `MetroAction`), Beads in `helper/src/beads.ts` (`beads.list` /
-  `beads.setStatus` / `beads.create`, one `bd` CLI spawn per call, `.beads` folder + validated
-  id/status/priority/type required) + `ui/beads/`, adb in `helper/src/adb.ts` + `ui/editor/Android.kt`
+  `beads.show` / `beads.setStatus` / `beads.create`, `bd` CLI spawns, `.beads` folder + validated
+  id/status/priority/type required; comments failure is non-fatal) + `ui/beads/`, adb in
+  `helper/src/adb.ts` + `ui/editor/Android.kt`
   (`AndroidController` on `EditorViewModel.android`: devices, build & run, logcat, emulators via
   `helper/src/emu.ts`), live screen in `helper/src/screen.ts` (scrcpy 5 relay) + `ui/editor/Screen.kt`
   (`ScreenController` on `EditorViewModel.screen`, MediaCodec decoder, `DeviceScreen`).

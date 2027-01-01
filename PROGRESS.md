@@ -1,4 +1,4 @@
-<!-- ship: v0.1.87 (versionCode 88) -->
+<!-- ship: v0.1.88 (versionCode 89) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -1729,6 +1729,9 @@ only reach the activity when the IME is not taking the keys).
   - `beads.list {root}` → requires `root/.beads`, runs `bd list --json --all --limit 0` and
     `bd blocked --json` in parallel, returns `{issues, blockedBy, fetchedAt}`. Dependency-blocked
     issues stay `"open"` in beads, so the app places them in **Blocked** using `blockedBy`.
+  - `beads.show {root, id}` → `bd show <id> --json` + `bd comments <id> --json` (comments failure
+    is non-fatal and reported as `commentsError`); the sheet opens with board-list fields immediately
+    and swaps to fresh `show` detail/comments when it lands.
   - `beads.setStatus {root, id, status, from?}` → `bd update <id> --status <status> [--if-status <from>] --json`
     (stale guard exits 13 → error text; app resyncs). `beads.create {root, title, description?,
     priority?, type?}` → `bd create --json --title … -p … -t … [-d …]`.
@@ -1736,14 +1739,19 @@ only reach the activity when the IME is not taking the keys).
     surface `bd`'s stderr (e.g. missing `bd`, no `.beads`, schema mismatch) and are shown in the app.
 - **App:** `Beads` tab (`Routes.beads(serverId)`); board columns Open/In progress/Blocked/Deferred/
   Closed with priority P0–P4, type, labels, assignee, comment count and blocker line; filter field;
-  detail sheet shows markdown description, blockers, counts and status chips; New-ticket sheet
+  detail sheet shows badges/alerts (overdue, expired claim lease/heartbeat), status chips, full
+  details (assignee/owner/created-by, all labels, external ref, pinned, parent, estimate, due/defer,
+  started/closed/updated/created, links counts, metadata, revision), description, acceptance criteria,
+  design, blockers/dependencies/dependents (resolved names+status), notes (verbatim), and comments
+  (author/timestamp/text via `beads.show`); New-ticket sheet
   (title/description/priority/type). Foreground-only 10 s poll + immediate refresh on open/folder/
   helper-ready; last good board cached under `beads:<server>:<dir>` and shown with a helper-offline
   banner when unreachable. Helper not ready/feature missing states link to Settings/Retry. Root comes
   from `currentDirectory` (or `/path` `directory` for Server default).
-- **Tests:** helper `helper.test.mjs` (`beads: list, status update with guard, create` against a fake
-  `bd`); JVM `BeadsJsonTest` (parse/params/cache) + `BeadsModelTest` (columns incl. dependency-blocked,
-  sorting, filter, labels); Routes/CommandPalette/ShellUiTest updated for the fifth tab.
+- **Tests:** helper `helper.test.mjs` (`beads: list, show+comments, status update with guard,
+  create` against a fake `bd`); JVM `BeadsJsonTest` (parse incl. all detail fields/show/comments,
+  params/cache) + `BeadsModelTest` (columns incl. dependency-blocked, sorting, filter, estimates,
+  overdue/lease, dependents); Routes/CommandPalette/ShellUiTest updated for the fifth tab.
 - **Not yet verified on a device** in this environment (no emulator attached); live `bd` calls need a
   real `.beads` project and matching `bd` schema.
 

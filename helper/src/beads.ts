@@ -117,6 +117,33 @@ export async function beadsList(root: string): Promise<BeadsListResult> {
   return { issues, blockedBy, fetchedAt: Date.now() }
 }
 
+export interface BeadsShowResult {
+  issue: unknown
+  comments: unknown[]
+  commentsError?: string
+}
+
+export async function beadsShow(root: string, params: Record<string, unknown>): Promise<BeadsShowResult> {
+  checkBeadsRoot(root)
+  const id = checkId(params.id)
+  const { out } = await runBd(root, ["show", id, "--json"])
+  let parsed: unknown
+  try { parsed = JSON.parse(out.trim() || "null") } catch { throw new Error("bd show returned invalid JSON") }
+  const issue = Array.isArray(parsed) ? parsed[0] : parsed
+  if (!issue || typeof issue !== "object") throw new Error("Ticket not found")
+  let comments: unknown[] = []
+  let commentsError: string | undefined
+  try {
+    const { out: commentsOut } = await runBd(root, ["comments", id, "--json"])
+    const parsedComments = JSON.parse(commentsOut.trim() || "[]")
+    comments = Array.isArray(parsedComments) ? parsedComments : []
+  } catch (e: any) {
+    // A ticket is still useful when comments are unavailable (older bd, comment read failure).
+    commentsError = cleanError(String(e?.message ?? e))
+  }
+  return commentsError ? { issue, comments, commentsError } : { issue, comments }
+}
+
 export async function beadsSetStatus(root: string, params: Record<string, unknown>): Promise<{ ok: true }> {
   checkBeadsRoot(root)
   const id = checkId(params.id)

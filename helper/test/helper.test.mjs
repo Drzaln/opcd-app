@@ -29,6 +29,11 @@ if (a[0] === "list") {
   ]))
 } else if (a[0] === "blocked") {
   console.log(JSON.stringify([{ id: "bd-2", title: "Blocked ticket", blocked_by: ["bd-1"] }]))
+} else if (a[0] === "show") {
+  if (a[1] === "bd-missing") { console.error("Issue bd-missing not found"); process.exit(1) }
+  console.log(JSON.stringify([{ id: a[1], title: "Wire the board", description: "hello", status: "open", priority: 1, issue_type: "feature", assignee: "rizal", owner: "me@example.com", acceptance_criteria: "works", design: "design", notes: "long notes", estimated_minutes: 90, due_at: "2027-01-03T07:39:07Z", external_ref: "gh-42", metadata: { team: "core" }, parent: "bd-0", labels: ["app"], dependencies: [{ id: "bd-9", title: "Dep", status: "closed", priority: 2, issue_type: "task", dependency_type: "blocks" }], created_by: "Doddy", started_at: "2027-01-01T00:00:00Z", lease_expires_at: "2027-01-01T01:00:00Z", heartbeat_at: "2027-01-01T00:30:00Z", comment_count: 1, revision: "123" }]))
+} else if (a[0] === "comments") {
+  console.log(JSON.stringify([{ id: "c1", issue_id: a[1], author: "rizal", text: "hello comment", created_at: "2027-01-01T00:00:00Z" }]))
 } else if (a[0] === "update") {
   log({ kind: "update" })
   if (a[1] === "bd-stale") {
@@ -279,6 +284,15 @@ test("beads: list, status update with guard, create", async () => {
   assert.equal(list.issues[0].title, "Wire the board")
   assert.deepEqual(list.blockedBy, { "bd-2": ["bd-1"] })
   assert.ok(list.fetchedAt > 0)
+
+  const shown = (await rpc("beads.show", { root: repo, id: "bd-1" })).result
+  assert.equal(shown.issue.id, "bd-1")
+  assert.equal(shown.issue.acceptance_criteria, "works")
+  assert.equal(shown.issue.notes, "long notes")
+  assert.equal(shown.comments.length, 1)
+  assert.equal(shown.comments[0].text, "hello comment")
+  assert.match((await rpc("beads.show", { root: repo, id: "bd-missing" })).error.message, /not found/)
+  assert.match((await rpc("beads.show", { root: repo, id: "a b" })).error.message, /Invalid ticket id/)
 
   assert.deepEqual((await rpc("beads.setStatus", { root: repo, id: "bd-1", status: "in_progress", from: "open" })).result, { ok: true })
   assert.match((await rpc("beads.setStatus", { root: repo, id: "bd-1", status: "nope" })).error.message, /status/)

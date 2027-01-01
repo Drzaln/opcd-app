@@ -103,5 +103,41 @@ class BeadsModelTest {
         assertEquals("P4", beadsPriorityLabel(4))
         assertEquals("P?", beadsPriorityLabel(null))
         assertEquals("P4", beadsPriorityLabel(9))
+        assertEquals("1h 30m", beadsEstimateLabel(90))
+        assertEquals("2h", beadsEstimateLabel(120))
+        assertEquals("45m", beadsEstimateLabel(45))
+        assertEquals(null, beadsEstimateLabel(null))
+        assertEquals(null, beadsEstimateLabel(0))
+    }
+
+    @Test
+    fun overdueAndExpiredLeaseUseTimestamps() {
+        val now = java.time.Instant.parse("2027-01-01T12:00:00Z").toEpochMilli()
+        val overdue = issue("bd-1").copy(dueAt = "2027-01-01T11:00:00Z", status = "in_progress")
+        val future = issue("bd-2").copy(dueAt = "2027-01-02T11:00:00Z", status = "open")
+        val closed = issue("bd-3").copy(dueAt = "2026-12-01T00:00:00Z", status = "closed")
+        assertTrue(BeadsModel.isOverdue(overdue, now))
+        assertFalse(BeadsModel.isOverdue(future, now))
+        assertFalse(BeadsModel.isOverdue(closed, now))
+        assertFalse(BeadsModel.isOverdue(issue("bd-4"), now))
+
+        val expiredLease = issue("bd-5", status = "in_progress").copy(leaseExpiresAt = "2026-12-30T10:08:07Z")
+        val liveLease = issue("bd-6", status = "in_progress").copy(leaseExpiresAt = "2027-01-01T12:05:00Z")
+        val notDoing = issue("bd-7", status = "open").copy(leaseExpiresAt = "2026-12-30T10:08:07Z")
+        assertTrue(BeadsModel.isLeaseExpired(expiredLease, now))
+        assertFalse(BeadsModel.isLeaseExpired(liveLease, now))
+        assertFalse(BeadsModel.isLeaseExpired(notDoing, now))
+        assertFalse(BeadsModel.isLeaseExpired(issue("bd-8", status = "in_progress"), now))
+    }
+
+    @Test
+    fun dependentsIncludeChildrenAndBlockedIssues() {
+        val child = issue("bd-2").copy(parent = "bd-1")
+        val blocked = issue("bd-3").copy(dependencies = listOf(dev.opencode.mobile.data.model.BeadDependency(dependsOnId = "bd-1", type = "blocks")))
+        val unrelated = issue("bd-4")
+        val board = BeadsBoard(issues = listOf(issue("bd-1"), child, blocked, unrelated))
+        val dependents = BeadsModel.dependentsOf("bd-1", board)
+        assertEquals(listOf("bd-2", "bd-3"), dependents.map { it.id })
+        assertTrue(BeadsModel.dependentsOf("bd-4", board).isEmpty())
     }
 }

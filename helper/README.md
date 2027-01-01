@@ -8,7 +8,7 @@ the helper adds what opencode doesn't:
 | ✅ | **Pairing** — the phone shows a 4-digit code, the Mac asks you to Allow it |
 | ✅ | **TypeScript language server** in the editor — completions, errors, hover, go to definition, project-wide rename, find references |
 | ✅ | **Project content search** — ripgrep (git grep/grep fallback), case and glob filters, capped results, cancellable |
-| ✅ | **Beads kanban** — list a project's tickets (`bd list` + `bd blocked`), move a ticket's status with an optional guard, create a ticket |
+| ✅ | **Beads kanban** — list a project's tickets (`bd list` + `bd blocked`), full detail (`bd show` + `bd comments`), move a ticket's status with an optional guard, create a ticket |
 | ✅ | **Format on save** — Prettier (the project's own version and config), then `eslint --fix` when the project has ESLint |
 | ✅ | **Metro** — start / stop / reload for React Native and Expo projects, live logs with errors highlighted |
 | ✅ | **Android** — the Mac's adb devices, wireless pair/connect, build & run on a device, logcat |
@@ -240,6 +240,7 @@ format    {root, path, text} → {text, changed, steps[], warnings[]}
 search.content {root, query, glob?, caseSensitive?, maxResults?, token} → {engine, matches:[{file,line,column?,text}], truncated, files}
 search.cancel  {token}             kills the in-flight rg/git-grep/grep child
 beads.list     {root}              → {issues: bd list --json --all --limit 0 rows, blockedBy: {id: [blockerId]}, fetchedAt}
+beads.show     {root, id}          → {issue: bd show --json row, comments: bd comments --json rows, commentsError?}
 beads.setStatus {root, id, status, from?} → {ok: true}   runs `bd update <id> --status <status> [--if-status <from>] --json`
 beads.create   {root, title, description?, priority?, type?} → {id}   runs `bd create --json --title …`
 adb.devices                → {adb, devices: [{serial, state, model, transport}]}

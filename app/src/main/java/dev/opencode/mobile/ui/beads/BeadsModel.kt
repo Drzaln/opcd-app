@@ -36,6 +36,18 @@ fun beadsPriorityLabel(priority: Int?): String = when (priority) {
     else -> "P4"
 }
 
+/** Duration label for `estimated_minutes` (90 → "1h 30m"). */
+fun beadsEstimateLabel(minutes: Int?): String? {
+    if (minutes == null || minutes <= 0) return null
+    val hours = minutes / 60
+    val rest = minutes % 60
+    return when {
+        hours == 0 -> "${rest}m"
+        rest == 0 -> "${hours}h"
+        else -> "${hours}h ${rest}m"
+    }
+}
+
 /** Ticket types offered when creating one; existing issues can show any type string. */
 val BeadsCreateTypes: List<String> = listOf("task", "bug", "feature", "chore")
 
@@ -85,4 +97,30 @@ object BeadsModel {
     /** Total visible tickets across columns, for the top-bar count. */
     fun visibleCount(board: BeadsBoard, query: String): Int =
         board.issues.count { matches(it, query) }
+
+    /** Tickets in the board that depend on [issueId] (children and other dependents). */
+    fun dependentsOf(issueId: String, board: BeadsBoard): List<BeadIssue> =
+        board.issues.filter { issue ->
+            issue.id != issueId && (issue.parent == issueId || issue.dependencies.any { it.dependsOnId == issueId })
+        }
+
+    fun timestampMillis(iso: String?): Long? {
+        val text = iso?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        return runCatching { java.time.Instant.parse(text).toEpochMilli() }.getOrNull()
+    }
+
+    /** Past due while still open work (closed tickets are never overdue). */
+    fun isOverdue(issue: BeadIssue, nowMillis: Long): Boolean {
+        if (issue.status == "closed") return false
+        val due = timestampMillis(issue.dueAt) ?: return false
+        return due < nowMillis
+    }
+
+    /** An in-progress claim whose heartbeat/lease has expired (the worker likely died). */
+    fun isLeaseExpired(issue: BeadIssue, nowMillis: Long): Boolean {
+        if (issue.status != "in_progress") return false
+        val lease = timestampMillis(issue.leaseExpiresAt) ?: return false
+        return lease < nowMillis
+    }
 }

@@ -17,7 +17,7 @@ import { confirmPairing, notify, type Approval } from "./confirm.ts"
 import { LspSession } from "./lsp.ts"
 import { formatText, insideRoot } from "./format.ts"
 import { contentSearch, cancelSearch } from "./search.ts"
-import { beadsList, beadsSetStatus, beadsCreate } from "./beads.ts"
+import { beadsList, beadsShow, beadsSetStatus, beadsCreate } from "./beads.ts"
 import { MetroManager } from "./metro.ts"
 import { ScreenSession, findScrcpyServer } from "./screen.ts"
 import { EmulatorManager, listAvds, findEmulator } from "./emu.ts"
@@ -206,6 +206,8 @@ function onConnection(ws: WebSocket, device: { id: string; name: string }, devic
           return reply({ ok: true })
         case "beads.list":
           return reply(await beadsList(checkRoot(msg.params?.root)))
+        case "beads.show":
+          return reply(await beadsShow(checkRoot(msg.params?.root), msg.params ?? {}))
         case "beads.setStatus":
           return reply(await beadsSetStatus(checkRoot(msg.params?.root), msg.params ?? {}))
         case "beads.create":

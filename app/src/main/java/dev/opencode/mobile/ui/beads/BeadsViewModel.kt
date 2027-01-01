@@ -3,11 +3,14 @@ package dev.opencode.mobile.ui.beads
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.opencode.mobile.OpenCodeApp
+import dev.opencode.mobile.data.model.BeadComment
+import dev.opencode.mobile.data.model.BeadIssue
 import dev.opencode.mobile.data.model.BeadsBoard
 import dev.opencode.mobile.data.net.BeadsJson
 import dev.opencode.mobile.data.net.HelperState
 import dev.opencode.mobile.data.net.ServerConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +47,13 @@ class BeadsViewModel(
         val createdId: String? = null,
         val query: String = "",
         val resolvedRoot: String? = null,
+        /** The ticket whose full `bd show` detail is loading/shown in the sheet. */
+        val detailId: String? = null,
+        val detail: BeadIssue? = null,
+        val detailComments: List<BeadComment> = emptyList(),
+        val detailCommentsError: String? = null,
+        val detailLoading: Boolean = false,
+        val detailError: String? = null,
     )
 
     private val _ui = MutableStateFlow(UiState())
@@ -55,6 +65,7 @@ class BeadsViewModel(
     private var refreshToken = 0
     private var rootCacheKey: String? = null
     private var rootCacheValue: String? = null
+    private var detailJob: Job? = null
 
     private fun cacheKey(dir: String?): String = "beads:${server.id}:${dir.orEmpty()}"
 
@@ -65,6 +76,7 @@ class BeadsViewModel(
         opened = true
         generation++
         refreshToken++
+        detailJob?.cancel()
         rootCacheKey = null
         rootCacheValue = null
         _ui.value = UiState(directory = dir, loading = true)
@@ -170,6 +182,7 @@ class BeadsViewModel(
                 )
                 _ui.value = _ui.value.copy(mutatingId = null)
                 refresh(quiet = true)
+                reloadDetailIfOpen(issueId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -179,7 +192,68 @@ class BeadsViewModel(
                 )
                 // The ticket may have changed under us (status guard): resync the board, keep the error.
                 refresh(quiet = true)
+                reloadDetailIfOpen(issueId)
             }
+        }
+    }
+
+    private fun reloadDetailIfOpen(issueId: String) {
+        if (_ui.value.detailId == issueId) loadDetail(issueId)
+    }
+
+    /** Loads the full `bd show` + comments for the ticket sheet (best-effort; board data stays). */
+    fun loadDetail(id: String) {
+        detailJob?.cancel()
+        if (_ui.value.detailId != id) {
+            _ui.value = _ui.value.copy(
+                detailId = id,
+                detail = null,
+                detailComments = emptyList(),
+                detailCommentsError = null,
+                detailLoading = false,
+                detailError = null,
+            )
+        }
+        val state = app.helper.state.value
+        if (state !is HelperState.Ready || "beads" !in state.info.features) return
+        _ui.value = _ui.value.copy(detailLoading = true, detailError = null)
+        detailJob = viewModelScope.launch {
+            try {
+                val root = resolveRoot() ?: throw IllegalStateException("Pick a project folder first")
+                val result = app.helper.request("beads.show", BeadsJson.showParams(root, id), timeoutMs = 30_000)
+                val detail = BeadsJson.parseDetail(result)
+                if (_ui.value.detailId != id) return@launch
+                _ui.value = _ui.value.copy(
+                    detail = detail.issue,
+                    detailComments = detail.comments,
+                    detailCommentsError = detail.commentsError.ifBlank { null },
+                    detailLoading = false,
+                    detailError = null,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (_ui.value.detailId != id) return@launch
+                _ui.value = _ui.value.copy(
+                    detailLoading = false,
+                    detailError = e.message ?: "Couldn't load ticket details",
+                )
+            }
+        }
+    }
+
+    fun closeDetail() {
+        detailJob?.cancel()
+        detailJob = null
+        if (_ui.value.detailId != null || _ui.value.detail != null || _ui.value.detailComments.isNotEmpty()) {
+            _ui.value = _ui.value.copy(
+                detailId = null,
+                detail = null,
+                detailComments = emptyList(),
+                detailCommentsError = null,
+                detailLoading = false,
+                detailError = null,
+            )
         }
     }
 

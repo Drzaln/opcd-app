@@ -73,6 +73,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.opencode.mobile.AppViewModel
 import dev.opencode.mobile.OpenCodeApp
+import dev.opencode.mobile.data.model.BeadComment
+import dev.opencode.mobile.data.model.BeadDependency
 import dev.opencode.mobile.data.model.BeadIssue
 import dev.opencode.mobile.data.model.BeadsBoard
 import dev.opencode.mobile.data.net.HelperState
@@ -175,6 +177,14 @@ fun BeadsScreen(
         showCreate = false
         toaster.show("Created $created")
         vm.consumeCreated()
+    }
+
+    LaunchedEffect(selectedTicket, beadsAvailable) {
+        val id = selectedTicket
+        when {
+            id == null -> vm.closeDetail()
+            beadsAvailable -> vm.loadDetail(id)
+        }
     }
 
     val visibleCount = remember(ui.board, ui.query) { BeadsModel.visibleCount(ui.board, ui.query) }
@@ -329,14 +339,21 @@ fun BeadsScreen(
         }
     }
 
-    val detailIssue = selectedTicket?.let { id -> ui.board.issues.firstOrNull { it.id == id } }
+    val detailed = selectedTicket?.let { id -> ui.detail?.takeIf { it.id == id } }
+    val detailIssue = selectedTicket?.let { id -> detailed ?: ui.board.issues.firstOrNull { it.id == id } }
     if (detailIssue != null) {
         BeadsDetailSheet(
             issue = detailIssue,
             board = ui.board,
+            comments = if (detailed != null) ui.detailComments else emptyList(),
+            commentsError = if (detailed != null) ui.detailCommentsError else null,
+            detailLoaded = detailed != null,
+            detailLoading = ui.detailLoading,
+            detailError = ui.detailError,
             editable = beadsAvailable,
             busy = ui.mutatingId != null,
             actionError = ui.actionError,
+            onRetryDetail = { vm.loadDetail(detailIssue.id) },
             onDismissError = vm::clearActionError,
             onMove = { target -> vm.setStatus(detailIssue.id, target, detailIssue.status) },
             onDismiss = {
@@ -711,15 +728,28 @@ private fun beadsStatusColor(status: String): Color {
 private fun BeadsDetailSheet(
     issue: BeadIssue,
     board: BeadsBoard,
+    comments: List<BeadComment>,
+    commentsError: String?,
+    detailLoaded: Boolean,
+    detailLoading: Boolean,
+    detailError: String?,
     editable: Boolean,
     busy: Boolean,
     actionError: String?,
+    onRetryDetail: () -> Unit,
     onDismissError: () -> Unit,
     onMove: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val c = OcTheme.colors
     val blockers = board.blockedBy[issue.id].orEmpty()
+    val issueById = remember(board.issues) { board.issues.associateBy { it.id } }
+    val dependents = remember(board, issue.id) { BeadsModel.dependentsOf(issue.id, board) }
+    val now = remember(issue.id) { System.currentTimeMillis() }
+    fun resolved(id: String): String {
+        val linked = issueById[id] ?: return id
+        return "$id · ${linked.title.ifBlank { "Untitled" }} · ${beadsStatusLabel(linked.status)}"
+    }
     OcSheet(title = issue.id, onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -739,23 +769,32 @@ private fun BeadsDetailSheet(
                 fontWeight = FontWeight.SemiBold,
                 color = c.textPrimary,
             )
-            if (issue.description.isNotBlank()) {
-                Spacer(Modifier.height(OcSpace.md))
-                MarkdownText(issue.description, Modifier.fillMaxWidth(), bodySize = 14.sp)
-            } else {
-                Spacer(Modifier.height(OcSpace.md))
-                MutedLabel("No description")
+            if (BeadsModel.isOverdue(issue, now)) {
+                BeadsNotice("Overdue · due ${shortStamp(issue.dueAt.orEmpty())}", c.red)
+            }
+            if (BeadsModel.isLeaseExpired(issue, now)) {
+                val heartbeat = issue.heartbeatAt?.let { " · heartbeat ${shortStamp(it)}" }.orEmpty()
+                BeadsNotice("Claim lease expired ${shortStamp(issue.leaseExpiresAt.orEmpty())}$heartbeat", c.orange)
+            }
+            if (detailLoading) {
+                Row(Modifier.padding(top = OcSpace.sm), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(OcSpace.sm))
+                    MutedLabel("Loading full details & comments…")
+                }
+            }
+            if (detailError != null) {
+                Spacer(Modifier.height(OcSpace.sm))
+                Banner(
+                    "Couldn't load full details: $detailError",
+                    error = true,
+                    actionLabel = "Retry",
+                    onAction = onRetryDetail,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
-            Spacer(Modifier.height(OcSpace.lg))
-            SheetDivider()
-            Spacer(Modifier.height(OcSpace.md))
-            Text(
-                "Status",
-                style = OcType.section(),
-                color = c.faint,
-                modifier = Modifier.padding(bottom = OcSpace.xs),
-            )
+            BeadsSectionHeader("Status")
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(OcSpace.sm),
                 verticalArrangement = Arrangement.spacedBy(OcSpace.xs),
@@ -792,28 +831,168 @@ private fun BeadsDetailSheet(
                 )
             }
 
-            Spacer(Modifier.height(OcSpace.lg))
-            SheetDivider()
-            Spacer(Modifier.height(OcSpace.sm))
+            BeadsSectionHeader("Details")
             BeadsMetaRow("Assignee", issue.assignee.ifBlank { "Unassigned" })
             if (issue.owner.isNotBlank()) BeadsMetaRow("Owner", issue.owner)
+            if (issue.createdBy.isNotBlank()) BeadsMetaRow("Created by", issue.createdBy)
             if (issue.labels.isNotEmpty()) BeadsMetaRow("Labels", issue.labels.joinToString("  ") { "#$it" })
-            if (blockers.isNotEmpty()) {
-                val names = blockers.joinToString("\n") { id ->
-                    val title = board.issues.firstOrNull { it.id == id }?.title.orEmpty()
-                    if (title.isBlank()) id else "$id · $title"
-                }
-                BeadsMetaRow("Blocked by", names, valueColor = c.orange)
+            if (issue.externalRef.isNotBlank()) BeadsMetaRow("External ref", issue.externalRef)
+            if (issue.pinned) BeadsMetaRow("Pinned", "Yes")
+            if (issue.parent.isNotBlank()) BeadsMetaRow("Parent", resolved(issue.parent))
+            beadsEstimateLabel(issue.estimatedMinutes)?.let { BeadsMetaRow("Estimate", it) }
+            issue.dueAt?.let {
+                BeadsMetaRow(
+                    "Due",
+                    shortStamp(it),
+                    valueColor = if (BeadsModel.isOverdue(issue, now)) c.red else c.textBody,
+                )
             }
+            issue.deferUntil?.let { BeadsMetaRow("Defer until", shortStamp(it)) }
+            issue.startedAt?.let { BeadsMetaRow("Started", shortStamp(it)) }
+            issue.closedAt?.let { BeadsMetaRow("Closed", shortStamp(it)) }
+            issue.updatedAt?.let { BeadsMetaRow("Updated", shortStamp(it)) }
+            issue.createdAt?.let { BeadsMetaRow("Created", shortStamp(it)) }
             BeadsMetaRow(
                 "Links",
                 "${issue.dependencyCount} dependencies · ${issue.dependentCount} dependent · ${issue.commentCount} comments",
             )
-            issue.updatedAt?.takeIf { it.isNotBlank() }?.let { BeadsMetaRow("Updated", shortStamp(it)) }
-            issue.createdAt?.takeIf { it.isNotBlank() }?.let { BeadsMetaRow("Created", shortStamp(it)) }
+            if (issue.metadata.isNotEmpty()) {
+                BeadsMetaRow(
+                    "Metadata",
+                    issue.metadata.toSortedMap().entries.joinToString("\n") { "${it.key}: ${it.value}" },
+                )
+            }
+            if (issue.revision.isNotBlank()) BeadsMetaRow("Revision", issue.revision)
+
+            BeadsSectionHeader("Description")
+            if (issue.description.isBlank()) {
+                MutedLabel("No description")
+            } else {
+                MarkdownText(issue.description, Modifier.fillMaxWidth(), bodySize = 14.sp)
+            }
+            if (issue.acceptanceCriteria.isNotBlank()) {
+                BeadsSectionHeader("Acceptance criteria")
+                MarkdownText(issue.acceptanceCriteria, Modifier.fillMaxWidth(), bodySize = 14.sp)
+            }
+            if (issue.design.isNotBlank()) {
+                BeadsSectionHeader("Design")
+                MarkdownText(issue.design, Modifier.fillMaxWidth(), bodySize = 14.sp)
+            }
+
+            if (blockers.isNotEmpty() || issue.dependencies.isNotEmpty() || dependents.isNotEmpty()) {
+                BeadsSectionHeader("Relations")
+                if (blockers.isNotEmpty()) {
+                    BeadsMetaRow(
+                        "Blocked by",
+                        blockers.joinToString("\n") { resolved(it) },
+                        valueColor = c.orange,
+                    )
+                }
+                if (issue.dependencies.isNotEmpty()) {
+                    BeadsMetaRow(
+                        "Dependencies",
+                        issue.dependencies.joinToString("\n") { dependencyLine(it, issueById) },
+                    )
+                }
+                if (dependents.isNotEmpty()) {
+                    BeadsMetaRow(
+                        "Dependents",
+                        dependents.joinToString("\n") {
+                            "${it.id} · ${it.title.ifBlank { "Untitled" }} · ${beadsStatusLabel(it.status)}"
+                        },
+                    )
+                }
+            }
+
+            if (issue.notes.isNotBlank()) {
+                BeadsSectionHeader("Notes")
+                Text(
+                    issue.notes,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    color = c.textBody,
+                )
+            }
+
+            BeadsSectionHeader(if (comments.isNotEmpty()) "Comments (${comments.size})" else "Comments")
+            when {
+                comments.isNotEmpty() -> comments.forEachIndexed { index, comment ->
+                    if (index > 0) SheetDivider(Modifier.padding(vertical = OcSpace.sm))
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                comment.author.ifBlank { "Unknown" },
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            comment.createdAt?.takeIf { it.isNotBlank() }?.let {
+                                Text(shortStamp(it), fontSize = 11.sp, color = c.faint)
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(comment.text, fontSize = 13.sp, lineHeight = 19.sp, color = c.textBody)
+                    }
+                }
+                commentsError != null -> MutedLabel("Couldn't load comments: $commentsError")
+                detailLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(OcSpace.sm))
+                    MutedLabel("Loading comments…")
+                }
+                detailError != null -> MutedLabel("Comments couldn't be loaded.")
+                issue.commentCount > 0 && !detailLoaded ->
+                    MutedLabel("${issue.commentCount} comments · connect the Mac helper to load them.")
+                else -> MutedLabel("No comments")
+            }
             Spacer(Modifier.height(OcSpace.md))
         }
     }
+}
+
+private fun dependencyLine(dependency: BeadDependency, issueById: Map<String, BeadIssue>): String {
+    val linked = issueById[dependency.dependsOnId]
+    val title = dependency.title.ifBlank { linked?.title.orEmpty() }
+    val status = dependency.status.ifBlank { linked?.status.orEmpty() }
+    return buildString {
+        if (dependency.type.isNotBlank()) append(dependency.type).append(" · ")
+        append(dependency.dependsOnId)
+        if (title.isNotBlank()) append(" · ").append(title)
+        if (status.isNotBlank()) append(" · ").append(beadsStatusLabel(status))
+    }
+}
+
+@Composable
+private fun BeadsSectionHeader(text: String) {
+    Text(
+        text,
+        style = OcType.section(),
+        color = OcTheme.colors.faint,
+        modifier = Modifier.padding(top = OcSpace.lg, bottom = OcSpace.xs),
+    )
+}
+
+@Composable
+private fun BeadsNotice(text: String, color: Color) {
+    val shape = Ui.cardShape
+    Text(
+        text,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        fontWeight = FontWeight.Medium,
+        color = color,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = OcSpace.xs)
+            .clip(shape)
+            .background(color.copy(alpha = 0.12f))
+            .border(1.dp, color.copy(alpha = 0.35f), shape)
+            .padding(horizontal = OcSpace.md, vertical = OcSpace.sm),
+    )
 }
 
 @Composable
