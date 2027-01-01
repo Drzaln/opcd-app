@@ -750,6 +750,7 @@ class OpenCodeApi(
             role = type,
             time = time?.let { MessageTime(created = it.field("created").long() ?: 0, completed = it.field("completed").long()) },
             agent = o.field("agent").str(),
+            variant = model?.field("variant").str() ?: o.field("variant").str(),
             providerID = model?.field("providerID").str(),
             modelID = model?.field("id").str(),
             cost = o.field("cost").dbl(),

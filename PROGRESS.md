@@ -1,4 +1,4 @@
-<!-- ship: v0.1.89 (versionCode 90) -->
+<!-- ship: v0.1.90 (versionCode 91) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -1779,6 +1779,20 @@ only reach the activity when the IME is not taking the keys).
 - Validated: `:app:compileDebugKotlin`, `:app:testDebugUnitTest`, `:app:assembleDebug` pass; merged
   manifest contains the share filters. **Not verified on a device:** WhatsApp share sheet flow and zip
   media extraction with real exported archives.
+
+### Reasoning chip follows effective model
+
+- `ChatComposer` now reads reasoning variants from `selectedModel ?: effectiveModelOption` (the model
+  on the last assistant message) and, when no model is explicitly picked, shows/checks the last
+  assistant's reasoning `variant` (validated against the model's offered variants).
+- `ChatViewModel.selectVariant` materializes the effective model when needed and persists
+  `provider/model#variant`, so picking a reasoning level without a model pick still sends that model
+  and level. `selectModel` keeps an existing variant only if the new model offers it.
+- `Message.variant` is mapped from V2 `model.variant` (history via `mapMessage` and live
+  `session.step.started`); cached old messages default to null. Pure helpers
+  `effectiveModelOption` / `effectiveReasoningVariant` live in `ChatExtrasLogic.kt`.
+- Verified with `:app:compileDebugKotlin` and `:app:testDebugUnitTest` (updated `V2LiveEventsTest`
+  and `ChatExtrasLogicTest`); not device-tested in this environment.
 
 ---
 

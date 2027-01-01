@@ -59,6 +59,7 @@ class V2LiveEvents(private val json: Json = Json { ignoreUnknownKeys = true; exp
                     role = "assistant",
                     time = MessageTime(created = d.long("started") ?: now),
                     agent = d.str("agent"),
+                    variant = model?.str("variant"),
                     providerID = model?.str("providerID"),
                     modelID = model?.str("id"),
                 )

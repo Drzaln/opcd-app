@@ -1,6 +1,7 @@
 package dev.opencode.mobile.ui.chat
 
 import dev.opencode.mobile.data.cache.OutboxItem
+import dev.opencode.mobile.data.model.MessageData
 import dev.opencode.mobile.data.model.Session
 import dev.opencode.mobile.data.model.SessionStatus
 import dev.opencode.mobile.data.model.Todo
@@ -90,6 +91,19 @@ object ReasoningVariants {
     /** A selected variant only applies when the model still offers it. */
     fun effective(selected: String?, available: List<String>): String? =
         selected?.takeIf { it.isNotBlank() && it in available }
+}
+
+/** The model the session last answered with, used when the user hasn't picked one explicitly. */
+fun effectiveModelOption(messages: List<MessageData>, models: List<ModelOption>): ModelOption? {
+    val info = messages.lastOrNull { it.info.role == "assistant" }?.info ?: return null
+    return models.firstOrNull { it.providerId == info.providerID && it.modelId == info.modelID }
+}
+
+/** The reasoning level that model was last used with, when it still offers that level. */
+fun effectiveReasoningVariant(messages: List<MessageData>, model: ModelOption?): String? {
+    if (model == null) return null
+    val variant = messages.lastOrNull { it.info.role == "assistant" }?.info?.variant
+    return ReasoningVariants.effective(variant, model.variants)
 }
 
 /** Queued prompts for one session, oldest first; failed items stay in place for retry/delete. */

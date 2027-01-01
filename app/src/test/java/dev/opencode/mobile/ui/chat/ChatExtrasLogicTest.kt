@@ -1,6 +1,8 @@
 package dev.opencode.mobile.ui.chat
 
 import dev.opencode.mobile.data.cache.OutboxItem
+import dev.opencode.mobile.data.model.Message
+import dev.opencode.mobile.data.model.MessageData
 import dev.opencode.mobile.data.model.SendMessageBody
 import dev.opencode.mobile.data.model.Session
 import dev.opencode.mobile.data.model.SessionRevert
@@ -68,6 +70,20 @@ class ChatExtrasLogicTest {
         assertEquals("high", ReasoningVariants.effective("high", listOf("low", "high")))
         assertNull(ReasoningVariants.effective("max", listOf("low", "high")))
         assertNull(ReasoningVariants.effective(null, listOf("low")))
+    }
+
+    @Test
+    fun effectiveReasoningFollowsLastAssistantModel() {
+        val model = ModelOption("p", "m", "P · M", variants = listOf("low", "high"))
+        val messages = listOf(
+            MessageData(Message(id = "u", role = "user", providerID = "p", modelID = "m", variant = "low")),
+            MessageData(Message(id = "a", role = "assistant", providerID = "p", modelID = "m", variant = "high")),
+        )
+        assertEquals(model, effectiveModelOption(messages, listOf(model)))
+        assertEquals("high", effectiveReasoningVariant(messages, model))
+        assertNull(effectiveReasoningVariant(messages, model.copy(variants = listOf("low"))))
+        assertNull(effectiveReasoningVariant(messages, null))
+        assertNull(effectiveModelOption(messages, listOf(model.copy(modelId = "other"))))
     }
 
     @Test

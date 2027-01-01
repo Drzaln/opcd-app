@@ -27,7 +27,7 @@ class V2LiveEventsTest {
         "session.inbox.enqueued" to """{"inboxID":"msg_u1","sessionID":"$sid","item":{"type":"user","payload":{"text":"read a.txt"},"delivery":"steer"}}""",
         "session.execution.started" to """{"sessionID":"$sid"}""",
         "session.inbox.delivered" to """{"sessionID":"$sid","inboxID":"msg_u1"}""",
-        "session.step.started" to """{"sessionID":"$sid","agent":"build","model":{"id":"m","providerID":"p"},"assistantMessageID":"$m1","started":100}""",
+        "session.step.started" to """{"sessionID":"$sid","agent":"build","model":{"id":"m","providerID":"p","variant":"high"},"assistantMessageID":"$m1","started":100}""",
         "session.step.first-token" to """{"sessionID":"$sid","assistantMessageID":"$m1"}""",
         "session.tool.input.started" to """{"sessionID":"$sid","assistantMessageID":"$m1","id":"call_1","name":"read"}""",
         "session.tool.input.ended" to """{"sessionID":"$sid","assistantMessageID":"$m1","id":"call_1","text":""}""",
@@ -96,6 +96,7 @@ class V2LiveEventsTest {
         val infos = run().mapNotNull { it.second }.filter { it.type == "message.updated" }.map { it.info() }.filter { it.id == m1 }
         assertEquals(2, infos.size)
         assertEquals("p", infos[1].providerID)
+        assertEquals("high", infos[1].variant)
         assertEquals("build", infos[1].agent)
         assertEquals("tool-calls", infos[1].finish)
         assertEquals(10L, infos[1].tokens?.input)

@@ -156,9 +156,11 @@ Screens use standard Android navigation animations (slide in/out on push, revers
   green/orange dot = idle/busy.
 - **Chat** — type and send. `/` opens the slash-command picker. The agent/model chips above the input
   choose who answers (remembered **per session**; your last pick becomes the default for new sessions).
-  When the model exposes reasoning variants, a **Variant** chip appears next to it (e.g. low/high/max;
-  default = the model's own default). The chip row scrolls horizontally; the selected model uses its
-  short name, with the full `provider · model` label in the dropdown. Use the attach button to add
+  When the model exposes reasoning variants, a **Reasoning** chip appears next to it (e.g. low/high/max;
+  default = the model's own default). With no explicit model pick it follows the session's effective
+  model and the level its last answer used; picking a level applies that model + variant. The chip row
+  scrolls horizontally; the selected model uses its short name, with the full `provider · model` label
+  in the dropdown. Use the attach button to add
   multiple photos or files at once; images render inline in the transcript — tap one for fullscreen
   pinch-zoom.
   Tool results that carry screenshots (the Mac helper's MCP `device_*` tools) show thumbnails inside

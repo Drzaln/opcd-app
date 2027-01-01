@@ -199,7 +199,7 @@ class ChatViewModel(
     }
 
     fun selectModel(model: ModelOption?) {
-        val variant = model?.let { next -> _ui.value.selectedVariant?.takeIf { it in next.variants } }
+        val variant = model?.let { next -> ReasoningVariants.effective(_ui.value.selectedVariant, next.variants) }
         _ui.update { it.copy(selectedModel = model, selectedVariant = variant) }
         viewModelScope.launch {
             val ref = model?.let { modelRef(it.providerId, it.modelId, variant) }
@@ -209,10 +209,12 @@ class ChatViewModel(
     }
 
     fun selectVariant(variant: String?) {
-        val model = _ui.value.selectedModel ?: return
-        _ui.update { it.copy(selectedVariant = variant) }
+        val state = _ui.value
+        val model = state.selectedModel ?: effectiveModelOption(state.messages, state.models) ?: return
+        val next = ReasoningVariants.effective(variant, model.variants)
+        _ui.update { it.copy(selectedModel = model, selectedVariant = next) }
         viewModelScope.launch {
-            val ref = modelRef(model.providerId, model.modelId, variant)
+            val ref = modelRef(model.providerId, model.modelId, next)
             app.serverStore.setSessionModel(server.id, sessionId, ref)
             app.serverStore.setSelectedModel(server.id, ref)
         }

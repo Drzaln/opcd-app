@@ -75,6 +75,7 @@ data class Message(
     // user messages carry an object here; assistant messages carry a boolean — accept anything.
     val summary: JsonElement? = null,
     val agent: String? = null,
+    val variant: String? = null,
     val model: MessageModel? = null,
     val error: JsonObject? = null,
     val cost: Double? = null,

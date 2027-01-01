@@ -100,6 +100,7 @@ internal fun ChatComposer(
     effectiveAgent: String?,
     effectiveModel: String?,
     effectiveModelOption: ModelOption?,
+    effectiveVariant: String? = null,
     onSelectAgent: (String?) -> Unit,
     onSelectModel: (ModelOption?) -> Unit,
     onSelectVariant: (String?) -> Unit,
@@ -262,7 +263,7 @@ internal fun ChatComposer(
                             onSelect = onSelectModel,
                         )
                     }
-                    val variants = selectedModel?.variants.orEmpty()
+                    val variants = (selectedModel ?: effectiveModelOption)?.variants.orEmpty()
                     if (variants.isNotEmpty()) {
                         SelectionChip(
                             label = "Reasoning",
@@ -270,7 +271,8 @@ internal fun ChatComposer(
                             defaultLabel = "Default reasoning",
                             options = variants,
                             optionLabel = { it },
-                            selected = selectedVariant?.takeIf { it in variants },
+                            selected = selectedModel?.let { ReasoningVariants.effective(selectedVariant, variants) },
+                            effective = if (selectedModel == null) ReasoningVariants.effective(effectiveVariant, variants) else null,
                             onSelect = onSelectVariant,
                         )
                     }

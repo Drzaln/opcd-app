@@ -362,12 +362,8 @@ fun ChatScreen(
                 ?: message.info.mode
         }
     }
-    val effectiveModelOption = remember(lastAssistant, ui.models) {
-        lastAssistant?.let { message ->
-            val info = message.info
-            ui.models.firstOrNull { it.providerId == info.providerID && it.modelId == info.modelID }
-        }
-    }
+    val effectiveModelOption = remember(ui.messages, ui.models) { effectiveModelOption(ui.messages, ui.models) }
+    val effectiveVariant = remember(ui.messages, effectiveModelOption) { effectiveReasoningVariant(ui.messages, effectiveModelOption) }
     val effectiveModel = remember(lastAssistant, effectiveModelOption) {
         effectiveModelOption?.shortLabel
             ?: lastAssistant?.info?.modelID?.ifBlank { lastAssistant?.info?.providerID }
@@ -418,6 +414,7 @@ fun ChatScreen(
             effectiveAgent = effectiveAgent,
             effectiveModel = effectiveModel,
             effectiveModelOption = effectiveModelOption,
+            effectiveVariant = effectiveVariant,
             onSelectAgent = { vm.selectAgent(it) },
             onSelectModel = { vm.selectModel(it) },
             onSelectVariant = { vm.selectVariant(it) },

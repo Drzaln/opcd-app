@@ -295,7 +295,11 @@ Single `:app` module. No DI framework.
   `session_selected_agent`, keyed `"<serverId>|<sessionId>"`); picking one also updates the per-server
   value (`selected_model` / `selected_agent`), which remains the default for new sessions. The model
   value may carry a reasoning variant as `provider/model#variant`; V2 sends it as `Model.Ref.variant`
-  on `/api/session/{id}/model` (both prompt and command turns), V1 strips it.
+  on `/api/session/{id}/model` (both prompt and command turns), V1 strips it. The composer Reasoning
+  chip uses `selectedModel ?: effectiveModelOption` (last assistant message) and shows the last
+  assistant's `variant` while no model is explicitly picked; choosing a variant without one persists
+  the effective model + that variant. Message `variant` is mapped from V2 `model.variant` (history and
+  `session.step.started`).
 - Chat message flow: SSE `message.part.updated` (with `delta` for text streaming) is patched
   incrementally in `ChatViewModel`; `message.updated`/`part.removed`/`message.removed`/`todo.updated`
   apply the same way. Fallback: debounced 400ms full refetch (`scheduleFullRefresh`), plus adaptive
