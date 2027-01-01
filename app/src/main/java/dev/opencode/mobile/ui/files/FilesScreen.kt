@@ -56,8 +56,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +80,7 @@ import dev.opencode.mobile.data.net.Protocol
 import dev.opencode.mobile.data.net.ServerConfig
 import dev.opencode.mobile.ui.common.Banner
 import dev.opencode.mobile.ui.common.EmptyState
+import dev.opencode.mobile.ui.common.LocalToaster
 import dev.opencode.mobile.ui.common.OcIconButton
 import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.OnAppShortcut
@@ -806,6 +809,8 @@ private fun FileRow(
     onDelete: () -> Unit,
 ) {
     val c = OcTheme.colors
+    val clipboard = LocalClipboardManager.current
+    val toaster = LocalToaster.current
     val isDir = node.type == "directory"
     val hidden = FileSearchModel.isHiddenName(node.name)
     Box(Modifier.fillMaxWidth()) {
@@ -872,6 +877,10 @@ private fun FileRow(
             onNewFolder = onNewFolder ?: {},
             onRename = onRename,
             onDelete = onDelete,
+            onCopyPath = {
+                clipboard.setText(AnnotatedString(node.path))
+                toaster.show("Path copied")
+            },
         )
     }
 }

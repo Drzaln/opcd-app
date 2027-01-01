@@ -183,6 +183,7 @@ internal fun FileEntryMenu(
     onNewFolder: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    onCopyPath: (() -> Unit)? = null,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (!isDirectory) {
@@ -200,6 +201,9 @@ internal fun FileEntryMenu(
         if (isDirectory) {
             DropdownMenuItem(text = { Text("New file here") }, onClick = { onDismiss(); onNewFile() })
             DropdownMenuItem(text = { Text("New folder here") }, onClick = { onDismiss(); onNewFolder() })
+        }
+        onCopyPath?.let { copy ->
+            DropdownMenuItem(text = { Text("Copy path") }, onClick = { onDismiss(); copy() })
         }
         DropdownMenuItem(text = { Text("Rename…") }, onClick = { onDismiss(); onRename() })
         DropdownMenuItem(

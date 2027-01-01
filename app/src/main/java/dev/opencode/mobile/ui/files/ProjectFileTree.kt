@@ -47,7 +47,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -62,6 +64,7 @@ import dev.opencode.mobile.data.net.FileOps
 import dev.opencode.mobile.data.net.FileOpsScripts
 import dev.opencode.mobile.ui.common.Banner
 import dev.opencode.mobile.ui.common.EmptyState
+import dev.opencode.mobile.ui.common.LocalToaster
 import dev.opencode.mobile.ui.common.OcIconButton
 import dev.opencode.mobile.ui.common.OcTags
 import dev.opencode.mobile.ui.common.focusRing
@@ -117,6 +120,12 @@ fun ProjectFileTree(
     val scope = rememberCoroutineScope()
     val projectDir = { appVm.currentDirectory.value }
     val downloadFile = rememberFileDownload(app, server) { projectDir() }
+    val clipboard = LocalClipboardManager.current
+    val toaster = LocalToaster.current
+    val copyPath: (String) -> Unit = { path ->
+        clipboard.setText(AnnotatedString(path))
+        toaster.show("Path copied")
+    }
 
     var children by remember(server.id, dir) { mutableStateOf<Map<String, List<FileNode>>>(emptyMap()) }
     var loading by remember(server.id, dir) { mutableStateOf<Set<String>>(emptySet()) }
@@ -431,6 +440,7 @@ fun ProjectFileTree(
                                     onNewFolder = {},
                                     onRename = { nameDialog(NameTarget(NameKind.RENAME, path.substringBeforeLast('/', ""), node)) },
                                     onDelete = { deleteTarget = node },
+                                    onCopyPath = { copyPath(path) },
                                 )
                             }
                         }
@@ -459,30 +469,48 @@ fun ProjectFileTree(
                         SectionHeader("Recent", Modifier.padding(horizontal = OcSpace.md))
                     }
                     items(recentFiles.take(5), key = { "recent:$it" }) { path ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = OcSize.touch)
-                                .combinedClickable(
-                                    role = Role.Button,
-                                    onClick = { onOpenFile(path, null) },
-                                    onLongClick = { menuFor = path },
-                                )
-                                .padding(horizontal = OcSpace.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Filled.History, contentDescription = null, tint = OcTheme.colors.textSecondary, modifier = Modifier.size(OcSize.iconSmall))
-                            Spacer(Modifier.width(OcSpace.sm))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    path.substringAfterLast('/'),
-                                    color = OcTheme.colors.textPrimary,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                FilePathLabel(path)
+                        val node = FileNode(name = path.substringAfterLast('/'), path = path, type = "file")
+                        Box {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = OcSize.touch)
+                                    .combinedClickable(
+                                        role = Role.Button,
+                                        onClick = { onOpenFile(path, null) },
+                                        onLongClick = { menuFor = path },
+                                        onLongClickLabel = "File actions",
+                                    )
+                                    .padding(horizontal = OcSpace.sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Filled.History, contentDescription = null, tint = OcTheme.colors.textSecondary, modifier = Modifier.size(OcSize.iconSmall))
+                                Spacer(Modifier.width(OcSpace.sm))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        path.substringAfterLast('/'),
+                                        color = OcTheme.colors.textPrimary,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    FilePathLabel(path)
+                                }
                             }
+                            FileEntryMenu(
+                                expanded = menuFor == path,
+                                isDirectory = false,
+                                onDismiss = { menuFor = null },
+                                onOpen = { onOpenFile(path, null) },
+                                onEdit = onEditFile?.let { edit -> { edit(path) } },
+                                onViewReadOnly = onViewReadOnly?.let { view -> { view(path) } },
+                                onDownload = { downloadFile(path) },
+                                onNewFile = {},
+                                onNewFolder = {},
+                                onRename = { nameDialog(NameTarget(NameKind.RENAME, path.substringBeforeLast('/', ""), node)) },
+                                onDelete = { deleteTarget = node },
+                                onCopyPath = { copyPath(path) },
+                            )
                         }
                     }
                     item(key = "files_header") {
@@ -551,6 +579,7 @@ fun ProjectFileTree(
                             onNewFolder = { nameDialog(NameTarget(NameKind.NEW_FOLDER, item.node.path)) },
                             onRename = { nameDialog(NameTarget(NameKind.RENAME, item.node.path.substringBeforeLast('/', ""), item.node)) },
                             onDelete = { deleteTarget = item.node },
+                            onCopyPath = { copyPath(item.node.path) },
                         )
                     }
                 }
@@ -617,6 +646,7 @@ private fun TreeRow(
     onNewFolder: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    onCopyPath: () -> Unit,
 ) {
     val c = OcTheme.colors
     val isDir = node.type == "directory"
@@ -682,6 +712,7 @@ private fun TreeRow(
             onNewFolder = onNewFolder,
             onRename = onRename,
             onDelete = onDelete,
+            onCopyPath = onCopyPath,
         )
     }
 }

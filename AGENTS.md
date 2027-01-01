@@ -162,7 +162,7 @@ Single `:app` module. No DI framework.
   `data/model/Beads.kt` + `data/net/BeadsJson.kt`.
 - `ui/files`: `FilesScreen` (breadcrumb + folders/files/Recent + grouped fuzzy/content search + upload),
   `ProjectFileTree` (published reusable expand-in-place tree used by the compact Code pane; folder
-  expansion, hidden toggle, search and open/edit/read-only/new/rename/delete), `FileSearchModel`
+  expansion, hidden toggle, search and open/edit/read-only/download/copy-path/new/rename/delete), `FileSearchModel`
   (caps/grouping/hidden filtering), `FileUploads` (multi-pick, overwrite confirm, progress), and
   `ui/file/{FileViewerScreen,HtmlPreview,ImagePreview,PreviewPolicy}` (read-only viewer, sandboxed
   HTML, raster preview, preview-kind policy).
@@ -364,6 +364,7 @@ Single `:app` module. No DI framework.
   the app does not cancel them. The file long-press menu (**Download**, files only) reuses
   `rememberFileDownload` (`FileBrowserParts.kt`) → the same `CreateDocument` + `FileDownloads` flow,
   wired in both `ProjectFileTree` and the full `FilesScreen` (recent, listing, search results).
+  **Copy path** (files and folders) copies the project-relative `node.path` and shows a toast.
 - Content search goes through `search.content` on the helper (rg → git grep → grep, argument arrays,
   500 matches/200 files, 8 MB/15 s caps) and must send `search.cancel {token}` when the query changes
   or the VM clears. 2.x has no server route; show the helper-required state instead of "No results".

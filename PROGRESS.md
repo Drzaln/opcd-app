@@ -1,4 +1,4 @@
-<!-- ship: v0.1.88 (versionCode 89) -->
+<!-- ship: v0.1.89 (versionCode 90) -->
 
 # PROGRESS — OpenCode Mobile (Android)
 
@@ -1605,6 +1605,11 @@ emulator (`wm size`/`wm density`, reset afterwards).
   `FileDownloads.start` / `FileDownloadService`, so downloads keep running with the progress
   notification and final Done/Failed notification. Launcher lifecycle comes from the hosting
   composable (tree or Files screen); directories never show the item.
+- **Copy path:** `FileEntryMenu` adds **Copy path** for files and folders (project-root-relative
+  `node.path`, clipboard + "Path copied" toast), wired in the Code tree rows, search results and
+  Recent files (`ProjectFileTree`) plus the Files list/search rows (`FilesScreen`). Recent files in
+  the tree now also render their long-press menu (it previously set state without a menu). Compile
+  checked; not yet device-tested.
 
 ### Project content search (`opencode-android-app-jqy.1`)
 

@@ -224,8 +224,8 @@ can also be switched off if a shell needs Ctrl+1–5 / Ctrl+Tab.
 1. Open the **Code** tab (first tab). You see the project's file tree with **Recent** files on top.
    (Pick the project folder on the Sessions screen first — the Code tab follows it.) Folders expand
    in place; the tree's **⋮** adds a file or folder, toggles hidden files and refreshes. On the
-   Files screen, long-press any file for **Open / Edit / View read-only / Download / Rename / Delete**
-   and use the breadcrumb to jump back up.
+   Files screen (and in the Code tree), long-press any file or folder for **Open / Edit / View
+   read-only / Download / Copy path / Rename / Delete** and use the breadcrumb to jump back up.
 2. **Tap a file** to edit it. Tapping a raster image (PNG, JPG, WebP, GIF, …) opens a read-only
    **image preview tab** in Code with its dimensions and size; the ⋮ menu has **Open in viewer** for
    the full read-only tools (fullscreen, download, share). Long-press → **View read-only** also works.
